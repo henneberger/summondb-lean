@@ -1,3 +1,4 @@
+import SummonDB.Tests.Driver
 import SummonDB.Optimizer
 import SummonDB.Statistics.Collection
 import SummonDB.Metadata.Schema
@@ -40,7 +41,6 @@ def graphStats : Stats := Stats.collect sampleDB
 
 def graphOpt : Optimizer where
   stats := graphStats
-  passes := DAG.schedule ++ [impossibleEdges]
 
 def reachEq : Pred := .eq (.col 0) (.col 1)
 def labeledReachEq : Pred := .eq (.col 0) (.col 2)
@@ -332,14 +332,14 @@ def sharedEdgeProducer : Graph :=
 
 /-! ## Optimizer Integration and Modeled Cost Reduction -/
 
-#guard eval sampleDB (graphOpt.graph nullEqCondition) == eval sampleDB nullEqCondition
-#guard graphOpt.cost [] (step impossibleEdges nullEqCondition) < graphOpt.cost [] nullEqCondition
-#guard !hasRepeatUnion (graphOpt.graph nullEqCondition)
-#guard graphOpt.graph nullEqCondition == [.scan "seeds", .values [] []]
+#guard eval sampleDB (selectedGraph graphOpt nullEqCondition (sources := sources)) == eval sampleDB nullEqCondition
+#guard graphOpt.objective (.single (step impossibleEdges nullEqCondition)) < graphOpt.objective (.single nullEqCondition)
+#guard !hasRepeatUnion (selectedGraph graphOpt nullEqCondition (sources := sources))
+#guard selectedGraph graphOpt nullEqCondition (sources := sources) == [.scan "seeds", .values [] []]
 
-#guard eval sampleDB (graphOpt.graph edgeVsStepLabelMismatch) == eval sampleDB edgeVsStepLabelMismatch
-#guard graphOpt.cost [] (step impossibleEdges edgeVsStepLabelMismatch) <
-  graphOpt.cost [] edgeVsStepLabelMismatch
+#guard eval sampleDB (selectedGraph graphOpt edgeVsStepLabelMismatch (sources := sources)) == eval sampleDB edgeVsStepLabelMismatch
+#guard graphOpt.objective (.single (step impossibleEdges edgeVsStepLabelMismatch)) <
+  graphOpt.objective (.single edgeVsStepLabelMismatch)
 
 /-! ## Small Enumerated Graph Differential Tests -/
 

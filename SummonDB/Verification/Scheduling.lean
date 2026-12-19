@@ -1,4 +1,4 @@
-import SummonDB.Rewrite.FixedPoint
+import SummonDB.Verification.FixedPoint
 
 namespace SummonDB.DAG
 

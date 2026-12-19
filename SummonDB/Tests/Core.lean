@@ -1,3 +1,5 @@
+import SummonDB.Verification.Scheduling
+import SummonDB.Tests.Driver
 import SummonDB.Optimizer
 import SummonDB.Tests.CostFixtures
 import SummonDB.Verification.Exhaustive
@@ -25,8 +27,10 @@ def both : Graph := [.filter (.gt (.col 0) (.lit 4)) 0, .union true 0 0, .scan "
 #guard step pushDown both == [.union true 0 1, .filter (.gt (.col 0) (.lit 4)) 2, .filter (.gt (.col 0) (.lit 4)) 1, .values [] [], .scan "items"]
 #guard eval db (optimize ((costAt 1000) ∘ MultiRoot.graph) (.single both)).first == [[5],[5]]
 
-example (o : Optimizer) (g : Graph) (db : DB) (fs : List Aggregate) :
-    o.graphAggregate fs g db = fs.map (Aggregate.eval (eval db g)) :=
-  o.graphAggregate_sound fs g db none
+example (o : Optimizer) (g : Graph) (db : DB) (fs : List Aggregate)
+    (r : OptimizationResult o {plan := .single (globalAggregate fs g), sources := numericSources}) :
+    numericResult (eval db r.plan.first) = fs.map (Aggregate.eval (eval db g)) := by
+  rw [MultiRoot.eval_first, r.sound]
+  exact global_result fs g db
 
 end SummonDB.Tests

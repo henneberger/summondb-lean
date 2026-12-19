@@ -1,4 +1,4 @@
-import SummonDB.Optimizer.Checked
+import SummonDB.Tests.Driver
 import SummonDB.Rules.Sort.Limit
 import SummonDB.Rules.Materialization.Share
 import SummonDB.Statistics.Collection
@@ -30,8 +30,8 @@ private def db : DB := fun
 
 private def stats : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
 private def score : Graph → Nat := DAG.cost stats {}
-private def opt : Optimizer := { stats := stats, passes := [composeLimits] }
-private def optWithShare : Optimizer := { stats := stats, passes := [composeLimits, share] }
+private def opt : Optimizer := { stats := stats, registry := fixtureRegistry [composeLimits] (by decide) }
+private def optWithShare : Optimizer := { stats := stats, registry := fixtureRegistry [composeLimits, share] (by decide) }
 
 -- ============================================================================
 -- 1. Pure combinator checks (bounded, unbounded, zero, offset >= fetch, assoc)
@@ -298,18 +298,18 @@ private def sharedZeroBoth : Graph :=
 #guard validate sources (step composeLimits sharedZeroBoth) == some rowSchema
 
 -- Checked optimizer integration (exact and bounded beam width)
-#guard opt.checkedGraph sources boundedOuterTighter ==
+#guard singletonPlan opt sources boundedOuterTighter ==
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
-#guard opt.checkedGraph sources boundedOuterTighter (some 1) ==
+#guard singletonPlan opt sources boundedOuterTighter (some 1) ==
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
-#guard opt.checkedGraph sources sharedByTwoOuters ==
+#guard singletonPlan opt sources sharedByTwoOuters ==
   some [ .union true 0 1
        , .sort [] 3 (some 3) 2
        , .sort [] 2 (some 2) 1
        , .values [] []
        , .scan "items" ]
-#guard optWithShare.checkedGraph sources sharedZeroBranch ==
-  opt.checkedGraph sources sharedZeroBranch
+#guard singletonPlan optWithShare sources sharedZeroBranch ==
+  singletonPlan opt sources sharedZeroBranch
 
 -- ============================================================================
 -- 4. Negative cases & semantic counterexamples
@@ -380,10 +380,9 @@ example (srcs : Schemas) (g : Graph) (s : Schema) (h : validate srcs g = some s)
     validate srcs (step composeLimits g) = some s :=
   composeLimits_step_validate srcs g s h
 
-example (srcs : Schemas) (g out : MultiRoot) (w : Option Nat)
-    (h : opt.checked srcs g w = some out) :
-    MultiRoot.Equivalent out g ∧ ∃ s, MultiRoot.validate srcs g = some s ∧ MultiRoot.validate srcs out = some s :=
-  opt.checked_sound srcs g out w h
+example (q : OptimizationRequest) (r : OptimizationResult opt q) :
+    r.plan.Equivalent q.plan ∧ r.plan.validate q.sources = q.plan.validate q.sources :=
+  ⟨r.sound, r.typed⟩
 
 /-- Counterexample: composing an ordered outer limit with an unordered inner limit is unsound. -/
 theorem ordered_over_unordered_unsound :

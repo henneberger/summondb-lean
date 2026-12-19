@@ -1,4 +1,5 @@
-import SummonDB.Optimizer.Checked
+import SummonDB.Verification.Scheduling
+import SummonDB.Tests.Driver
 import SummonDB.Statistics.Collection
 import SummonDB.Rules.Expression.Normalize
 import SummonDB.Rules.Predicate.Implication
@@ -235,7 +236,7 @@ private def sharedDiamond : Graph := [
 -- HEP and cost-based search (`Optimizer`) use the exact same `scalarNormalize` pass
 private def scalarSchedule : List Pass := [scalarNormalize, trivial, share]
 private def scalarOpt : Optimizer :=
-  { stats := Stats.collect testDB, passes := scalarSchedule }
+  { stats := Stats.collect testDB, registry := fixtureRegistry scalarSchedule (by decide) }
 
 private def absorbGraph : Graph := [
   .filter (.and (.gt c0 (.lit 4)) (.or (.gt c0 (.lit 4)) (.eq c1 (.lit 5)))) 0,
@@ -244,9 +245,9 @@ private def absorbGraph : Graph := [
 ]
 
 #guard validate testSources absorbGraph == some numSchema
-#guard (scalarOpt.checkedGraph testSources absorbGraph).isSome == true
+#guard (singletonPlan scalarOpt testSources absorbGraph).isSome == true
 #guard eval testDB (hepGraph scalarSchedule absorbGraph 1) == eval testDB absorbGraph
-#guard eval testDB (scalarOpt.graph absorbGraph) == eval testDB absorbGraph
+#guard eval testDB (selectedGraph scalarOpt absorbGraph (sources := testSources)) == eval testDB absorbGraph
 
 -- Batch measurement: deterministic simplification of a 60-expression projection batch
 private def exprBatch (n : Nat) : List Expr :=

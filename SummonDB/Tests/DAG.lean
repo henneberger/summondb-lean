@@ -1,3 +1,4 @@
+import SummonDB.Tests.Driver
 import SummonDB.Optimizer
 import SummonDB.Verification.Exhaustive
 import SummonDB.Tests.Fixtures
@@ -52,13 +53,13 @@ def opt : Optimizer := { stats := s }
 def measures : List Aggregate := [.count, .sum (.col 0), .avg (.col 0)]
 def shared : Graph := [.union true 0 0, .scan "items"]
 
-#guard opt.graph q == pushed
-#guard opt.graph q (some 1) == pushed
-#guard opt.cost [] shared == score shared
-#guard opt.cost measures shared == 1301
-#guard opt.graphAggregate measures shared db == [some 8, some 28, some (7/2)]
-#guard opt.graphAggregate measures shared db (some 1) == [some 8, some 28, some (7/2)]
-#guard opt.graphAggregate measures [.values [] []] db == [some 0, none, none]
+#guard selectedGraph opt q == pushed
+#guard selectedGraph opt q (some 1) == pushed
+#guard opt.objective (.single shared) == score shared
+#guard Cost.weightedScore .allNodes opt.stats opt.weights opt.sizing opt.prices measures shared == 1301
+#guard aggregateNumbers opt measures shared db == [some 8, some 28, some (7/2)]
+#guard aggregateNumbers opt measures shared db (some 1) == [some 8, some 28, some (7/2)]
+#guard aggregateNumbers opt measures [.values [.number] []] db == [some 0, none, none]
 #guard (Aggregate.avg (.col 0)).partition [[1], [2]] [[4]] == some (7/3)
 #guard (Aggregate.avg (.col 0)).partition [] [] == none
 #guard (Aggregate.sum (.col 0)).partition [[-2]] [] == some (-2)
@@ -67,7 +68,7 @@ def shared : Graph := [.union true 0 0, .scan "items"]
 #guard (Expr.mul (.col 0) (.lit 0)).simplify == .mul (.col 0) (.lit 0)
 #guard (Pred.and (.const true) selective).simplify == selective
 #guard (Pred.neg (.neg selective)).simplify == selective
-#guard eval db (opt.graph (.window {functions := [.rowNumber]} 0 :: q)) == [[8,1],[8,2],[10,3]]
+#guard eval db (selectedGraph opt (.window {functions := [.rowNumber]} 0 :: q)) == [[8,1],[8,2],[10,3]]
 #guard eval db (step pushDown [.filter (.gt (.abs (.col 0)) (.lit 2)) 0,
     .project [.mul (.lit (-1)) (.col 0)] 0, .scan "items"]) == [[-4],[-4],[-5]]
 

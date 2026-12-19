@@ -1,3 +1,5 @@
+import SummonDB.Verification.Scheduling
+import SummonDB.Tests.Driver
 import SummonDB.Tests.PassFixture
 import SummonDB.Optimizer
 import SummonDB.Statistics.Collection
@@ -21,17 +23,17 @@ def combined := Pass.group "cleanup" [normalizeFilters, trivial]
 
 def configured : Optimizer where
   stats := Stats.collect db
-  passes := [combined]
+  registry := fixtureRegistry [combined] (by decide)
 
 def redundant : Graph :=
   [.filter (.and (.notDistinct double double) (.const true)) 0, .scan "items"]
 
 #guard step normalizeFilters redundant == [.filter (.const true) 0, .scan "items"]
-#guard hepGraph configured.passes redundant 1 == [.scan "items"]
-#guard configured.graph redundant == [.scan "items"]
-#guard configured.graph redundant (some 1) == [.scan "items"]
-#guard configured.graph redundant (some 0) == redundant
-#guard eval db (configured.graph redundant) == eval db redundant
+#guard hepGraph [combined] redundant 1 == [.scan "items"]
+#guard selectedGraph configured redundant == [.scan "items"]
+#guard selectedGraph configured redundant (some 1) == [.scan "items"]
+#guard selectedGraph configured redundant (some 0) == redundant
+#guard eval db (selectedGraph configured redundant) == eval db redundant
 #guard step normalizeFilters [.filter (.notDistinct (.col 0) (.lit 1)) 0, .scan "items"] ==
   [.filter (.notDistinct (.col 0) (.lit 1)) 0, .scan "items"]
 

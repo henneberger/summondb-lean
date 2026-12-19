@@ -1,3 +1,4 @@
+import SummonDB.Tests.Driver
 import SummonDB
 
 namespace SummonDB.Tests.Relational
@@ -44,7 +45,7 @@ def closure : Graph :=
    nums [[1]], .values [.number,.number] [[1,2],[2,3],[3,1]]]
 #guard eval db closure == [[1],[2],[3]]
 #guard validate sources closure == some schema
-#guard eval db (opt.graph closure) == eval db closure
+#guard eval db (selectedGraph opt closure) == eval db closure
 
 def stats : Grouping := { calls := [
   {fn := .count}, {fn := .countExpr (.col 0)}, {fn := .sum (.col 0)},
@@ -69,9 +70,9 @@ def win : Window := {order := [{col := 0}], functions :=
 #guard validate sources [.sort [{col := 9}] 0 none 0, a] == none
 #guard validate sources [.window { functions := [.aggregate {fn := .count} (.rows (some 1) (some 0))]} 0,a] == none
 #guard validate sources [.values schema [[.text "bad"]]] == none
-#guard opt.checkedGraph sources [.scan "missing"] == none
-#guard opt.checkedGraph sources [.filter (.const true) 0, a] == some [a]
-#guard opt.checkedGraph sources [.project [.col 99] 0,a] == none
+#guard singletonPlan opt sources [.scan "missing"] == none
+#guard singletonPlan opt sources [.filter (.const true) 0, a] == some [a]
+#guard singletonPlan opt sources [.project [.col 99] 0,a] == none
 #guard (Pred.eq (.lit .null) (.lit .null)).simplify == .unknown
 #guard (Pred.notDistinct (.lit .null) (.lit .null)).simplify == .const true
 #guard (Pred.and .unknown (.const false)).eval [] == some false
@@ -82,20 +83,20 @@ def win : Window := {order := [{col := 0}], functions :=
 def shared : Graph := [.union true 0 1, .filter (.gt (.col 0) (.lit 1)) 0, .union true 0 1, a,b]
 #guard eval db (step pushDown shared) == eval db shared
 #guard validate sources (step pushDown shared) == some schema
-#guard eval db (opt.graph shared (some 2)) == eval db shared
+#guard eval db (selectedGraph opt shared (some 2)) == eval db shared
 #guard step pushDown (.filter (.isNull (.col 1)) 0 :: joined (.left 1)) ==
   (.filter (.isNull (.col 1)) 0 :: joined (.left 1))
 
 def folded : Graph := [.aggregate {calls := [{fn := .sum (.add (.lit 2) (.lit 3))}]} 0,a]
 #guard step simplify folded == [.aggregate {calls := [{fn := .sum (.lit 5)}]} 0,a]
-#guard eval db (opt.graph folded) == [[20]]
+#guard eval db (selectedGraph opt folded) == [[20]]
 #guard eval db [.tableModify "t" (.update (.const true) [.lit 7]) 0, nums [[2]]] ==
   [[1],[7],[2],[.null]]
 #guard eval db [.window {partitionBy := [0], functions := [.rowNumber]} 0,a] ==
   [[1,1],[2,1],[2,2],[.null,1]]
 #guard eval db [.minus true 0 1, a, nums [[2]]] == [[1],[2],[.null]]
 #guard eval db [.aggregate {calls := [{fn := .sum (.col 0)}]} 0, nums [[.null]]] == [[.null]]
-#guard opt.graphAggregate [.avg (.col 0), .sum (.col 0)] [.union true 0 1, a,b] db ==
+#guard aggregateNumbers opt [.avg (.col 0), .sum (.col 0)] [.union true 0 1, a,b] db ==
   [some 2, some 10]
 
 end SummonDB.Tests.Relational

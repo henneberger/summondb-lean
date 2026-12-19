@@ -1,3 +1,5 @@
+import SummonDB.Verification.Scheduling
+import SummonDB.Tests.Driver
 import SummonDB
 import SummonDB.Rules.Join.Reduce
 
@@ -32,7 +34,7 @@ def sources : Schemas
 
 def opt : Optimizer where
   stats := Stats.collect db
-  passes := [joinReduce]
+  registry := fixtureRegistry [joinReduce] (by decide)
 
 -- Positive graphs: inner, semi, and anti with constant false and unknown predicates.
 def innerFalseGraph : Graph := [.join .inner (.const false) 0 1, dupNullLeft, dupNullRight]
@@ -273,21 +275,21 @@ def filterOverSemi : Graph :=
 #guard eval db (step pushDown filterOverInner) == eval db filterOverInner
 #guard step pushDown filterOverSemi == filterOverSemi
 
--- Cost reduction and optimizer integration (untyped `opt.graph` and schema-checked `opt.checked`).
-#guard opt.cost [] (step joinReduce scanInnerFalse) < opt.cost [] scanInnerFalse
-#guard opt.cost [] (step joinReduce scanSemiUnknown) < opt.cost [] scanSemiUnknown
-#guard opt.cost [] (step joinReduce scanAntiFalse) < opt.cost [] scanAntiFalse
-#guard opt.cost [] (step joinReduce scanAntiUnknown) < opt.cost [] scanAntiUnknown
-#guard opt.graph scanInnerFalse == [.values [] [], .values [] [], .values [] []]
-#guard opt.graph scanSemiUnknown == [.values [] [], .values [] [], .values [] []]
-#guard opt.graph scanAntiFalse == [.scan "lhs", .values [] []]
-#guard opt.checkedGraph sources scanAntiFalse == some [.scan "lhs", .values [] []]
-#guard opt.checkedGraph sources scanAntiUnknown == some [.scan "lhs", .values [] []]
-#guard opt.checkedGraph sources sharedAntiRight == some [.union true 0 1, dupNullLeft, dupNullRight]
-#guard opt.checkedGraph sources sharedAntiLeft == some [.union true 0 0, .scan "lhs", .values [] []]
+-- Cost reduction and optimizer integration (raw step and certified optimization).
+#guard opt.objective (.single (step joinReduce scanInnerFalse)) < opt.objective (.single scanInnerFalse)
+#guard opt.objective (.single (step joinReduce scanSemiUnknown)) < opt.objective (.single scanSemiUnknown)
+#guard opt.objective (.single (step joinReduce scanAntiFalse)) < opt.objective (.single scanAntiFalse)
+#guard opt.objective (.single (step joinReduce scanAntiUnknown)) < opt.objective (.single scanAntiUnknown)
+#guard step joinReduce scanInnerFalse == [.values [] [], .values [] [], .values [] []]
+#guard step joinReduce scanSemiUnknown == [.values [] [], .values [] [], .values [] []]
+#guard step joinReduce scanAntiFalse == [.scan "lhs", .values [] []]
+#guard singletonPlan opt sources scanAntiFalse == some [.scan "lhs", .values [] []]
+#guard singletonPlan opt sources scanAntiUnknown == some [.scan "lhs", .values [] []]
+#guard singletonPlan opt sources sharedAntiRight == some [.union true 0 1, dupNullLeft, dupNullRight]
+#guard singletonPlan opt sources sharedAntiLeft == some [.union true 0 0, .scan "lhs", .values [] []]
 -- Checked search keeps non-empty schema intact for inner/semi since `.values [] []` has schema `[]`.
-#guard opt.checkedGraph sources scanInnerFalse == some scanInnerFalse
-#guard opt.checkedGraph sources scanSemiUnknown == some scanSemiUnknown
+#guard singletonPlan opt sources scanInnerFalse == some scanInnerFalse
+#guard singletonPlan opt sources scanSemiUnknown == some scanSemiUnknown
 
 -- Axiom audit: verify all proof declarations depend only on standard Lean axioms.
 run_cmd do

@@ -1,6 +1,6 @@
 import SummonDB.Tests.PassFixture
-import SummonDB.Rewrite.Scheduling
-import SummonDB.Rules.Schedule
+import SummonDB.Verification.Scheduling
+import SummonDB.Verification.Schedule
 import SummonDB.Tests.Fixtures
 
 namespace SummonDB.Tests.Rewrite.Acceptance

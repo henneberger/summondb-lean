@@ -1,5 +1,5 @@
 import SummonDB.Search.Certificate
-import SummonDB.Optimizer
+import SummonDB.Verification.Report
 import SummonDB.Verification.Exhaustive
 import SummonDB.Tests.Fixtures
 import SummonDB.Tests.CostFixtures

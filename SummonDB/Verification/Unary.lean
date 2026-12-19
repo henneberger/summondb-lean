@@ -1,5 +1,5 @@
-import SummonDB.Search.DAG
-import SummonDB.Rules.Schedule
+import SummonDB.Verification.Path
+import SummonDB.Verification.Schedule
 
 namespace SummonDB.DAG
 

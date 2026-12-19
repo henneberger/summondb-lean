@@ -1,16 +1,13 @@
+import SummonDB.Optimizer
 import SummonDB.IR
-import SummonDB.Optimizer.Checked
 import SummonDB.Statistics.Collection
 import SummonDB.Statistics.Propagation
 import SummonDB.Semantics.Predicates
 import SummonDB.Metadata.Properties
-import SummonDB.Optimizer.Outputs
-import SummonDB.Optimizer.Report
 import SummonDB.DAG.References
 import SummonDB.DAG.Reachability
 import SummonDB.Semantics.NullLaws
 import SummonDB.Semantics.Refinement
 import SummonDB.Stream.Updates
-import SummonDB.Optimizer.Execution
 import SummonDB.Statistics.Frequency
 import SummonDB.Metadata.Cardinality

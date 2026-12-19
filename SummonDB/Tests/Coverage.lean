@@ -1,3 +1,5 @@
+import SummonDB.Verification.Schedule
+import SummonDB.Tests.Driver
 import SummonDB.Tests.Physical.Acceptance
 import SummonDB.Tests.Metadata.Acceptance
 import SummonDB.Tests.Statistics.Acceptance
@@ -12,25 +14,28 @@ open Verification DAG
 theorem projectRegression : step pushDown q = pushed := by decide
 
 private def opt : Optimizer :=
-  { stats := {rows := fun _ => 100, selectivity := fun _ => 1000}, passes := [pushDown] }
+  { stats := {rows := fun _ => 100, selectivity := fun _ => 1000}, registry := fixtureRegistry [pushDown] (by decide) }
 
-#guard opt.checkedGraph (fun _ => some [.number]) q == some pushed
-#guard opt.checkedGraph (fun _ => some [.number]) q (some 1) == some pushed
+#guard singletonPlan opt (fun _ => some [.number]) q == some pushed
+#guard singletonPlan opt (fun _ => some [.number]) q (some 1) == some pushed
 
 theorem projectionSound (db : DB) (g : Graph) :
     eval db (step pushDown g) = eval db g := step_sound _ _ _
 
-theorem exactRegression (g : MultiRoot) :
-    opt.cost [] (opt.outputs g).graph ≤ opt.cost [] (opt.outputs g (some 1)).graph :=
-  opt.outputs_optimal _ _ (optimize_mem _ _ _ _)
+theorem exactRegression (q : OptimizationRequest) (r : OptimizationResult opt q)
+    (h : q.strategy = .exact) (y : Optimizer.Candidate opt q r.input)
+    (hy : DP.Reaches (Optimizer.Candidate.steps opt q r.input)
+      (Optimizer.Candidate.initial opt q r.input) y) :
+    r.cost ≤ opt.objective y.logical.output.dag y.policy :=
+  r.exact_minimum h y hy
 
 theorem compositeRegression :
     Statistics.compositeNDV [[1,1],[1,1],[2,2],[.null,2]] [0,1] = 2 := by decide
 
 private def evidence : List Evidence :=
-  [⟨"pred.pushdown-project", ``filterThroughProject, ``projectionSound, ``schedule,
+  [⟨"pred.pushdown-project", ``filterThroughProject, ``projectionSound, ``standardRegistry,
     ``projectRegression, "Projection substitution into calc for the closed expression language"⟩,
-   ⟨"join.empty-prune", ``joinReduceRule, ``step_joinReduce_sound, ``structuralRule,
+   ⟨"join.empty-prune", ``joinReduceRule, ``step_joinReduce_sound, ``standardRegistry,
     ``Rules.Join.Acceptance.antiUnknownRegression,
     "Constant false and unknown conditions for inner, semi and anti joins"⟩,
    ⟨"cost.metadata", ``cardProperty, ``cardBounds_sound, ``Statistics.rowBoundProperty,
@@ -42,9 +47,9 @@ private def evidence : List Evidence :=
    ⟨"cost.extended-stats", ``Statistics.compositeNDV, ``Statistics.compositeNDV_pair_le_prod,
     ``Statistics.collectCompositeDistribution, ``compositeRegression,
     "Non-NULL tuple frequencies and exact joint NDV"⟩,
-   ⟨"cost.plan-choice", ``optimize, ``optimal, ``Optimizer.graph, ``exactRegression,
+   ⟨"cost.plan-choice", ``DP.choose, ``DP.choose_optimal, ``Optimizer.optimize, ``exactRegression,
     "Minimum modeled price over scheduled pass subsequences"⟩,
-   ⟨"phys.join-algo", ``SummonDB.Physical.selectInnerJoin, ``SummonDB.Physical.selectInnerJoin_sound,
+   ⟨"phys.join-algo", ``SummonDB.Physical.extend, ``SummonDB.Physical.policyPath_complete,
     ``SummonDB.Execution.runNode, ``Physical.Acceptance.dup_exact_refinement,
     "Inner join selection among nested loop, hash and verified index lookup"⟩]
 
