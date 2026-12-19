@@ -9,7 +9,7 @@ structure ColumnStats where
 
 structure Stats where
   rows : String → Nat
-  columns : Nat → ColumnStats := fun _ => {}
+  columns : String → Nat → ColumnStats := fun _ _ => {}
   /-- Estimated fraction kept, in basis points. -/
   selectivity : Pred → Nat := fun _ => 5000
 
