@@ -1,0 +1,12 @@
+name = "SummonDB"
+version = "0.1.0"
+defaultTargets = ["SummonDB"]
+
+[[lean_lib]]
+globs = ["SummonDB", "SummonDB.+"]
+name = "SummonDB"
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.19.0"
