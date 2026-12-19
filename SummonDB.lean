@@ -13,3 +13,4 @@ import SummonDB.Semantics.Refinement
 import SummonDB.Stream.Updates
 import SummonDB.Optimizer.Execution
 import SummonDB.Statistics.Frequency
+import SummonDB.Metadata.Cardinality

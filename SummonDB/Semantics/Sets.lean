@@ -36,6 +36,14 @@ private def matchTests (ps : List (Row → Bool)) (rows : Table) : Table :=
 
 def matchSequence (ps : List Pred) (rows : Table) := matchTests (ps.map test) rows
 
+theorem matchSequence_length_le (ps : List Pred) (rows : Table) :
+    (matchSequence ps rows).length ≤ rows.length := by
+  unfold matchSequence matchTests
+  exact (List.length_filterMap_le _ _).trans_eq List.length_range
+
+theorem matchSequence_nil (rows : Table) : matchSequence [] rows = [] := by
+  simp [matchSequence, matchTests]
+
 def updateRows (p : Row → Bool) (f : Row → Row) : Table → Table → Table
   | [], _ => []
   | r :: rs, input =>
