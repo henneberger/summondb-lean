@@ -69,9 +69,9 @@ def win : Window := {order := [{col := 0}], functions :=
 #guard validate sources [.sort [{col := 9}] 0 none 0, a] == none
 #guard validate sources [.window { functions := [.aggregate {fn := .count} (.rows (some 1) (some 0))]} 0,a] == none
 #guard validate sources [.values schema [[.text "bad"]]] == none
-#guard opt.checked sources [.scan "missing"] == none
-#guard opt.checked sources [.filter (.const true) 0, a] == some [a]
-#guard opt.checked sources [.project [.col 99] 0,a] == none
+#guard opt.checkedGraph sources [.scan "missing"] == none
+#guard opt.checkedGraph sources [.filter (.const true) 0, a] == some [a]
+#guard opt.checkedGraph sources [.project [.col 99] 0,a] == none
 #guard (Pred.eq (.lit .null) (.lit .null)).simplify == .unknown
 #guard (Pred.notDistinct (.lit .null) (.lit .null)).simplify == .const true
 #guard (Pred.and .unknown (.const false)).eval [] == some false

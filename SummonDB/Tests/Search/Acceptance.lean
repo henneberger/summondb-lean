@@ -11,17 +11,17 @@ open SummonDB.DAG
 
 /-! ### 1. Preserved signatures and single-engine equivalence -/
 
-example (c : Graph → Nat) (g : Graph) (rs : List Pass) (w : Option Nat) :
+example (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass) (w : Option Nat) :
     (DAG.search c g rs w).plan = DAG.optimize c g rs w :=
   DAG.search_plan_eq_solve c g rs w none
 
-example (c : Graph → Nat) (g : Graph) (rs : List Pass) (w : Nat)
-    (hfit : DP.ExactFrontierFits w (rs.map step) [g]) :
+example (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass) (w : Nat)
+    (hfit : DP.ExactFrontierFits w (rs.map MultiRoot.step) [g]) :
     c (DAG.optimize c g rs (some w)) = c (DAG.optimize c g rs none) :=
   DAG.search_fits_eq_exact_cost c g rs w hfit
 
-example (c : Graph → Nat) (g : Graph) (rs : List Pass) (w : Option Nat) (db : DB) :
-    eval db (DAG.search c g rs w).plan = eval db g :=
+example (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass) (w : Option Nat) (db : DB) :
+    MultiRoot.eval db (DAG.search c g rs w).plan = MultiRoot.eval db g :=
   DAG.search_sound c g rs w none db
 
 /-! ### 2. Temporarily more expensive path that wins later -/
@@ -184,11 +184,11 @@ private def tiePasses : List (Nat → Nat) :=
 /-! ### 5. Duplicate states & memo hit measurements on DAG passes -/
 
 private def sStats : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
-private def dagScore : Graph → Nat := DAG.cost sStats {}
+private def dagScore : MultiRoot → Nat := DAG.cost sStats {} ∘ MultiRoot.graph
 
 -- Repeated idempotent pass: 24 applications produce only 2 distinct states and 46/47 memo hits.
 private def repeatedPush : List Pass := List.replicate 24 pushDown
-private def repeatedRun := DAG.search dagScore q repeatedPush (some 2)
+private def repeatedRun := DAG.search dagScore (.single q) repeatedPush (some 2)
 private def repeatedSmall : List Pass := List.replicate 6 pushDown
 
 #guard repeatedRun.certificate.complete == true
@@ -197,10 +197,10 @@ private def repeatedSmall : List Pass := List.replicate 6 pushDown
 #guard repeatedRun.certificate.totalGenerated == 47
 #guard repeatedRun.certificate.totalMemoHits == 46
 #guard repeatedRun.certificate.totalDropped == 0
-#guard repeatedRun.cost == dagScore (DAG.optimize dagScore q repeatedPush none)
-#guard repeatedRun.plan == pushed
-#guard (DAG.search dagScore q repeatedSmall (some 2)).cost ==
-  dagScore (DAG.perfect dagScore repeatedSmall q)
+#guard repeatedRun.cost == dagScore (DAG.optimize dagScore (.single q) repeatedPush none)
+#guard repeatedRun.plan == .single pushed
+#guard (DAG.search dagScore (.single q) repeatedSmall (some 2)).cost ==
+  dagScore (DAG.perfect dagScore repeatedSmall (.single q))
 
 /-! ### 6. Shared producer defeating local minima and small legal DAG suite vs exhaustive oracle -/
 
@@ -218,22 +218,23 @@ private def joined : Graph := [.join .inner (.eq (.col 0) (.col 1)) 0 1, .scan "
 private def emptyVals : Graph := [.values [] []]
 
 -- Shared producer (`diamond`): local pushdown hurts shared cost (910 → 1150); search keeps `diamond`.
-private def diamondExact := DAG.search dagScore diamond schedule none
+private def diamondExact := DAG.search dagScore (.single diamond) schedule none
 private def diamondFit :=
-  DAG.search dagScore diamond schedule (some diamondExact.certificate.maxPreTrimFrontier)
+  DAG.search dagScore (.single diamond) schedule (some diamondExact.certificate.maxPreTrimFrontier)
 
 #guard valid diamond
-#guard diamondExact.plan == diamond
+#guard diamondExact.plan == .single diamond
 #guard diamondExact.cost == 910
 #guard diamondExact.certificate.complete == true
 #guard diamondFit.certificate.complete == true
 #guard diamondFit.cost == diamondExact.cost
-#guard diamondFit.cost == dagScore (DAG.perfect dagScore schedule diamond)
-#guard eval db diamondFit.plan == eval db diamond
+#guard diamondFit.cost == dagScore (DAG.perfect dagScore schedule (.single diamond))
+#guard eval db diamondFit.plan.first == eval db diamond
 
 -- Small legal DAG suite checked against exhaustive enumeration (`DAG.perfect`),
 -- verifying exact cost, semantic preservation, validity, and bounded = exact at measured peak width.
-private def checkSmallDAG (c : Graph → Nat) (rs : List Pass) (g : Graph) : Bool :=
+private def checkSmallDAG (c : MultiRoot → Nat) (rs : List Pass) (g : Graph) : Bool :=
+  let g := MultiRoot.single g
   let exact := DAG.search c g rs none
   let peak := exact.certificate.maxPreTrimFrontier
   let bounded := DAG.search c g rs (some peak)
@@ -248,27 +249,27 @@ private def checkSmallDAG (c : Graph → Nat) (rs : List Pass) (g : Graph) : Boo
   bounded.plan == DAG.optimize c g rs (some peak) &&
   exact.frontier.length == exact.certificate.finalFrontier &&
   bounded.frontier.length == bounded.certificate.finalFrontier &&
-  (eval db exact.plan == eval db g) &&
-  (eval db bounded.plan == eval db g) &&
-  (!valid g || (valid exact.plan && valid bounded.plan))
+  (MultiRoot.eval db exact.plan == MultiRoot.eval db g) &&
+  (MultiRoot.eval db bounded.plan == MultiRoot.eval db g) &&
+  (!MultiRoot.valid g || (MultiRoot.valid exact.plan && MultiRoot.valid bounded.plan))
 
 #guard checkSmallDAG dagScore schedule q
 #guard checkSmallDAG dagScore schedule diamond
 #guard checkSmallDAG dagScore schedule duplicate
 #guard checkSmallDAG dagScore schedule both
 #guard checkSmallDAG dagScore schedule shared
-#guard checkSmallDAG selectCost schedule chain
+#guard checkSmallDAG (selectCost ∘ MultiRoot.graph) schedule chain
 #guard checkSmallDAG dagScore schedule windowed
 #guard checkSmallDAG dagScore schedule joined
 #guard checkSmallDAG dagScore schedule emptyVals
-#guard checkSmallDAG (costAt 9000) schedule q
-#guard checkSmallDAG dagScore (perNode q) q
+#guard checkSmallDAG (costAt 9000 ∘ MultiRoot.graph) schedule q
+#guard checkSmallDAG dagScore (perNode (.single q)) q
 
 -- Verify width strictly below peak frontier is flagged incomplete (not falsely certified exact)
 -- whenever peak > 1.
-#guard (DAG.search dagScore q schedule none).certificate.maxPreTrimFrontier ≥ 2
-#guard (DAG.search dagScore q schedule (some 1)).certificate.complete == false
-#guard (DAG.search dagScore q schedule (some 1)).certificate.totalDropped > 0
-#guard (DAG.search dagScore q schedule (some 1)).relativeGap == .unknown
+#guard (DAG.search dagScore (.single q) schedule none).certificate.maxPreTrimFrontier ≥ 2
+#guard (DAG.search dagScore (.single q) schedule (some 1)).certificate.complete == false
+#guard (DAG.search dagScore (.single q) schedule (some 1)).certificate.totalDropped > 0
+#guard (DAG.search dagScore (.single q) schedule (some 1)).relativeGap == .unknown
 
 end SummonDB.Tests.Search.Acceptance

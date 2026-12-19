@@ -298,18 +298,18 @@ private def sharedZeroBoth : Graph :=
 #guard validate sources (step composeLimits sharedZeroBoth) == some rowSchema
 
 -- Checked optimizer integration (exact and bounded beam width)
-#guard opt.checked sources boundedOuterTighter ==
+#guard opt.checkedGraph sources boundedOuterTighter ==
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
-#guard opt.checked sources boundedOuterTighter (some 1) ==
+#guard opt.checkedGraph sources boundedOuterTighter (some 1) ==
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
-#guard opt.checked sources sharedByTwoOuters ==
+#guard opt.checkedGraph sources sharedByTwoOuters ==
   some [ .union true 0 1
        , .sort [] 3 (some 3) 2
        , .sort [] 2 (some 2) 1
        , .values [] []
        , .scan "items" ]
-#guard optWithShare.checked sources sharedZeroBranch ==
-  opt.checked sources sharedZeroBranch
+#guard optWithShare.checkedGraph sources sharedZeroBranch ==
+  opt.checkedGraph sources sharedZeroBranch
 
 -- ============================================================================
 -- 4. Negative cases & semantic counterexamples
@@ -380,9 +380,9 @@ example (srcs : Schemas) (g : Graph) (s : Schema) (h : validate srcs g = some s)
     validate srcs (step composeLimits g) = some s :=
   composeLimits_step_validate srcs g s h
 
-example (srcs : Schemas) (g out : Graph) (w : Option Nat)
+example (srcs : Schemas) (g out : MultiRoot) (w : Option Nat)
     (h : opt.checked srcs g w = some out) :
-    Equivalent out g ∧ ∃ s, validate srcs g = some s ∧ validate srcs out = some s :=
+    MultiRoot.Equivalent out g ∧ ∃ s, MultiRoot.validate srcs g = some s ∧ MultiRoot.validate srcs out = some s :=
   opt.checked_sound srcs g out w h
 
 /-- Counterexample: composing an ordered outer limit with an unordered inner limit is unsound. -/

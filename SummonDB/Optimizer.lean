@@ -13,24 +13,25 @@ structure Optimizer where
   sizing : Cost.RowSizing := {}
 
 def Optimizer.cost (o : Optimizer) (fs : List Aggregate) (g : DAG.Graph) : Nat :=
-  if o.prices = .legacy then DAG.score o.stats o.weights fs g
-  else Cost.weightedScore .allNodes o.stats o.weights o.sizing o.prices fs g
+  Cost.weightedScore .allNodes o.stats o.weights o.sizing o.prices fs g
 
 theorem Optimizer.cost_eq (o : Optimizer) (fs : List Aggregate) (g : DAG.Graph) :
-    o.cost fs g = Cost.weightedScore .allNodes o.stats o.weights o.sizing o.prices fs g := by
-  unfold cost
-  split
-  · next h => rw [h, Cost.weightedScore_legacy_eq_score]
-  · rfl
+    o.cost fs g = Cost.weightedScore .allNodes o.stats o.weights o.sizing o.prices fs g := rfl
 
-def Optimizer.graph (o : Optimizer) (g : DAG.Graph) (width : Option Nat := none)
-    (fs : List Aggregate := []) :=
-  DAG.optimize (o.cost fs) g o.passes width
+def Optimizer.objective (o : Optimizer) (m : DAG.MultiRoot) : Nat :=
+  o.cost [] m.graph
+
+def Optimizer.outputs (o : Optimizer) (m : DAG.MultiRoot) (width : Option Nat := none) := DAG.optimize o.objective m o.passes width
+
+def Optimizer.graph (o : Optimizer) (g : DAG.Graph) (width : Option Nat := none) := (o.outputs (.single g) width).first
+
+theorem Optimizer.graph_eq_outputs (o : Optimizer) (g : DAG.Graph) (width : Option Nat) :
+    o.graph g width = (o.outputs (.single g) width).first := rfl
 
 theorem Optimizer.graph_sound (o : Optimizer) (g : DAG.Graph) (db : DB) (width : Option Nat)
-    (fs : List Aggregate := []) :
-    DAG.eval db (o.graph g width fs) = DAG.eval db g :=
-  DAG.optimize_sound _ _ _ _ db
+    : DAG.eval db (o.graph g width) = DAG.eval db g := by
+  rw [graph, DAG.MultiRoot.eval_first, outputs, DAG.optimize_sound]
+  rfl
 
 def Optimizer.graphAggregate (o : Optimizer) (fs : List Aggregate) (g : DAG.Graph)
     (db : DB) (width : Option Nat := none) :=

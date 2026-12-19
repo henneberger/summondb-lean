@@ -19,25 +19,29 @@ private def combineStepPred (cond : Pred) (seedPred linksPred : Option Pred) : P
 
 private def bounds := refinedCardProperty predUnsatisfiable predUnsatisfiable_sound
 
-/-- Decide whether no edge from `edgeIdx` can ever advance a frontier row from `seedIdx`
-under `spec.condition`, certified using DAG properties. -/
+private def facts := bounds.prod (rowWidthProperty.prod (rowPredProperty.prod nodupTableProperty))
+
+private def analyze (g : Graph) (spec : Iteration) (seedIdx edgeIdx : Nat) : Bool × Bool :=
+  let cache := tabulate facts.derive g
+  let seed := DAG.read cache seedIdx
+  let edge := DAG.read cache edgeIdx
+  let impossible := edge.1.isEmpty || predUnsatisfiable spec.condition ||
+    match seed.2.1 with
+    | none => false
+    | some w =>
+      let pSeed := seed.2.2.1.map (predKeepColsBelow w)
+      let pLinks := edge.2.2.1.map (predShiftCols w)
+      predUnsatisfiable (combineStepPred spec.condition pSeed pLinks)
+  (impossible, seed.2.2.2)
+
 def isImpossibleEdge (g : Graph) (spec : Iteration) (seedIdx edgeIdx : Nat) : Bool :=
-  (DAG.read (tabulate bounds.derive g) edgeIdx).isEmpty ||
-  predUnsatisfiable spec.condition ||
-  match DAG.read (tabulate rowWidthProperty.derive g) seedIdx with
-  | none => false
-  | some w =>
-    let preds := tabulate rowPredProperty.derive g
-    let pSeed := (DAG.read preds seedIdx).map (predKeepColsBelow w)
-    let pLinks := (DAG.read preds edgeIdx).map (predShiftCols w)
-    predUnsatisfiable (combineStepPred spec.condition pSeed pLinks)
+  (analyze g spec seedIdx edgeIdx).1
 
 theorem isImpossibleEdge_sound (db : DB) (g : Graph) (spec : Iteration) (seedIdx edgeIdx : Nat)
     (h : isImpossibleEdge g spec seedIdx edgeIdx = true) :
     ∀ a ∈ DAG.read (tables db g) seedIdx, ∀ b ∈ DAG.read (tables db g) edgeIdx,
       test spec.condition (a ++ b) = false := by
-  unfold isImpossibleEdge at h
-  simp only [Bool.or_eq_true] at h
+  simp only [isImpossibleEdge, analyze, facts, Property.read_prod, Bool.or_eq_true] at h
   rcases h with (hempty | hcond) | hcross
   · intro a _ b hb
     have hnil := CardBound.eq_nil_of_isEmpty hempty (bounds.correct db trivial g edgeIdx)
@@ -102,12 +106,14 @@ def impossibleEdgeRule : Expansion where
   apply g n := match n with
     | .repeatUnion spec i j =>
       if spec.limit == 0 then .keep n
-      else if isImpossibleEdge g spec i j then
-        if spec.all || DAG.read (tabulate nodupTableProperty.derive g) i then
-          .bypass i
-        else
-          .keep (.union false i i)
-      else .keep n
+      else
+        let result := analyze g spec i j
+        if result.1 then
+          if spec.all || result.2 then
+            .bypass i
+          else
+            .keep (.union false i i)
+        else .keep n
     | _ => .keep n
   sound := by
     intro db g n
@@ -129,7 +135,7 @@ def impossibleEdgeRule : Expansion where
             cases hall : spec.all with
             | true => rfl
             | false =>
-              simp only [hall, Bool.false_or] at hfast
+              simp only [hall, Bool.false_or, analyze, facts, Property.read_prod] at hfast
               have hnd := Property.correct nodupTableProperty db trivial g i hfast
               exact (eraseDups_eq_self_of_nodup hnd).symm
           · next hslow =>

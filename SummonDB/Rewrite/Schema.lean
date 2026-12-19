@@ -174,7 +174,7 @@ theorem validate_iff (src : Schemas) (g : Graph) (s : Schema) :
     validate src g = some s ↔ valid g ∧
       (tabulate (Node.schema src) g).all Option.isSome ∧
       read (tabulate (Node.schema src) g) 0 = some s := by
-  unfold validate
+  unfold validate checkedSchemas
   cases hv : valid g <;> cases hs : (tabulate (Node.schema src) g).all Option.isSome <;>
     simp [hv, hs, guard, failure, -List.all_eq_true]
 
@@ -190,9 +190,9 @@ theorem Expansion.Typed.validate_apply {r : Expansion} (hr : r.Typed) (name : St
     apply (validate_iff ..).mpr
     change valid (b.graph.drop (b.translate 0)) ∧ _
     refine ⟨valid_drop _ _ vb, ?_, ?_⟩
-    · simp only [Expansion.toPass, tabulate_drop]
+    · simp only [Pass.apply, MultiRoot.first, MultiRoot.single, MultiRoot.rebuild, Expansion.toPass, List.map_cons, List.map_nil, tabulate_drop]
       exact all_drop _ _ _ sb
-    · simp only [Expansion.toPass, tabulate_drop, read_drop_tabulate]
+    · simp only [Pass.apply, MultiRoot.first, MultiRoot.single, MultiRoot.rebuild, Expansion.toPass, List.map_cons, List.map_nil, tabulate_drop, read_drop_tabulate]
       exact (tr 0 (Nat.zero_lt_succ _)).2.trans he
 
 theorem step_validate (r : Pass) (src : Schemas) (g : Graph) (s : Schema)
@@ -201,7 +201,11 @@ theorem step_validate (r : Pass) (src : Schemas) (g : Graph) (s : Schema)
   obtain ⟨hv, hs, he⟩ := (validate_iff ..).mp h
   obtain ⟨sp, ep⟩ := prune_schema_local src _ [0] hs
   have vp := prune_valid _ [0] hv
-  simp only [step, vp, if_true]
+  have hn : 0 < (r.apply g).length := by
+    cases hx : r.apply g with
+    | nil => rw [hx] at he; contradiction
+    | cons => simp
+  rw [step_eq, if_pos (by simp [MultiRoot.valid, MultiRoot.single, vp, prune_length, hn])]
   exact (validate_iff ..).mpr ⟨vp, sp, (ep 0 (by simp)).trans he⟩
 
 end SummonDB.DAG

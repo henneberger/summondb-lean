@@ -11,6 +11,10 @@ def tabulate {α : Type} [Inhabited α] (step : (Nat → α) → Node → α) : 
     let cache := tabulate step g
     step (read cache) n :: cache
 
+theorem tabulate_length {α : Type} [Inhabited α] (f : (Nat → α) → Node → α) (g : Graph) :
+    (tabulate f g).length = g.length := by
+  induction g <;> simp_all [tabulate]
+
 theorem read_cons {α : Type} [Inhabited α] (a : α) (xs : List α) (i : Nat) :
     read (a :: xs) (i+1) = read xs i := rfl
 

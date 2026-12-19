@@ -27,8 +27,8 @@ def scheduleWith (pushes : List Pass) : List Pass :=
 
 def schedule := scheduleWith [pushDown]
 
-def perNode (g : Graph) : List Pass :=
-  scheduleWith ((List.range g.length).map fun i =>
+def perNode (g : MultiRoot) : List Pass :=
+  scheduleWith ((List.range g.graph.length).map fun i =>
     pushDownRule.toPass s!"pushDown[{i}]" (some i))
 
 end SummonDB.DAG

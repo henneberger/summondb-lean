@@ -2,15 +2,15 @@ import SummonDB.Optimizer.Plan
 
 namespace SummonDB.DAG
 
-abbrev Cost := Graph → Nat
+abbrev Cost := MultiRoot → Nat
 
 /-- Each bit enables one scheduled pass, starting with the low bit. -/
-def candidate : List Pass → Graph → Nat → Graph
+def candidate : List Pass → MultiRoot → Nat → MultiRoot
   | [], t, _ => t
-  | r :: rs, t, i => candidate rs (if i % 2 = 0 then t else step r t) (i / 2)
+  | r :: rs, t, i => candidate rs (if i % 2 = 0 then t else MultiRoot.step r t) (i / 2)
 
-theorem candidate_sound (rs : List Pass) (t : Graph) (i : Nat) :
-    Equivalent (candidate rs t i) t := by
+theorem candidate_sound (rs : List Pass) (t : MultiRoot) (i : Nat) :
+    MultiRoot.Equivalent (candidate rs t i) t := by
   induction rs generalizing t i with
   | nil => exact fun _ => rfl
   | cons r rs ih =>
@@ -18,9 +18,9 @@ theorem candidate_sound (rs : List Pass) (t : Graph) (i : Nat) :
     rw [candidate, ih _ _ db]
     split
     · rfl
-    · exact step_sound r t db
+    · exact MultiRoot.step_sound r t db
 
-theorem covers (rs : List Pass) (t u : Graph) :
+theorem covers (rs : List Pass) (t u : MultiRoot) :
     Reachable rs t u ↔ ∃ i < 2 ^ rs.length, candidate rs t i = u := by
   unfold Reachable
   induction rs generalizing t with
@@ -38,33 +38,33 @@ theorem covers (rs : List Pass) (t u : Graph) :
       · exact Or.inl ⟨i/2, by omega, h⟩
       · exact Or.inr ⟨i/2, by omega, h⟩
 
-def cheaper (c : Cost) (a b : Graph) := if c b < c a then b else a
+def cheaper (c : Cost) (a b : MultiRoot) := if c b < c a then b else a
 
 /-- Index zero is the unchanged input. Budget counts additional schedules. -/
-def best (c : Cost) (f : Nat → Graph) : Nat → Graph
+def best (c : Cost) (f : Nat → MultiRoot) : Nat → MultiRoot
   | 0 => f 0
   | n+1 => cheaper c (best c f n) (f (n+1))
 
 /-- Execute the same comparisons in constant stack space. -/
-private def searchLoop (c : Cost) (f : Nat → Graph) (i : Nat) (acc : Graph) : Nat → Graph
+private def searchLoop (c : Cost) (f : Nat → MultiRoot) (i : Nat) (acc : MultiRoot) : Nat → MultiRoot
   | 0 => acc
   | k+1 => searchLoop c f (i+1) (cheaper c acc (f (i+1))) k
 
-private theorem searchLoop_eq (c : Cost) (f : Nat → Graph) (i k : Nat) :
+private theorem searchLoop_eq (c : Cost) (f : Nat → MultiRoot) (i k : Nat) :
     searchLoop c f i (best c f i) k = best c f (i+k) := by
   induction k generalizing i with
   | zero => rfl
   | succ k ih =>
     rw [searchLoop, ← best, ih, show i + 1 + k = i + (k + 1) by omega]
 
-private def bestImpl (c : Cost) (f : Nat → Graph) (n : Nat) :=
+private def bestImpl (c : Cost) (f : Nat → MultiRoot) (n : Nat) :=
   searchLoop c f 0 (f 0) n
 
 @[csimp] private theorem best_eq : @best = @bestImpl := by
   funext c f n
   simpa [bestImpl, best] using (searchLoop_eq c f 0 n).symm
 
-theorem best_mem (c : Cost) (f : Nat → Graph) (n : Nat) :
+theorem best_mem (c : Cost) (f : Nat → MultiRoot) (n : Nat) :
     ∃ i ≤ n, best c f n = f i := by
   induction n with
   | zero => exact ⟨0, le_rfl, rfl⟩
@@ -75,7 +75,7 @@ theorem best_mem (c : Cost) (f : Nat → Graph) (n : Nat) :
     · exact ⟨_, le_rfl, rfl⟩
     · exact ⟨i, by omega, h⟩
 
-theorem best_le (c : Cost) (f : Nat → Graph) (n i : Nat) (hi : i ≤ n) :
+theorem best_le (c : Cost) (f : Nat → MultiRoot) (n i : Nat) (hi : i ≤ n) :
     c (best c f n) ≤ c (f i) := by
   induction n with
   | zero => have : i = 0 := by omega
@@ -89,34 +89,34 @@ theorem best_le (c : Cost) (f : Nat → Graph) (n i : Nat) (hi : i ≤ n) :
     · have := ih (by omega)
       split <;> omega
 
-def bounded (c : Cost) (rs : List Pass) (t : Graph) (budget : Nat) :=
+def bounded (c : Cost) (rs : List Pass) (t : MultiRoot) (budget : Nat) :=
   best c (candidate rs t) (min budget (2 ^ rs.length - 1))
 
-def perfect (c : Cost) (rs : List Pass) (t : Graph) :=
+def perfect (c : Cost) (rs : List Pass) (t : MultiRoot) :=
   bounded c rs t (2 ^ rs.length - 1)
 
-theorem bounded_sound (c : Cost) (rs : List Pass) (t : Graph) (b : Nat) :
-    Equivalent (bounded c rs t b) t := by
+theorem bounded_sound (c : Cost) (rs : List Pass) (t : MultiRoot) (b : Nat) :
+    MultiRoot.Equivalent (bounded c rs t b) t := by
   unfold bounded
   obtain ⟨i, _, h⟩ := best_mem c (candidate rs t) (min b (2 ^ rs.length - 1))
   rw [h]
   exact candidate_sound rs t i
 
-theorem bounded_reachable (c : Cost) (rs : List Pass) (t : Graph) (b : Nat) :
+theorem bounded_reachable (c : Cost) (rs : List Pass) (t : MultiRoot) (b : Nat) :
     Reachable rs t (bounded c rs t b) := by
   rw [covers]
   obtain ⟨i, hi, h⟩ := best_mem c (candidate rs t) (min b (2 ^ rs.length - 1))
   have : 0 < 2 ^ rs.length := Nat.pow_pos (by decide)
   exact ⟨i, by omega, h.symm⟩
 
-theorem bounded_optimal (c : Cost) (rs : List Pass) (t : Graph) (b i : Nat)
+theorem bounded_optimal (c : Cost) (rs : List Pass) (t : MultiRoot) (b i : Nat)
     (hb : i ≤ b) (hi : i < 2 ^ rs.length) :
     c (bounded c rs t b) ≤ c (candidate rs t i) := by
   unfold bounded
   apply best_le
   omega
 
-theorem bounded_le (c : Cost) (rs : List Pass) (t : Graph) (b : Nat) :
+theorem bounded_le (c : Cost) (rs : List Pass) (t : MultiRoot) (b : Nat) :
     c (bounded c rs t b) ≤ c t := by
   have hz : candidate rs t 0 = t := by
     induction rs with
@@ -125,7 +125,7 @@ theorem bounded_le (c : Cost) (rs : List Pass) (t : Graph) (b : Nat) :
   unfold bounded
   exact (best_le c (candidate rs t) _ 0 (Nat.zero_le _)).trans_eq (congrArg c hz)
 
-theorem bounded_mono (c : Cost) (rs : List Pass) (t : Graph) {a b : Nat} (h : a ≤ b) :
+theorem bounded_mono (c : Cost) (rs : List Pass) (t : MultiRoot) {a b : Nat} (h : a ≤ b) :
     c (bounded c rs t b) ≤ c (bounded c rs t a) := by
   unfold bounded
   obtain ⟨i, hi, he⟩ := best_mem c (candidate rs t) (min a (2 ^ rs.length - 1))
@@ -133,17 +133,17 @@ theorem bounded_mono (c : Cost) (rs : List Pass) (t : Graph) {a b : Nat} (h : a 
   apply best_le
   omega
 
-theorem perfect_sound (c : Cost) (rs : List Pass) (t : Graph) :
-    Equivalent (perfect c rs t) t := bounded_sound _ _ _ _
+theorem perfect_sound (c : Cost) (rs : List Pass) (t : MultiRoot) :
+    MultiRoot.Equivalent (perfect c rs t) t := bounded_sound _ _ _ _
 
-theorem perfect_optimal (c : Cost) (rs : List Pass) (t u : Graph)
+theorem perfect_optimal (c : Cost) (rs : List Pass) (t u : MultiRoot)
     (h : Reachable rs t u) : c (perfect c rs t) ≤ c u := by
   obtain ⟨i, hi, rfl⟩ := (covers rs t u).mp h
   unfold perfect bounded
   apply best_le
   omega
 
-theorem dp_matches_perfect (c : Cost) (rs : List Pass) (g : Graph) :
+theorem dp_matches_perfect (c : Cost) (rs : List Pass) (g : MultiRoot) :
     c (optimize c g rs) = c (perfect c rs g) :=
   Nat.le_antisymm (optimal c g _ rs (bounded_reachable c rs g _))
     (perfect_optimal c rs g _ (optimize_mem c g rs none))

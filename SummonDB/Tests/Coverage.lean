@@ -14,15 +14,15 @@ theorem projectRegression : step pushDown q = pushed := by decide
 private def opt : Optimizer :=
   { stats := {rows := fun _ => 100, selectivity := fun _ => 1000}, passes := [pushDown] }
 
-#guard opt.checked (fun _ => some [.number]) q == some pushed
-#guard opt.checked (fun _ => some [.number]) q (some 1) == some pushed
+#guard opt.checkedGraph (fun _ => some [.number]) q == some pushed
+#guard opt.checkedGraph (fun _ => some [.number]) q (some 1) == some pushed
 
 theorem projectionSound (db : DB) (g : Graph) :
     eval db (step pushDown g) = eval db g := step_sound _ _ _
 
-theorem exactRegression (g : Graph) :
-    opt.cost [] (opt.graph g) ≤ opt.cost [] (opt.graph g (some 1)) :=
-  optimal _ _ _ _ (optimize_mem _ _ _ _)
+theorem exactRegression (g : MultiRoot) :
+    opt.cost [] (opt.outputs g).graph ≤ opt.cost [] (opt.outputs g (some 1)).graph :=
+  opt.outputs_optimal _ _ (optimize_mem _ _ _ _)
 
 theorem compositeRegression :
     Statistics.compositeNDV [[1,1],[1,1],[2,2],[.null,2]] [0,1] = 2 := by decide

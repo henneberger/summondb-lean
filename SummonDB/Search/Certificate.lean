@@ -120,6 +120,20 @@ section Trace
 
 variable [DecidableEq α] [Hashable α]
 
+private def partitionBeam (c : α → Nat) (width : Option Nat) (xs : List α) :=
+  (width.elim id (beam c) xs, width.elim [] (beamDropped c · xs))
+
+private def partitionBeamImpl (c : α → Nat) (width : Option Nat) (xs : List α) :=
+  match width with
+  | none => (xs, [])
+  | some w =>
+    let ranked := rankedByCost c xs
+    ((ranked.take w).map Prod.snd, (ranked.drop w).map Prod.snd)
+
+@[csimp] private theorem partitionBeam_eq : @partitionBeam = @partitionBeamImpl := by
+  funext α c width xs
+  cases width <;> rfl
+
 /-- Execute up to `k` passes of the existing `DP.states` transition, measuring each step's
     pre-trim deduplicated frontier, memo hits, retained frontier, discarded states, and
     admissible lower-bound contribution. -/
@@ -134,8 +148,9 @@ def tracePrefix (c : α → Nat) (width : Option Nat)
     (xs, [], remBound, (f :: fs).length)
   | k + 1, f :: fs, xs =>
     let deduped := states id [f] xs
-    let kept := (width.elim id (beam c)) deduped
-    let dropped := width.elim [] (beamDropped c · deduped)
+    let splitFrontier := partitionBeam c width deduped
+    let kept := splitFrontier.1
+    let dropped := splitFrontier.2
     let exact := dropped.isEmpty
     let m : StepMetrics := {
       inputStates := xs.length
@@ -206,7 +221,7 @@ theorem tracePrefix_frontier (c : α → Nat) (width : Option Nat)
     cases fs with
     | nil => rfl
     | cons f fs =>
-      simpa [tracePrefix, states, List.take] using ih fs ((width.elim id (beam c)) (states id [f] xs))
+      simpa [tracePrefix, partitionBeam, states, List.take] using ih fs ((width.elim id (beam c)) (states id [f] xs))
 
 theorem tracePrefix_steps_length (c : α → Nat) (width : Option Nat)
     (lb : Option (List (α → α) → α → Nat))
@@ -214,12 +229,12 @@ theorem tracePrefix_steps_length (c : α → Nat) (width : Option Nat)
     (tracePrefix c width lb k fs xs).2.1.length = min k fs.length := by
   induction k generalizing fs xs with
   | zero =>
-    cases fs <;> simp [tracePrefix]
+    cases fs <;> simp [tracePrefix, partitionBeam]
   | succ k ih =>
     cases fs with
-    | nil => simp [tracePrefix]
+    | nil => simp [tracePrefix, partitionBeam]
     | cons f fs =>
-      simp only [tracePrefix, List.length_cons, ih]
+      simp only [tracePrefix, partitionBeam, List.length_cons, ih]
       omega
 
 theorem tracePrefix_remaining (c : α → Nat) (width : Option Nat)
@@ -228,12 +243,12 @@ theorem tracePrefix_remaining (c : α → Nat) (width : Option Nat)
     (tracePrefix c width lb k fs xs).2.2.2 = fs.length - k := by
   induction k generalizing fs xs with
   | zero =>
-    cases fs <;> simp [tracePrefix]
+    cases fs <;> simp [tracePrefix, partitionBeam]
   | succ k ih =>
     cases fs with
-    | nil => simp [tracePrefix]
+    | nil => simp [tracePrefix, partitionBeam]
     | cons f fs =>
-      simp only [tracePrefix, ih, List.length_cons]
+      simp only [tracePrefix, partitionBeam, ih, List.length_cons]
       omega
 
 theorem tracePrefix_step_spec (c : α → Nat) (width : Option Nat)
@@ -255,14 +270,14 @@ theorem tracePrefix_step_spec (c : α → Nat) (width : Option Nat)
     (∀ w, width = some w → (m.exact = true ↔ deduped.length ≤ w)) := by
   induction k generalizing fs xs i with
   | zero =>
-    cases fs <;> simp [tracePrefix] at hi
+    cases fs <;> simp [tracePrefix, partitionBeam] at hi
   | succ k ih =>
     cases fs with
-    | nil => simp [tracePrefix] at hi
+    | nil => simp [tracePrefix, partitionBeam] at hi
     | cons f fs =>
       cases i with
       | zero =>
-        simp only [tracePrefix, List.getElem_cons_zero, List.take_zero, List.take_succ_cons,
+        simp only [tracePrefix, partitionBeam, List.getElem_cons_zero, List.take_zero, List.take_succ_cons,
           states]
         refine ⟨trivial, trivial, trivial, trivial, rfl, rfl, ?_, ?_⟩
         · cases width with
@@ -275,8 +290,8 @@ theorem tracePrefix_step_spec (c : α → Nat) (width : Option Nat)
           simp only [Option.elim_some, List.isEmpty_iff, beamDropped_eq_nil_iff]
       | succ j =>
         have hj : j < (tracePrefix c width lb k fs ((width.elim id (beam c)) (states id [f] xs))).2.1.length := by
-          simpa [tracePrefix] using hi
-        simpa [tracePrefix, states, List.take_succ_cons] using
+          simpa [tracePrefix, partitionBeam] using hi
+        simpa [tracePrefix, partitionBeam, states, List.take_succ_cons] using
           ih fs ((width.elim id (beam c)) (states id [f] xs)) j hj
 
 theorem tracePrefix_steps_exact_iff_beamFits (c : α → Nat) (w : Nat)
@@ -285,9 +300,9 @@ theorem tracePrefix_steps_exact_iff_beamFits (c : α → Nat) (w : Nat)
     (tracePrefix c (some w) lb fs.length fs xs).2.1.all StepMetrics.exact = true ↔
       BeamFrontierFits c w fs xs := by
   induction fs generalizing xs with
-  | nil => simp [tracePrefix, BeamFrontierFits]
+  | nil => simp [tracePrefix, partitionBeam, BeamFrontierFits]
   | cons f fs ih =>
-    simp only [List.length_cons, tracePrefix, List.all_cons, Bool.and_eq_true,
+    simp only [List.length_cons, tracePrefix, partitionBeam, List.all_cons, Bool.and_eq_true,
       Option.elim_some, List.isEmpty_iff, beamDropped_eq_nil_iff, BeamFrontierFits]
     exact and_congr_right fun _ => ih (beam c w (states id [f] xs))
 
@@ -297,12 +312,12 @@ theorem tracePrefix_steps_exact_none (c : α → Nat)
     (tracePrefix c none lb k fs xs).2.1.all StepMetrics.exact = true := by
   induction k generalizing fs xs with
   | zero =>
-    cases fs <;> simp [tracePrefix]
+    cases fs <;> simp [tracePrefix, partitionBeam]
   | succ k ih =>
     cases fs with
-    | nil => simp [tracePrefix]
+    | nil => simp [tracePrefix, partitionBeam]
     | cons f fs =>
-      simpa [tracePrefix] using ih fs (states id [f] xs)
+      simpa [tracePrefix, partitionBeam] using ih fs (states id [f] xs)
 
 theorem tracePrefix_complete_branchBound (c : α → Nat) (width : Option Nat)
     (lb : Option (List (α → α) → α → Nat))
@@ -314,12 +329,12 @@ theorem tracePrefix_complete_branchBound (c : α → Nat) (width : Option Nat)
   | zero =>
     cases fs with
     | nil => rfl
-    | cons f fs => simp [tracePrefix] at hrem
+    | cons f fs => simp [tracePrefix, partitionBeam] at hrem
   | succ k ih =>
     cases fs with
     | nil => rfl
     | cons f fs =>
-      simp only [tracePrefix, List.all_cons, Bool.and_eq_true] at hex hrem ⊢
+      simp only [tracePrefix, partitionBeam, List.all_cons, Bool.and_eq_true] at hex hrem ⊢
       obtain ⟨h0, hrest⟩ := hex
       rw [if_pos h0, BranchBound.meet_noneDropped_left]
       exact ih fs _ hrem hrest
@@ -332,13 +347,13 @@ theorem tracePrefix_incomplete_no_lb (c : α → Nat) (width : Option Nat)
   induction k generalizing fs xs with
   | zero =>
     cases fs with
-    | nil => simp [tracePrefix] at hinc
+    | nil => simp [tracePrefix, partitionBeam] at hinc
     | cons f fs => rfl
   | succ k ih =>
     cases fs with
-    | nil => simp [tracePrefix] at hinc
+    | nil => simp [tracePrefix, partitionBeam] at hinc
     | cons f fs =>
-      simp only [tracePrefix, List.all_cons] at hinc ⊢
+      simp only [tracePrefix, partitionBeam, List.all_cons] at hinc ⊢
       by_cases h0 : (width.elim [] (beamDropped c · (states id [f] xs))).isEmpty = true
       · rw [if_pos h0, BranchBound.meet_noneDropped_left]
         apply ih
@@ -364,7 +379,7 @@ theorem tracePrefix_bound_sound (c : α → Nat) (width : Option Nat)
       exact .inl hx
     | cons f fs =>
       right
-      simp only [tracePrefix]
+      simp only [tracePrefix, partitionBeam]
       cases h : lb with
       | none => simp [BranchBound.Le]
       | some bound =>
@@ -377,7 +392,7 @@ theorem tracePrefix_bound_sound (c : α → Nat) (width : Option Nat)
       subst y
       exact .inl hx
     | cons f fs =>
-      simp only [tracePrefix]
+      simp only [tracePrefix, partitionBeam]
       have hstep : ∃ s ∈ states id [f] xs, Path fs s y := by
         rcases hp with hkeep | happly
         · exact ⟨x, (mem_unique _ _).mpr (List.mem_append_left _ hx), hkeep⟩
@@ -537,13 +552,13 @@ private theorem tracePrefix_eq_of_le (c : α → Nat) (width : Option Nat)
     (fs : List (α → α)) (k : Nat) (xs : List α) (hk : fs.length ≤ k) :
     tracePrefix c width lb k fs xs = tracePrefix c width lb fs.length fs xs := by
   induction fs generalizing k xs with
-  | nil => simp [tracePrefix]
+  | nil => simp [tracePrefix, partitionBeam]
   | cons f fs ih =>
     cases k with
     | zero => simp at hk
     | succ k' =>
       simp only [List.length_cons] at hk ⊢
-      simp only [tracePrefix, ih k' _ (by omega)]
+      simp only [tracePrefix, partitionBeam, ih k' _ (by omega)]
 
 theorem runPrefix_complete_iff (c : α → Nat) (fs : List (α → α)) (x : α)
     (width : Option Nat) (k : Nat) (lb : Option (List (α → α) → α → Nat)) :
@@ -671,107 +686,107 @@ namespace SummonDB.DAG
 
 /-- Execute up to `maxSteps` passes on DAG `g` via the single `DP.states` / `DP.solve` engine,
     returning frontier measurements and a completeness/bound certificate. -/
-def searchPrefix (c : Graph → Nat) (g : Graph) (rs : List Pass)
+def searchPrefix (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
     (width : Option Nat := none) (maxSteps : Nat := rs.length)
-    (lb : Option (List (Graph → Graph) → Graph → Nat) := none) : DP.RunResult Graph :=
-  DP.runPrefix c (rs.map step) g width maxSteps lb
+    (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat) := none) : DP.RunResult MultiRoot :=
+  DP.runPrefix c (rs.map MultiRoot.step) g width maxSteps lb
 
 /-- Execute the full pass schedule `rs` on DAG `g` with frontier measurements and a completeness
     certificate via `DP.states` / `DP.solve`. -/
-def search (c : Graph → Nat) (g : Graph) (rs : List Pass)
+def search (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
     (width : Option Nat := none)
-    (lb : Option (List (Graph → Graph) → Graph → Nat) := none) : DP.RunResult Graph :=
-  DP.run c (rs.map step) g width lb
+    (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat) := none) : DP.RunResult MultiRoot :=
+  DP.run c (rs.map MultiRoot.step) g width lb
 
-theorem searchPrefix_plan_eq_solve (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
-    (searchPrefix c g rs width k lb).plan = DP.solve c ((rs.take k).map step) g width := by
+theorem searchPrefix_plan_eq_solve (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
+    (searchPrefix c g rs width k lb).plan = DP.solve c ((rs.take k).map MultiRoot.step) g width := by
   unfold searchPrefix
   rw [DP.runPrefix_plan, List.map_take]
 
-theorem search_plan_eq_solve (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
-    (search c g rs width lb).plan = DP.solve c (rs.map step) g width :=
-  DP.run_plan c (rs.map step) g width lb
+theorem search_plan_eq_solve (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
+    (search c g rs width lb).plan = DP.solve c (rs.map MultiRoot.step) g width :=
+  DP.run_plan c (rs.map MultiRoot.step) g width lb
 
-theorem search_reachable (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
+theorem search_reachable (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
     Reachable rs g (search c g rs width lb).plan :=
-  DP.runPrefix_mem c (rs.map step) g width (rs.map step).length lb
+  DP.runPrefix_mem c (rs.map MultiRoot.step) g width (rs.map MultiRoot.step).length lb
 
-theorem search_sound (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
-    (db : DB) : eval db (search c g rs width lb).plan = eval db g :=
+theorem search_sound (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
+    (db : DB) : MultiRoot.eval db (search c g rs width lb).plan = MultiRoot.eval db g :=
   (path_correct rs g _ (search_reachable c g rs width lb)).1 db
 
-theorem search_valid (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
-    (hg : valid g) : valid (search c g rs width lb).plan :=
+theorem search_valid (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
+    (hg : MultiRoot.valid g) : MultiRoot.valid (search c g rs width lb).plan :=
   (path_correct rs g _ (search_reachable c g rs width lb)).2 hg
 
-theorem search_le_input (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
+theorem search_le_input (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
     c (search c g rs width lb).plan ≤ c g := by
-  have := DP.runPrefix_le_input c (rs.map step) g width (rs.map step).length lb
+  have := DP.runPrefix_le_input c (rs.map MultiRoot.step) g width (rs.map MultiRoot.step).length lb
   rwa [DP.runPrefix_cost] at this
 
-theorem search_complete_iff_fits (c : Graph → Nat) (g : Graph) (rs : List Pass) (w : Nat)
-    (lb : Option (List (Graph → Graph) → Graph → Nat)) :
+theorem search_complete_iff_fits (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass) (w : Nat)
+    (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
     (search c g rs (some w) lb).certificate.complete = true ↔
-      DP.ExactFrontierFits w (rs.map step) [g] :=
-  DP.run_complete_iff_fits c (rs.map step) g w lb
+      DP.ExactFrontierFits w (rs.map MultiRoot.step) [g] :=
+  DP.run_complete_iff_fits c (rs.map MultiRoot.step) g w lb
 
-theorem searchPrefix_reachable (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
+theorem searchPrefix_reachable (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
     Reachable rs g (searchPrefix c g rs width k lb).plan :=
-  DP.runPrefix_mem c (rs.map step) g width k lb
+  DP.runPrefix_mem c (rs.map MultiRoot.step) g width k lb
 
-theorem searchPrefix_sound (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
-    (db : DB) : eval db (searchPrefix c g rs width k lb).plan = eval db g :=
+theorem searchPrefix_sound (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
+    (db : DB) : MultiRoot.eval db (searchPrefix c g rs width k lb).plan = MultiRoot.eval db g :=
   (path_correct rs g _ (searchPrefix_reachable c g rs width k lb)).1 db
 
-theorem searchPrefix_valid (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
-    (hg : valid g) : valid (searchPrefix c g rs width k lb).plan :=
+theorem searchPrefix_valid (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
+    (hg : MultiRoot.valid g) : MultiRoot.valid (searchPrefix c g rs width k lb).plan :=
   (path_correct rs g _ (searchPrefix_reachable c g rs width k lb)).2 hg
 
-theorem searchPrefix_le_input (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat)) :
+theorem searchPrefix_le_input (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat)) :
     c (searchPrefix c g rs width k lb).plan ≤ c g := by
-  have := DP.runPrefix_le_input c (rs.map step) g width k lb
+  have := DP.runPrefix_le_input c (rs.map MultiRoot.step) g width k lb
   rwa [DP.runPrefix_cost] at this
 
-theorem searchPrefix_mono (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
+theorem searchPrefix_mono (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
     {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
     c (searchPrefix c g rs width k₂ lb).plan ≤ c (searchPrefix c g rs width k₁ lb).plan := by
-  have := DP.runPrefix_mono c (rs.map step) g width lb hk
+  have := DP.runPrefix_mono c (rs.map MultiRoot.step) g width lb hk
   rwa [DP.runPrefix_cost, DP.runPrefix_cost] at this
 
-theorem search_complete_optimal (c : Graph → Nat) (g u : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
+theorem search_complete_optimal (c : MultiRoot → Nat) (g u : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
     (hc : (search c g rs width lb).certificate.complete = true) (h : Reachable rs g u) :
     c (search c g rs width lb).plan ≤ c u := by
-  have := DP.run_complete_optimal c (rs.map step) g u width lb hc h
+  have := DP.run_complete_optimal c (rs.map MultiRoot.step) g u width lb hc h
   rwa [DP.run_cost, ← search_plan_eq_solve c g rs width lb] at this
 
-theorem search_complete_eq_exact_cost (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
+theorem search_complete_eq_exact_cost (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
     (hc : (search c g rs width lb).certificate.complete = true) :
-    c (DP.solve c (rs.map step) g width) = c (DP.solve c (rs.map step) g none) :=
-  DP.run_complete_eq_exact_cost c (rs.map step) g width lb hc
+    c (DP.solve c (rs.map MultiRoot.step) g width) = c (DP.solve c (rs.map MultiRoot.step) g none) :=
+  DP.run_complete_eq_exact_cost c (rs.map MultiRoot.step) g width lb hc
 
-theorem search_fits_eq_exact_cost (c : Graph → Nat) (g : Graph) (rs : List Pass) (w : Nat)
-    (hfit : DP.ExactFrontierFits w (rs.map step) [g]) :
-    c (DP.solve c (rs.map step) g (some w)) = c (DP.solve c (rs.map step) g none) :=
-  DP.solve_cost_eq_exact_of_fits c w (rs.map step) g hfit
+theorem search_fits_eq_exact_cost (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass) (w : Nat)
+    (hfit : DP.ExactFrontierFits w (rs.map MultiRoot.step) [g]) :
+    c (DP.solve c (rs.map MultiRoot.step) g (some w)) = c (DP.solve c (rs.map MultiRoot.step) g none) :=
+  DP.solve_cost_eq_exact_of_fits c w (rs.map MultiRoot.step) g hfit
 
-theorem searchPrefix_lowerBound_sound (c : Graph → Nat) (g : Graph) (rs : List Pass)
-    (width : Option Nat) (k : Nat) (lb : Option (List (Graph → Graph) → Graph → Nat))
+theorem searchPrefix_lowerBound_sound (c : MultiRoot → Nat) (g : MultiRoot) (rs : List Pass)
+    (width : Option Nat) (k : Nat) (lb : Option (List (MultiRoot → MultiRoot) → MultiRoot → Nat))
     (hlb : ∀ bound, lb = some bound → DP.AdmissibleBound c bound)
     {lo : Nat} (hlo : (searchPrefix c g rs width k lb).certificate.lowerBound = some lo) :
     ∀ u, Reachable rs g u → lo ≤ c u :=
-  DP.runPrefix_lowerBound_sound c (rs.map step) g width k lb hlb hlo
+  DP.runPrefix_lowerBound_sound c (rs.map MultiRoot.step) g width k lb hlb hlo
 
 end SummonDB.DAG

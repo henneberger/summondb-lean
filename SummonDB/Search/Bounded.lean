@@ -49,15 +49,15 @@ section Beam
 
 /-- States discarded by `beam c width xs` (the complement slice of `beam`). -/
 def beamDropped (c : α → Nat) (width : Nat) (xs : List α) : List α :=
-  (((xs.map fun x => (c x, x)).mergeSort (fun a b => a.1 ≤ b.1)).drop width).map Prod.snd
+  ((rankedByCost c xs).drop width).map Prod.snd
 
 theorem beam_length (c : α → Nat) (w : Nat) (xs : List α) :
     (beam c w xs).length = min w xs.length := by
-  simp [beam, List.length_mergeSort]
+  simp [beam, rankedByCost, List.length_mergeSort]
 
 theorem beamDropped_length (c : α → Nat) (w : Nat) (xs : List α) :
     (beamDropped c w xs).length = xs.length - w := by
-  simp [beamDropped, List.length_mergeSort]
+  simp [beamDropped, rankedByCost, List.length_mergeSort]
 
 theorem beamDropped_eq_nil_iff (c : α → Nat) (w : Nat) (xs : List α) :
     beamDropped c w xs = [] ↔ xs.length ≤ w := by
@@ -86,7 +86,7 @@ theorem beam_zero (c : α → Nat) (xs : List α) : beam c 0 xs = [] := by
 
 theorem beam_perm_of_length_le (c : α → Nat) (w : Nat) (xs : List α) (h : xs.length ≤ w) :
     List.Perm (beam c w xs) xs := by
-  unfold beam
+  unfold beam rankedByCost
   have hlen : ((xs.map fun x => (c x, x)).mergeSort (fun a b => a.1 ≤ b.1)).length ≤ w := by
     simpa [List.length_mergeSort] using h
   rw [List.take_of_length_le hlen]
@@ -102,7 +102,7 @@ theorem beam_mem_iff_of_length_le (c : α → Nat) (w : Nat) (xs : List α) (h :
 
 theorem beam_nodup (c : α → Nat) (w : Nat) {xs : List α} (h : xs.Nodup) :
     (beam c w xs).Nodup := by
-  unfold beam
+  unfold beam rankedByCost
   let ps := xs.map fun x => (c x, x)
   let sorted := ps.mergeSort (fun a b => a.1 ≤ b.1)
   have hps : ps.Nodup := h.map fun _ _ heq => (Prod.mk.inj heq).2
@@ -143,7 +143,7 @@ theorem beam_head_min (c : α → Nat) {w : Nat} (hw : 0 < w) {xs : List α} (hn
     have hp_ps : p ∈ ps := List.mem_mergeSort.mp hp_s
     obtain ⟨m, _, rfl⟩ := List.mem_map.mp hp_ps
     refine ⟨m, ?_, ?_⟩
-    · unfold beam
+    · unfold beam rankedByCost
       change m ∈ (sorted.take w).map Prod.snd
       rw [hs]
       cases w with

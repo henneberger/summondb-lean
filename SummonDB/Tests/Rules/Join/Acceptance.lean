@@ -204,10 +204,10 @@ def foldableInnerNegTrue : Graph :=
   [.join .inner (.neg (.const true)) 0 1, dupNullLeft, dupNullRight]
 
 #guard step joinReduce foldableAntiNullEq == foldableAntiNullEq
-#guard hep [simplify, joinReduce] foldableAntiNullEq 1 == [dupNullLeft, .values [] []]
-#guard hep [simplify, joinReduce] foldableSemiAndFalse 1 ==
+#guard hepGraph [simplify, joinReduce] foldableAntiNullEq 1 == [dupNullLeft, .values [] []]
+#guard hepGraph [simplify, joinReduce] foldableSemiAndFalse 1 ==
   [.values [] [], .values [] [], .values [] []]
-#guard hep [simplify, joinReduce] foldableInnerNegTrue 1 ==
+#guard hepGraph [simplify, joinReduce] foldableInnerNegTrue 1 ==
   [.values [] [], .values [] [], .values [] []]
 
 -- Negative tests: do NOT duplicate `trivialRule` on `.filter`.
@@ -281,13 +281,13 @@ def filterOverSemi : Graph :=
 #guard opt.graph scanInnerFalse == [.values [] [], .values [] [], .values [] []]
 #guard opt.graph scanSemiUnknown == [.values [] [], .values [] [], .values [] []]
 #guard opt.graph scanAntiFalse == [.scan "lhs", .values [] []]
-#guard opt.checked sources scanAntiFalse == some [.scan "lhs", .values [] []]
-#guard opt.checked sources scanAntiUnknown == some [.scan "lhs", .values [] []]
-#guard opt.checked sources sharedAntiRight == some [.union true 0 1, dupNullLeft, dupNullRight]
-#guard opt.checked sources sharedAntiLeft == some [.union true 0 0, .scan "lhs", .values [] []]
+#guard opt.checkedGraph sources scanAntiFalse == some [.scan "lhs", .values [] []]
+#guard opt.checkedGraph sources scanAntiUnknown == some [.scan "lhs", .values [] []]
+#guard opt.checkedGraph sources sharedAntiRight == some [.union true 0 1, dupNullLeft, dupNullRight]
+#guard opt.checkedGraph sources sharedAntiLeft == some [.union true 0 0, .scan "lhs", .values [] []]
 -- Checked search keeps non-empty schema intact for inner/semi since `.values [] []` has schema `[]`.
-#guard opt.checked sources scanInnerFalse == some scanInnerFalse
-#guard opt.checked sources scanSemiUnknown == some scanSemiUnknown
+#guard opt.checkedGraph sources scanInnerFalse == some scanInnerFalse
+#guard opt.checkedGraph sources scanSemiUnknown == some scanSemiUnknown
 
 -- Axiom audit: verify all proof declarations depend only on standard Lean axioms.
 run_cmd do

@@ -1,3 +1,4 @@
+import SummonDB.Tests.PassFixture
 import SummonDB.Optimizer
 import SummonDB.Statistics.Collection
 import SummonDB.Tests.Fixtures
@@ -26,7 +27,7 @@ def redundant : Graph :=
   [.filter (.and (.notDistinct double double) (.const true)) 0, .scan "items"]
 
 #guard step normalizeFilters redundant == [.filter (.const true) 0, .scan "items"]
-#guard hep configured.passes redundant 1 == [.scan "items"]
+#guard hepGraph configured.passes redundant 1 == [.scan "items"]
 #guard configured.graph redundant == [.scan "items"]
 #guard configured.graph redundant (some 1) == [.scan "items"]
 #guard configured.graph redundant (some 0) == redundant
@@ -34,12 +35,14 @@ def redundant : Graph :=
 #guard step normalizeFilters [.filter (.notDistinct (.col 0) (.lit 1)) 0, .scan "items"] ==
   [.filter (.notDistinct (.col 0) (.lit 1)) 0, .scan "items"]
 
-def dangling : Pass where
+def danglingFixture : RootFixture where
   name := "dangling"
   apply
     | [.values [] []] => [.tableSpool 0]
     | g => g
   sound := by intro db g; split <;> rfl
+
+def dangling := danglingFixture.pass
 
 #guard step dangling [.values [] []] == [.values [] []]
 

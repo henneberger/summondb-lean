@@ -5,17 +5,8 @@ namespace SummonDB.DAG
 
 def Local.toPass (r : Local) (name : String) : Pass where
   name := name
-  outputs := {
-    apply := fun m => {m with graph := r.visit m.graph}
-    sound := by
-      intro db m
-      simp [MultiRoot.eval, evalRoots, r.correct]
-  }
-  apply := r.visit
-  sound := by
-    intro db g
-    unfold eval
-    rw [r.correct]
+  run m := {m with graph := r.visit m.graph}
+  preserves db m := by simp [MultiRoot.eval, evalRoots, r.correct]
 
 def Local.batch (rules : List Local) : Local where
   apply g n := rules.foldl (fun node rule => rule.apply g node) n

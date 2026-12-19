@@ -5,6 +5,9 @@ import SummonDB.Tests.Fixtures
 namespace SummonDB.Tests
 open DAG
 
+private def choose (c : Graph → Nat) (g : Graph) (rs : List Pass := schedule) (w : Option Nat := none) :=
+  (optimize (c ∘ MultiRoot.graph) (.single g) rs w).first
+
 def s : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
 def score : Graph → Nat := DAG.cost s {}
 def single := q
@@ -15,35 +18,35 @@ def duplicate : Graph := [.union true 0 1, .scan "items", .scan "items"]
 #guard !valid [.filter (.const true) 0]
 #guard eval db single == [[8],[8],[10]]
 #guard score single == 800
-#guard score (optimize score single) == 640
-#guard score (optimize score single (perNode single) (some 1)) == 640
-#guard optimize score single DAG.schedule (some 0) == single
+#guard score (choose score single) == 640
+#guard score (choose score single (perNode (.single single)) (some 1)) == 640
+#guard choose score single DAG.schedule (some 0) == single
 #guard eval db diamond == [[8],[8],[10],[2],[8],[8],[10]]
 #guard eval db (step DAG.pushDown diamond) == eval db diamond
 #guard score diamond == 910
 #guard score (step DAG.pushDown diamond) == 1150
-#guard optimize score diamond == diamond
-#guard eval db (optimize score duplicate) == db "items" ++ db "items"
-#guard optimize score duplicate == [.union true 0 0, .scan "items"]
+#guard choose score diamond == diamond
+#guard eval db (choose score duplicate) == db "items" ++ db "items"
+#guard choose score duplicate == [.union true 0 0, .scan "items"]
 #guard score duplicate == 400
-#guard score (optimize score duplicate) == 300
+#guard score (choose score duplicate) == 300
 #guard score [.union true 0 0, .scan "items"] == 300
 #guard score [.join .inner (.const true) 0 0, .scan "items"] == 30100
 #guard (eval db [.join .inner (.const true) 0 0, .scan "items"]).length == 16
 
 -- A repeated idempotent rewrite has only two distinct final states.
-def repeated := List.replicate 24 (step pushDown)
-#guard (DP.states id repeated [q]).length == 2
-#guard optimize score q schedule == pushed
-#guard optimize score q schedule (some 1) == pushed
+def repeated := List.replicate 24 (MultiRoot.step pushDown)
+#guard (DP.states id repeated [.single q]).length == 2
+#guard choose score q schedule == pushed
+#guard choose score q schedule (some 1) == pushed
 
 def selective : Pred := .gt (.col 0) (.lit 4)
 def expensive : Pred := .gt double (.lit 0)
 def chain : Graph := [.filter selective 0, .filter expensive 0, .scan "items"]
 def selectCost := DAG.cost { s with selectivity := fun p => if p = selective then 1000 else 9000 } {}
-#guard optimize selectCost chain == [.filter expensive 0, .filter selective 1, .values [] [], .scan "items"]
+#guard choose selectCost chain == [.filter expensive 0, .filter selective 1, .values [] [], .scan "items"]
 #guard eval db (step swapFilters (.union true 0 1 :: chain)) == [[5],[1],[4],[4],[5]]
-#guard selectCost (optimize selectCost chain) == selectCost (perfect selectCost schedule chain)
+#guard selectCost (choose selectCost chain) == selectCost (perfect (selectCost ∘ MultiRoot.graph) schedule (.single chain)).first
 
 def opt : Optimizer := { stats := s }
 def measures : List Aggregate := [.count, .sum (.col 0), .avg (.col 0)]
