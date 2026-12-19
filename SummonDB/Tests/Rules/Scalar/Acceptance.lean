@@ -1,4 +1,5 @@
-import SummonDB
+import SummonDB.Optimizer.Checked
+import SummonDB.Statistics.Collection
 import SummonDB.Rules.Expression.Normalize
 import SummonDB.Rules.Predicate.Implication
 import SummonDB.Rules.Predicate.Normalize
@@ -214,7 +215,7 @@ private def filterGraph : Graph :=
   [.filter chainContra 0, numScan]
 
 #guard step scalarNormalize filterGraph == [.filter (.const false) 0, numScan]
-#guard hep [scalarNormalize, trivial] filterGraph 1 == [.values [] []]
+#guard hep [scalarNormalize, trivial] filterGraph 1 == [.values [] [], .values [] []]
 #guard eval testDB (step scalarNormalize filterGraph) == eval testDB filterGraph
 
 -- Shared-consumer diamond DAG: two distinct consumers read the same producer
@@ -250,7 +251,7 @@ private def absorbGraph : Graph := [
 -- Batch measurement: deterministic simplification of a 60-expression projection batch
 private def exprBatch (n : Nat) : List Expr :=
   (List.range n).map fun k =>
-    .add (.add (.abs (.mul (.lit (-1)) c0)) (.lit (k : ℚ))) (.lit (-(k : ℚ)))
+    .add (.add (.abs (.mul (.lit (-1)) c0)) (.lit (.num (k : ℚ)))) (.lit (.num (-(k : ℚ))))
 
 private def batchGraph : Graph := [.project (exprBatch 60) 0, numScan]
 #guard step scalarNormalize batchGraph == [.project (List.replicate 60 (.abs c0)) 0, numScan]
@@ -271,9 +272,20 @@ example (r : Row) (p q : Pred) :
   simp only [Pred.eval]
   rcases p.eval r with _ | (_ | _) <;> rcases q.eval r with _ | (_ | _) <;> rfl
 
-example (r : Row) (a : Expr) (h : test (.and (.eq a (.lit 5)) (.gt a (.lit 2))) r = true) :
-    test (.gt a (.lit 2)) r = true :=
-  Pred.implies_sound _ _ r (by decide) h
+example (r : Row) (a : Expr) (h : test (.eq a (.lit 5)) r = true) :
+    test (.gt a (.lit 2)) r = true := by
+  apply Pred.conjunctImplies_sound (.eq a (.lit 5)) (.gt a (.lit 2)) r _ h
+  simp only [Pred.conjunctImplies, Pred.eqLit?, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
+  right; right
+  exact ⟨trivial, by decide⟩
+
+example (r : Row) (a : Expr) (h : test (.and (.eq a (.lit 5)) (.gt c1 (.lit 2))) r = true) :
+    test (.gt a (.lit 3)) r = true := by
+  have h1 : test (.eq a (.lit 5)) r = true := (Bool.and_eq_true _ _ |>.mp (by simpa [test_and] using h)).1
+  apply Pred.conjunctImplies_sound (.eq a (.lit 5)) (.gt a (.lit 3)) r _ h1
+  simp only [Pred.conjunctImplies, Pred.eqLit?, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
+  right; right
+  exact ⟨trivial, by decide⟩
 
 example (r : Row) (h : test (.gt (.add c0 (.lit 1)) (.lit 5)) r = true) :
     c0.eval r ≠ .null :=

@@ -122,7 +122,7 @@ theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
       rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
       · simp [eval, Expr.eval, hnull, Cell.absolute, Cell.null, Cell.number?]
       · simp only [eval, Expr.eval, hnum, Cell.absolute, Cell.num, Cell.number?, Cell.null]
-        split <;> decide
+        split <;> simp
     · rfl
   · next x c =>
     split
@@ -131,7 +131,7 @@ theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
       · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
       · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
     · rfl
-  · next c x =>
+  · next c x _ =>
     split
     · next hx =>
       rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
@@ -145,7 +145,7 @@ theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
       · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
       · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
     · rfl
-  · next c x =>
+  · next c x _ =>
     split
     · next hx =>
       rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
@@ -185,103 +185,103 @@ def Pred.normalizeAnd (p q : Pred) : Pred :=
 theorem Pred.normalizeAnd_eval (r : Row) (p q : Pred) :
     (Pred.normalizeAnd p q).eval r = (Pred.and p q).eval r := by
   unfold normalizeAnd
-  by_cases h1 : p == q
-  · simp only [h1, ite_true]
+  by_cases h1 : (p == q) = true
+  · rw [if_pos h1]
     have hpq : p = q := eq_of_beq h1
     subst hpq
     simp [eval, truth_and_idem]
-  · simp only [h1, ite_false]
-    by_cases h2 : (q == .neg p && p.isBoolean)
-    · simp only [h2, ite_true]
+  · rw [if_neg h1]
+    by_cases h2 : (q == .neg p && p.isBoolean) = true
+    · rw [if_pos h2]
       simp only [Bool.and_eq_true, beq_iff_eq] at h2
       rcases h2 with ⟨rfl, hb⟩
       obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hb
       simp [eval, hv, truth_and_neg_bool]
-    · simp only [h2, ite_false]
-      by_cases h3 : (p == .neg q && q.isBoolean)
-      · simp only [h3, ite_true]
+    · rw [if_neg h2]
+      by_cases h3 : (p == .neg q && q.isBoolean) = true
+      · rw [if_pos h3]
         simp only [Bool.and_eq_true, beq_iff_eq] at h3
         rcases h3 with ⟨rfl, hb⟩
         obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hb
         simp [eval, hv, truth_and_comm, truth_and_neg_bool]
-      · simp only [h3, ite_false]
+      · rw [if_neg h3]
         split
-        · next a b c =>
-          by_cases ha : (a == b || a == c)
-          · simp only [ha, ite_true]
+        · next _ b c =>
+          by_cases ha : (p == b || p == c) = true
+          · rw [if_pos ha]
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
             rcases ha with rfl | rfl
             · simp [eval, truth_and_or_absorb]
             · simp [eval, truth_or_comm (b.eval r), truth_and_or_absorb]
-          · simp only [ha, ite_false]
-            by_cases hb1 : (a.isBoolean && b == .neg a)
-            · simp only [hb1, ite_true]
+          · rw [if_neg ha]
+            by_cases hb1 : (p.isBoolean && b == .neg p) = true
+            · rw [if_pos hb1]
               simp only [Bool.and_eq_true, beq_iff_eq] at hb1
               rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
               simp [eval, hv, truth_and_or_neg_bool]
-            · simp only [hb1, ite_false]
-              by_cases hc1 : (a.isBoolean && c == .neg a)
-              · simp only [hc1, ite_true]
+            · rw [if_neg hb1]
+              by_cases hc1 : (p.isBoolean && c == .neg p) = true
+              · rw [if_pos hc1]
                 simp only [Bool.and_eq_true, beq_iff_eq] at hc1
                 rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
                 simp [eval, hv, truth_or_comm (b.eval r), truth_and_or_neg_bool]
-              · simp only [hc1, ite_false]
-                cases a with
+              · rw [if_neg hc1]
+                cases p with
                 | or d e =>
                   dsimp
-                  by_cases hdb : d == b
-                  · simp only [hdb, ite_true]; have := eq_of_beq hdb; subst this
+                  by_cases hdb : (d == b) = true
+                  · rw [if_pos hdb]; have := eq_of_beq hdb; subst this
                     simp [eval, truth_and_or_distrib]
-                  · simp only [hdb, ite_false]
-                    by_cases hdc : d == c
-                    · simp only [hdc, ite_true]; have := eq_of_beq hdc; subst this
+                  · rw [if_neg hdb]
+                    by_cases hdc : (d == c) = true
+                    · rw [if_pos hdc]; have := eq_of_beq hdc; subst this
                       simp [eval, truth_or_comm (b.eval r), truth_and_or_distrib]
-                    · simp only [hdc, ite_false]
-                      by_cases heb : e == b
-                      · simp only [heb, ite_true]; have := eq_of_beq heb; subst this
+                    · rw [if_neg hdc]
+                      by_cases heb : (e == b) = true
+                      · rw [if_pos heb]; have := eq_of_beq heb; subst this
                         simp [eval, truth_or_comm (d.eval r), truth_and_or_distrib]
-                      · simp only [heb, ite_false]
-                        by_cases hec : e == c
-                        · simp only [hec, ite_true]; have := eq_of_beq hec; subst this
+                      · rw [if_neg heb]
+                        by_cases hec : (e == c) = true
+                        · rw [if_pos hec]; have := eq_of_beq hec; subst this
                           simp [eval, truth_or_comm (d.eval r), truth_or_comm (b.eval r),
                             truth_and_or_distrib]
-                        · simp [hec]
+                        · rw [if_neg hec]
                 | _ => rfl
-        · next b c a =>
-          by_cases ha : (a == b || a == c)
-          · simp only [ha, ite_true]
+        · next _ b c _ =>
+          by_cases ha : (q == b || q == c) = true
+          · rw [if_pos ha]
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
             rcases ha with rfl | rfl
             · simp [eval, truth_and_comm, truth_and_or_absorb]
             · simp [eval, truth_and_comm, truth_or_comm (b.eval r), truth_and_or_absorb]
-          · simp only [ha, ite_false]
-            by_cases hb1 : (a.isBoolean && b == .neg a)
-            · simp only [hb1, ite_true]
+          · rw [if_neg ha]
+            by_cases hb1 : (q.isBoolean && b == .neg q) = true
+            · rw [if_pos hb1]
               simp only [Bool.and_eq_true, beq_iff_eq] at hb1
               rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
               simp [eval, hv, truth_and_comm, truth_and_or_neg_bool]
-            · simp only [hb1, ite_false]
-              by_cases hc1 : (a.isBoolean && c == .neg a)
-              · simp only [hc1, ite_true]
+            · rw [if_neg hb1]
+              by_cases hc1 : (q.isBoolean && c == .neg q) = true
+              · rw [if_pos hc1]
                 simp only [Bool.and_eq_true, beq_iff_eq] at hc1
                 rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
                 simp [eval, hv, truth_and_comm, truth_or_comm (b.eval r), truth_and_or_neg_bool]
-              · simp [hc1]
-        · next a b c =>
+              · rw [if_neg hc1]
+        · next _ a b _ =>
           split
           · next hc =>
             simp only [Bool.or_eq_true, beq_iff_eq] at hc
             rcases hc with rfl | rfl
             · simp only [eval]
-              rw [truth_and_comm (Truth.and (a.eval r) (b.eval r)), ← truth_and_assoc, truth_and_idem]
+              rw [truth_and_comm (Truth.and _ _), ← truth_and_assoc, truth_and_idem]
             · simp only [eval]
               rw [truth_and_assoc, truth_and_idem]
           · rfl
-        · next a b c =>
+        · next _ b c _ _ =>
           split
           · next ha =>
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
@@ -289,7 +289,7 @@ theorem Pred.normalizeAnd_eval (r : Row) (p q : Pred) :
             · simp only [eval]
               rw [← truth_and_assoc, truth_and_idem]
             · simp only [eval]
-              rw [truth_and_comm (a.eval r), truth_and_assoc, truth_and_idem]
+              rw [truth_and_comm (p.eval r), truth_and_assoc, truth_and_idem]
           · rfl
         · rfl
 
@@ -324,103 +324,103 @@ def Pred.normalizeOr (p q : Pred) : Pred :=
 theorem Pred.normalizeOr_eval (r : Row) (p q : Pred) :
     (Pred.normalizeOr p q).eval r = (Pred.or p q).eval r := by
   unfold normalizeOr
-  by_cases h1 : p == q
-  · simp only [h1, ite_true]
+  by_cases h1 : (p == q) = true
+  · rw [if_pos h1]
     have hpq : p = q := eq_of_beq h1
     subst hpq
     simp [eval, truth_or_idem]
-  · simp only [h1, ite_false]
-    by_cases h2 : (q == .neg p && p.isBoolean)
-    · simp only [h2, ite_true]
+  · rw [if_neg h1]
+    by_cases h2 : (q == .neg p && p.isBoolean) = true
+    · rw [if_pos h2]
       simp only [Bool.and_eq_true, beq_iff_eq] at h2
       rcases h2 with ⟨rfl, hb⟩
       obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hb
       simp [eval, hv, truth_or_neg_bool]
-    · simp only [h2, ite_false]
-      by_cases h3 : (p == .neg q && q.isBoolean)
-      · simp only [h3, ite_true]
+    · rw [if_neg h2]
+      by_cases h3 : (p == .neg q && q.isBoolean) = true
+      · rw [if_pos h3]
         simp only [Bool.and_eq_true, beq_iff_eq] at h3
         rcases h3 with ⟨rfl, hb⟩
         obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hb
         simp [eval, hv, truth_or_comm, truth_or_neg_bool]
-      · simp only [h3, ite_false]
+      · rw [if_neg h3]
         split
-        · next a b c =>
-          by_cases ha : (a == b || a == c)
-          · simp only [ha, ite_true]
+        · next _ b c =>
+          by_cases ha : (p == b || p == c) = true
+          · rw [if_pos ha]
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
             rcases ha with rfl | rfl
             · simp [eval, truth_or_and_absorb]
             · simp [eval, truth_and_comm (b.eval r), truth_or_and_absorb]
-          · simp only [ha, ite_false]
-            by_cases hb1 : (a.isBoolean && b == .neg a)
-            · simp only [hb1, ite_true]
+          · rw [if_neg ha]
+            by_cases hb1 : (p.isBoolean && b == .neg p) = true
+            · rw [if_pos hb1]
               simp only [Bool.and_eq_true, beq_iff_eq] at hb1
               rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
               simp [eval, hv, truth_or_and_neg_bool]
-            · simp only [hb1, ite_false]
-              by_cases hc1 : (a.isBoolean && c == .neg a)
-              · simp only [hc1, ite_true]
+            · rw [if_neg hb1]
+              by_cases hc1 : (p.isBoolean && c == .neg p) = true
+              · rw [if_pos hc1]
                 simp only [Bool.and_eq_true, beq_iff_eq] at hc1
                 rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
                 simp [eval, hv, truth_and_comm (b.eval r), truth_or_and_neg_bool]
-              · simp only [hc1, ite_false]
-                cases a with
+              · rw [if_neg hc1]
+                cases p with
                 | and d e =>
                   dsimp
-                  by_cases hdb : d == b
-                  · simp only [hdb, ite_true]; have := eq_of_beq hdb; subst this
+                  by_cases hdb : (d == b) = true
+                  · rw [if_pos hdb]; have := eq_of_beq hdb; subst this
                     simp [eval, truth_or_and_distrib]
-                  · simp only [hdb, ite_false]
-                    by_cases hdc : d == c
-                    · simp only [hdc, ite_true]; have := eq_of_beq hdc; subst this
+                  · rw [if_neg hdb]
+                    by_cases hdc : (d == c) = true
+                    · rw [if_pos hdc]; have := eq_of_beq hdc; subst this
                       simp [eval, truth_and_comm (b.eval r), truth_or_and_distrib]
-                    · simp only [hdc, ite_false]
-                      by_cases heb : e == b
-                      · simp only [heb, ite_true]; have := eq_of_beq heb; subst this
+                    · rw [if_neg hdc]
+                      by_cases heb : (e == b) = true
+                      · rw [if_pos heb]; have := eq_of_beq heb; subst this
                         simp [eval, truth_and_comm (d.eval r), truth_or_and_distrib]
-                      · simp only [heb, ite_false]
-                        by_cases hec : e == c
-                        · simp only [hec, ite_true]; have := eq_of_beq hec; subst this
+                      · rw [if_neg heb]
+                        by_cases hec : (e == c) = true
+                        · rw [if_pos hec]; have := eq_of_beq hec; subst this
                           simp [eval, truth_and_comm (d.eval r), truth_and_comm (b.eval r),
                             truth_or_and_distrib]
-                        · simp [hec]
+                        · rw [if_neg hec]
                 | _ => rfl
-        · next b c a =>
-          by_cases ha : (a == b || a == c)
-          · simp only [ha, ite_true]
+        · next _ b c _ =>
+          by_cases ha : (q == b || q == c) = true
+          · rw [if_pos ha]
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
             rcases ha with rfl | rfl
             · simp [eval, truth_or_comm, truth_or_and_absorb]
             · simp [eval, truth_or_comm, truth_and_comm (b.eval r), truth_or_and_absorb]
-          · simp only [ha, ite_false]
-            by_cases hb1 : (a.isBoolean && b == .neg a)
-            · simp only [hb1, ite_true]
+          · rw [if_neg ha]
+            by_cases hb1 : (q.isBoolean && b == .neg q) = true
+            · rw [if_pos hb1]
               simp only [Bool.and_eq_true, beq_iff_eq] at hb1
               rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
               simp [eval, hv, truth_or_comm, truth_or_and_neg_bool]
-            · simp only [hb1, ite_false]
-              by_cases hc1 : (a.isBoolean && c == .neg a)
-              · simp only [hc1, ite_true]
+            · rw [if_neg hb1]
+              by_cases hc1 : (q.isBoolean && c == .neg q) = true
+              · rw [if_pos hc1]
                 simp only [Bool.and_eq_true, beq_iff_eq] at hc1
                 rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r a hbool
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
                 simp [eval, hv, truth_or_comm, truth_and_comm (b.eval r), truth_or_and_neg_bool]
-              · simp [hc1]
-        · next a b c =>
+              · rw [if_neg hc1]
+        · next _ a b _ =>
           split
           · next hc =>
             simp only [Bool.or_eq_true, beq_iff_eq] at hc
             rcases hc with rfl | rfl
             · simp only [eval]
-              rw [truth_or_comm (Truth.or (a.eval r) (b.eval r)), ← truth_or_assoc, truth_or_idem]
+              rw [truth_or_comm (Truth.or _ _), ← truth_or_assoc, truth_or_idem]
             · simp only [eval]
               rw [truth_or_assoc, truth_or_idem]
           · rfl
-        · next a b c =>
+        · next _ b c _ _ =>
           split
           · next ha =>
             simp only [Bool.or_eq_true, beq_iff_eq] at ha
@@ -428,7 +428,7 @@ theorem Pred.normalizeOr_eval (r : Row) (p q : Pred) :
             · simp only [eval]
               rw [← truth_or_assoc, truth_or_idem]
             · simp only [eval]
-              rw [truth_or_comm (a.eval r), truth_or_assoc, truth_or_idem]
+              rw [truth_or_comm (p.eval r), truth_or_assoc, truth_or_idem]
           · rfl
         · rfl
 
@@ -475,16 +475,16 @@ def DAG.scalarReduction : DAG.Scalar where
 def Expr.substCol (i : Nat) (rep : Expr) : Expr → Expr
   | .col j => if j == i then rep else .col j
   | .lit v => .lit v
-  | .abs a => .abs (a.substCol i rep)
-  | .add a b => .add (a.substCol i rep) (b.substCol i rep)
-  | .mul a b => .mul (a.substCol i rep) (b.substCol i rep)
+  | .abs a => .abs (Expr.substCol i rep a)
+  | .add a b => .add (Expr.substCol i rep a) (Expr.substCol i rep b)
+  | .mul a b => .mul (Expr.substCol i rep a) (Expr.substCol i rep b)
 
 theorem Expr.substCol_eval (i : Nat) (rep : Expr) (r : Row)
     (h : rep.eval r = Row.atCol r i) (e : Expr) :
-    (e.substCol i rep).eval r = e.eval r := by
+    (Expr.substCol i rep e).eval r = e.eval r := by
   induction e with
   | col j =>
-    unfold substCol
+    dsimp only [substCol]
     split
     · next hj =>
       have heq : j = i := eq_of_beq hj
@@ -498,12 +498,16 @@ theorem Expr.substCol_eval (i : Nat) (rep : Expr) (r : Row)
 
 /-- Extract a sound column substitution `(i, rep)` guaranteed whenever `test c r = true`. -/
 def Pred.colReplacement? : Pred → Option (Nat × Expr)
-  | .eq (.col i) (.lit v) | .eq (.lit v) (.col i) =>
-      if v == .null then none else some (i, .lit v)
-  | .notDistinct (.col i) (.lit v) | .notDistinct (.lit v) (.col i) =>
-      some (i, .lit v)
+  | .eq (.col i) (.lit v) => if v == .null then none else some (i, .lit v)
+  | .eq (.lit v) (.col i) => if v == .null then none else some (i, .lit v)
+  | .notDistinct (.col i) (.lit v) => some (i, .lit v)
+  | .notDistinct (.lit v) (.col i) => some (i, .lit v)
   | .isNull (.col i) => some (i, .lit .null)
-  | .eq (.col i) (.col j) | .notDistinct (.col i) (.col j) =>
+  | .eq (.col i) (.col j) =>
+      if i < j then some (j, .col i)
+      else if j < i then some (i, .col j)
+      else none
+  | .notDistinct (.col i) (.col j) =>
       if i < j then some (j, .col i)
       else if j < i then some (i, .col j)
       else none
@@ -517,44 +521,36 @@ theorem Pred.colReplacement?_sound (c : Pred) (i : Nat) (rep : Expr) (r : Row)
     cases hc : c.eval r with
     | none => simp [hc] at ht
     | some b => cases b <;> simp [hc] at ht ⊢
-  unfold colReplacement? at h
-  split at h
-  · next j v =>
-    split at h
-    · contradiction
-    · cases h
-      exact (((Pred.eq_spec r (.col j) (.lit v)).mp ht').2).symm
-  · next v j =>
-    split at h
-    · contradiction
-    · cases h
-      exact ((Pred.eq_spec r (.lit v) (.col j)).mp ht').2
-  · next j v =>
-    cases h
-    have heq : Row.atCol r j = v := by simpa [eval, Expr.eval] using ht'
-    exact heq.symm
-  · next v j =>
-    cases h
-    simpa [eval, Expr.eval] using ht'
-  · next j =>
-    cases h
-    have heq : Row.atCol r j = .null := by simpa [eval, Expr.eval] using ht'
-    exact heq.symm
-  · next a b =>
-    have heq : Row.atCol r a = Row.atCol r b := ((Pred.eq_spec r (.col a) (.col b)).mp ht').2
-    split at h
-    · cases h; exact heq
+  cases c with
+  | eq a b =>
+    have heq := ((Pred.eq_spec r a b).mp ht').2
+    cases a <;> cases b <;> simp only [colReplacement?] at h <;> try contradiction
     · split at h
-      · cases h; exact heq.symm
       · contradiction
-  · next a b =>
-    have heq : Row.atCol r a = Row.atCol r b := by simpa [eval, Expr.eval] using ht'
-    split at h
-    · cases h; exact heq
+      · cases h; exact heq
     · split at h
-      · cases h; exact heq.symm
       · contradiction
-  · contradiction
+      · cases h; exact heq.symm
+    · split at h
+      · cases h; exact heq
+      · split at h
+        · cases h; exact heq.symm
+        · contradiction
+  | notDistinct a b =>
+    have heq : a.eval r = b.eval r := by simpa [eval] using ht'
+    cases a <;> cases b <;> simp only [colReplacement?] at h <;> try contradiction
+    · cases h; exact heq
+    · cases h; exact heq.symm
+    · split at h
+      · cases h; exact heq
+      · split at h
+        · cases h; exact heq.symm
+        · contradiction
+  | isNull a =>
+    have heq : a.eval r = .null := by simpa [eval] using ht'
+    cases a <;> simp only [colReplacement?] at h <;> try contradiction
+    cases h; exact heq.symm
+  | _ => simp [colReplacement?] at h
 
 /-- Propagate constant, NULL, and column-equivalence bindings across all sibling conjuncts
 without substituting a binding into itself. -/
@@ -566,43 +562,50 @@ def Pred.propagateAround : List Pred → List Pred → List Pred
       let sub := fun q : Pred => DAG.scalarReduction.visit (q.mapExpr (Expr.substCol i rep))
       propagateAround (c :: pref.map sub) (suff.map sub)
     | none => propagateAround (c :: pref) suff
+termination_by _ suff => suff.length
 
 theorem Pred.propagateAround_test (pref suff : List Pred) (r : Row) :
     (Pred.propagateAround pref suff).all (fun q => test q r) =
       (pref.all (fun q => test q r) && suff.all (fun q => test q r)) := by
-  induction suff generalizing pref with
-  | nil =>
+  induction hn : suff.length generalizing pref suff with
+  | zero =>
+    have hnil : suff = [] := List.eq_nil_of_length_eq_zero hn
+    subst hnil
     simp [propagateAround, List.all_reverse]
-  | cons c suff ih =>
-    unfold propagateAround
-    cases hrep : c.colReplacement? with
-    | none =>
-      rw [ih]
-      simp only [List.all_cons]
-      cases test c r <;> cases pref.all (fun q => test q r) <;> rfl
-    | some pair =>
-      rcases pair with ⟨i, rep⟩
-      rw [ih]
-      simp only [List.all_cons]
-      cases htc : test c r with
-      | false =>
-        simp
-      | true =>
-        have heq := Pred.colReplacement?_sound c i rep r hrep htc
-        have hsub : ∀ q : Pred,
-            test (DAG.scalarReduction.visit (q.mapExpr (Expr.substCol i rep))) r = test q r := by
-          intro q
-          rw [DAG.scalarReduction.test_sound]
-          unfold test
-          rw [Pred.map_eval _ r r (Expr.substCol_eval i rep r heq)]
-        have hmap : ∀ xs : List Pred,
-            (xs.map fun q => DAG.scalarReduction.visit (q.mapExpr (Expr.substCol i rep))).all
-              (fun q => test q r) = xs.all (fun q => test q r) := by
-          intro xs
-          induction xs with
-          | nil => rfl
-          | cons x xs ihx => simp [hsub, ihx]
-        simp [hmap]
+  | succ k ih =>
+    cases suff with
+    | nil => simp at hn
+    | cons c suff' =>
+      have hlen : suff'.length = k := Nat.succ.inj hn
+      rw [propagateAround]
+      cases hrep : c.colReplacement? with
+      | none =>
+        rw [ih (c :: pref) suff' hlen]
+        simp only [List.all_cons]
+        cases test c r <;> cases pref.all (fun q => test q r) <;> rfl
+      | some pair =>
+        rcases pair with ⟨i, rep⟩
+        rw [ih _ _ (by simp [hlen])]
+        simp only [List.all_cons]
+        cases htc : test c r with
+        | false =>
+          simp
+        | true =>
+          have heq := Pred.colReplacement?_sound c i rep r hrep htc
+          have hsub : ∀ q : Pred,
+              test (DAG.scalarReduction.visit (q.mapExpr (Expr.substCol i rep))) r = test q r := by
+            intro q
+            rw [DAG.scalarReduction.test_sound]
+            unfold test
+            rw [Pred.map_eval _ r r (Expr.substCol_eval i rep r heq)]
+          have hmap : ∀ xs : List Pred,
+              (xs.map fun q => DAG.scalarReduction.visit (q.mapExpr (Expr.substCol i rep))).all
+                (fun q => test q r) = xs.all (fun q => test q r) := by
+            intro xs
+            induction xs with
+            | nil => rfl
+            | cons x xs ihx => simp [hsub, ihx]
+          simp [hmap]
 
 /-- Rewrite self-equality `a = a` to `¬ isNull a` in filter (`Truth.accept`) context. -/
 def Pred.selfEqToNotNull : Pred → Pred
@@ -613,13 +616,13 @@ theorem Pred.selfEqToNotNull_test (p : Pred) (r : Row) :
     test p.selfEqToNotNull r = test p r := by
   cases p with
   | eq a b =>
-    unfold selfEqToNotNull
+    dsimp only [selfEqToNotNull]
     split
     · next hab =>
       have heq : a = b := eq_of_beq hab
       subst heq
-      unfold test eval Cell.sqlEq Truth.neg Truth.accept
-      by_cases hnull : a.eval r = .null <;> simp [hnull]
+      by_cases hnull : a.eval r = .null <;>
+        simp [test, eval, Cell.sqlEq, Truth.neg, Truth.accept, hnull]
     · rfl
   | _ => rfl
 
@@ -687,7 +690,7 @@ def Pred.normalizeFilter (p : Pred) : Pred :=
 
 theorem Pred.normalizeFilter_test (p : Pred) (r : Row) :
     test p.normalizeFilter r = test p r := by
-  unfold normalizeFilter
+  dsimp only [normalizeFilter]
   have hp1 : test (DAG.scalarReduction.visit p) r = test p r := by
     rw [DAG.scalarReduction.test_sound]
   split

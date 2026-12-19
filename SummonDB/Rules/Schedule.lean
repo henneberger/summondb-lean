@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Normalize
 import SummonDB.Rules.Graph.Reachability
 import SummonDB.Rules.Recursion.ZeroLimit
 import SummonDB.Rules.Sort.Limit
@@ -19,7 +20,7 @@ def structuralRule : Expansion := Expansion.dispatch fun
 
 def structural := structuralRule.toPass "structural"
 
-def cleanup : List Pass := [simplify, structural, share]
+def cleanup : List Pass := [scalarNormalize, structural, share]
 
 def scheduleWith (pushes : List Pass) : List Pass :=
   cleanup ++ [swapFilters] ++ pushes ++ cleanup

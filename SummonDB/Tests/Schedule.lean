@@ -44,3 +44,15 @@ private def seedOnly : Graph := [.scan "left", .values [] []]
 #guard opt.checked sources (unreachable 8) (some 0) == some (unreachable 8)
 
 end SummonDB.Tests.Schedule
+
+namespace SummonDB.Tests.Schedule
+open DAG
+
+private def p : Pred := .gt (.col 0) (.lit 3)
+private def absorbed : Graph := [.filter (.or p (.and p (.isNull (.col 0)))) 0, .scan "left"]
+private def reduced : Graph := [.filter p 0, .scan "left"]
+#guard hep schedule absorbed 1 == reduced
+#guard opt.checked sources absorbed == some reduced
+#guard opt.checked sources absorbed (some 1) == some reduced
+
+end SummonDB.Tests.Schedule
