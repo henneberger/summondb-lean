@@ -14,7 +14,8 @@ structure Execution where
 
 namespace Execution
 
-def runNode (x : Execution) (w : Weights) (db : DB) (get : Nat → Table) (n : Node) : Table :=
+def runNode (x : Execution) (w : Weights) (prices : Cost.ResourceWeights) (sizing : Cost.RowSizing)
+    (db : DB) (get : Nat → Table) (n : Node) : Table :=
   match n with
   | .join .inner p i j =>
     match x.leftSchema n with
@@ -22,7 +23,7 @@ def runNode (x : Execution) (w : Weights) (db : DB) (get : Nat → Table) (n : N
     | some s =>
       let index := (x.index (get j)).map Subtype.val
       let caps : JoinCapabilities := {
-        maxBuildRows := x.maxBuildRows
+        prices := prices, sizing := sizing, maxBuildRows := x.maxBuildRows
         hasRightIndex := fun cols => index.any fun idx => idx.cols == cols }
       let chosen := selectInnerJoin w caps s (get i).length (get j).length p
       execInnerJoin chosen.algo index p (get i) (get j)
@@ -32,8 +33,9 @@ def runNode (x : Execution) (w : Weights) (db : DB) (get : Nat → Table) (n : N
     | some ss => scanSegments p ss.val
   | _ => n.exec db get
 
-theorem runNode_correct (x : Execution) (w : Weights) (db : DB) (get : Nat → Table)
-    (n : Node) : x.runNode w db get n = n.exec db get := by
+theorem runNode_correct (x : Execution) (w : Weights) (prices : Cost.ResourceWeights) (sizing : Cost.RowSizing)
+    (db : DB) (get : Nat → Table)
+    (n : Node) : x.runNode w prices sizing db get n = n.exec db get := by
   unfold runNode
   split
   · split
@@ -49,23 +51,29 @@ theorem runNode_correct (x : Execution) (w : Weights) (db : DB) (get : Nat → T
       rfl
   · rfl
 
-def run (x : Execution) (w : Weights) (db : DB) (m : MultiRoot) : List Table :=
-  let cache := tabulate (x.runNode w db) m.graph
+def run (x : Execution) (w : Weights) (db : DB) (m : MultiRoot)
+    (prices : Cost.ResourceWeights := .legacy) (sizing : Cost.RowSizing := {}) : List Table :=
+  let cache := tabulate (x.runNode w prices sizing db) m.graph
   m.roots.map (read cache)
 
-theorem run_correct (x : Execution) (w : Weights) (db : DB) (m : MultiRoot) :
-    x.run w db m = m.eval db := by
-  have eq : x.runNode w db = Node.exec db :=
-    funext fun get => funext (x.runNode_correct w db get)
+theorem run_correct (x : Execution) (w : Weights) (db : DB) (m : MultiRoot)
+    (prices : Cost.ResourceWeights := .legacy) (sizing : Cost.RowSizing := {}) :
+    x.run w db m prices sizing = m.eval db := by
+  have eq : x.runNode w prices sizing db = Node.exec db :=
+    funext fun get => funext (x.runNode_correct w prices sizing db get)
   unfold run
   rw [eq]
   rfl
 
 end Execution
 
+def Optimizer.execute (o : Optimizer) (x : Execution) (db : DB)
+    (m : MultiRoot) (width : Option Nat := none) : List Table :=
+  x.run o.weights db (o.outputs m width) o.prices o.sizing
+
 theorem Optimizer.execute_correct (o : Optimizer) (x : Execution) (db : DB)
     (m : MultiRoot) (width : Option Nat) :
-    x.run o.weights db (o.outputs m width) = m.eval db :=
-  (x.run_correct _ _ _).trans ((o.outputs_correct m width).1 db)
+    o.execute x db m width = m.eval db :=
+  (x.run_correct _ _ _ _ _).trans ((o.outputs_correct m width).1 db)
 
 end SummonDB

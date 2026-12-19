@@ -104,10 +104,14 @@ def headLocalResources (s : Stats) (w : Weights) (sz : RowSizing := {})
     (n : Node) (g : Graph) : ResourceEstimate :=
   Node.resourceEstimate s w sz (read (tabulate (Node.resourceEstimate s w sz) g)) n
 
-/-- Mode 1: All-nodes DAG resource aggregation (every slot evaluated once, matching `DAG.estimate`). -/
-def dagAllResources (s : Stats) (w : Weights) (sz : RowSizing := {}) : Graph → ResourceVector
-  | [] => .zero
-  | n :: g => (headLocalResources s w sz n g).resources.serial (dagAllResources s w sz g)
+private def sumEstimates (charge : ResourceEstimate → Nat → ResourceVector) :
+    List ResourceEstimate → List Nat → ResourceVector
+  | [], _ => .zero
+  | x :: xs, counts =>
+    (charge x (counts.headD 0)).serial (sumEstimates charge xs counts.tail)
+
+def dagAllResources (s : Stats) (w : Weights) (sz : RowSizing := {}) (g : Graph) : ResourceVector :=
+  sumEstimates (fun e _ => e.resources) (tabulate (Node.resourceEstimate s w sz) g) []
 
 theorem dagAllResources_cons (s : Stats) (w : Weights) (sz : RowSizing) (n : Node) (g : Graph) :
     dagAllResources s w sz (n :: g) =
@@ -117,7 +121,7 @@ theorem dagAllResources_cons (s : Stats) (w : Weights) (sz : RowSizing) (n : Nod
 theorem dagAllResources_work_eq_cost (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) :
     (dagAllResources s w sz g).work = DAG.cost s w g := by
   induction g with
-  | nil => simp [dagAllResources, ResourceVector.zero, DAG.cost, DAG.estimate, tabulate]
+  | nil => rfl
   | cons n g ih =>
     rw [dagAllResources_cons, DAG.cost_cons]
     change (headLocalResources s w sz n g).resources.work + (dagAllResources s w sz g).work =
@@ -131,11 +135,15 @@ theorem dagAllResources_work_eq_cost (s : Stats) (w : Weights) (sz : RowSizing) 
 
 /-- Mode 2a: Top-down serial (tree-unfolded / unshared) resource accounting parameterized by demand. -/
 def serialFrom (s : Stats) (w : Weights) (sz : RowSizing := {})
-    (d : Nat → Nat) : Graph → ResourceVector
-  | [] => .zero
-  | n :: g =>
-    let loc := (headLocalResources s w sz n g).resources
-    (loc.repeatSerial (d 0)).serial (serialFrom s w sz (stepPathDemand d n) g)
+    (d : Nat → Nat) (g : Graph) : ResourceVector :=
+  sumEstimates (fun e n => e.resources.repeatSerial n) (tabulate (Node.resourceEstimate s w sz) g)
+    (pathCountsFrom d g)
+
+theorem serialFrom_cons (s : Stats) (w : Weights) (sz : RowSizing) (d : Nat → Nat)
+    (n : Node) (g : Graph) :
+    serialFrom s w sz d (n :: g) =
+      ((headLocalResources s w sz n g).resources.repeatSerial (d 0)).serial
+        (serialFrom s w sz (stepPathDemand d n) g) := rfl
 
 /-- Top-down serial (tree-unfolded / unshared) resources from root. -/
 def serialResources (s : Stats) (w : Weights) (sz : RowSizing := {}) (g : Graph) : ResourceVector :=
@@ -147,7 +155,7 @@ theorem serialFrom_congr (s : Stats) (w : Weights) (sz : RowSizing)
   induction g generalizing d₁ d₂ with
   | nil => rfl
   | cons n g ih =>
-    simp only [serialFrom, h 0]
+    simp only [serialFrom_cons, h 0]
     congr 1
     apply ih
     intro j
@@ -158,7 +166,7 @@ theorem serialFrom_zero (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) :
   induction g with
   | nil => rfl
   | cons n g ih =>
-    simp only [serialFrom, ResourceVector.repeatSerial_zero, ResourceVector.serial_zero_left]
+    simp only [serialFrom_cons, ResourceVector.repeatSerial_zero, ResourceVector.serial_zero_left]
     rw [serialFrom_congr s w sz (d₂ := fun _ => 0)]
     · exact ih
     · intro j; simp [stepPathDemand]
@@ -168,9 +176,9 @@ theorem serialFrom_add (s : Stats) (w : Weights) (sz : RowSizing)
     serialFrom s w sz (fun i => d₁ i + d₂ i) g =
       (serialFrom s w sz d₁ g).serial (serialFrom s w sz d₂ g) := by
   induction g generalizing d₁ d₂ with
-  | nil => simp [serialFrom, ResourceVector.serial_zero_left]
+  | nil => simp [serialFrom, tabulate, sumEstimates, ResourceVector.serial_zero_left]
   | cons n g ih =>
-    simp only [serialFrom]
+    simp only [serialFrom_cons]
     rw [ResourceVector.repeatSerial_add]
     have hstep : serialFrom s w sz (stepPathDemand (fun i => d₁ i + d₂ i) n) g =
         serialFrom s w sz (fun j => stepPathDemand d₁ n j + stepPathDemand d₂ n j) g := by
@@ -192,9 +200,9 @@ theorem serialFrom_mul (s : Stats) (w : Weights) (sz : RowSizing)
     serialFrom s w sz (fun i => k * d i) g =
       (serialFrom s w sz d g).repeatSerial k := by
   induction g generalizing d with
-  | nil => simp [serialFrom, ResourceVector.repeatSerial_zero_vec]
+  | nil => simp [serialFrom, tabulate, sumEstimates, ResourceVector.repeatSerial_zero_vec]
   | cons n g ih =>
-    simp only [serialFrom]
+    simp only [serialFrom_cons]
     rw [ResourceVector.repeatSerial_serial, ResourceVector.repeatSerial_mul]
     congr 1
     have hstep : serialFrom s w sz (stepPathDemand (fun i => k * d i) n) g =
@@ -261,12 +269,12 @@ theorem serialTree_eq_serialFrom_unit (s : Stats) (w : Weights) (sz : RowSizing)
     (DAG.read (tabulate (serialTreeStep s w sz) g) i).resources =
       serialFrom s w sz (unitDemand i) g := by
   induction g generalizing i with
-  | nil => simp [tabulate, DAG.read, serialFrom]; rfl
+  | nil => simp [tabulate, DAG.read, serialFrom, sumEstimates]; rfl
   | cons n g ih =>
     cases i with
     | zero =>
       simp only [tabulate, DAG.read, List.getElem?_cons_zero, Option.getD_some, serialTreeStep,
-        serialFrom, unitDemand, ↓reduceIte, ResourceVector.repeatSerial_one]
+        serialFrom_cons, unitDemand, ↓reduceIte, ResourceVector.repeatSerial_one]
       have hrows : AggEntry.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g) =
           ResourceEstimate.rows ∘ DAG.read (tabulate (Node.resourceEstimate s w sz) g) := by
         funext k
@@ -296,7 +304,7 @@ theorem serialTree_eq_serialFrom_unit (s : Stats) (w : Weights) (sz : RowSizing)
       intro j
       simp [stepPathDemand, unitDemand]
     | succ k =>
-      simp only [tabulate, DAG.read_cons, serialFrom, unitDemand,
+      simp only [tabulate, DAG.read_cons, serialFrom_cons, unitDemand,
         Nat.zero_ne_add_one, ↓reduceIte, ResourceVector.repeatSerial_zero,
         ResourceVector.serial_zero_left]
       rw [ih k]
@@ -418,12 +426,16 @@ theorem sharedNodeResources_mono_loc (ov : SharingOverhead) (out : Nat)
 
 /-- Mode 3: Shared DAG resource accounting starting from direct consumer demand `d`. -/
 def sharedFrom (s : Stats) (w : Weights) (sz : RowSizing := {})
-    (ov : SharingOverhead := {}) (d : Nat → Nat) : Graph → ResourceVector
-  | [] => .zero
-  | n :: g =>
-    let est := headLocalResources s w sz n g
-    let here := sharedNodeResources ov est.rows est.resources (d 0)
-    here.serial (sharedFrom s w sz ov (stepDirectDemand d n) g)
+    (ov : SharingOverhead := {}) (d : Nat → Nat) (g : Graph) : ResourceVector :=
+  sumEstimates (fun e => sharedNodeResources ov e.rows e.resources)
+    (tabulate (Node.resourceEstimate s w sz) g) (directCountsFrom d g)
+
+theorem sharedFrom_cons (s : Stats) (w : Weights) (sz : RowSizing) (ov : SharingOverhead)
+    (d : Nat → Nat) (n : Node) (g : Graph) :
+    sharedFrom s w sz ov d (n :: g) =
+      (sharedNodeResources ov (headLocalResources s w sz n g).rows
+        (headLocalResources s w sz n g).resources (d 0)).serial
+        (sharedFrom s w sz ov (stepDirectDemand d n) g) := rfl
 
 /-- Shared DAG resources from root: each reachable node is built once, and shared nodes
     (`consumers > 1`) pay materialization once plus per-reader read overhead. -/
@@ -442,7 +454,7 @@ theorem sharedBase_le_serial (s : Stats) (w : Weights) (sz : RowSizing) (g : Gra
   | nil => intro _ _ _; exact ResourceVector.le_refl _
   | cons n g ih =>
     intro d₁ d₂ h
-    simp only [sharedFrom, serialFrom, sharedNodeResources_zero_overhead]
+    simp only [sharedFrom_cons, serialFrom_cons, sharedNodeResources_zero_overhead]
     apply ResourceVector.serial_le_serial
     · by_cases hz : d₁ 0 = 0
       · have hz2 : d₂ 0 = 0 := (h 0).mp hz
@@ -465,7 +477,7 @@ theorem sharedBase_le_dagAll (s : Stats) (w : Weights) (sz : RowSizing) (g : Gra
   | nil => intro _; exact ResourceVector.le_refl _
   | cons n g ih =>
     intro d
-    simp only [sharedFrom, dagAllResources, sharedNodeResources_zero_overhead]
+    simp only [sharedFrom_cons, dagAllResources_cons, sharedNodeResources_zero_overhead]
     apply ResourceVector.serial_le_serial
     · split
       · exact ResourceVector.zero_le _
@@ -491,7 +503,7 @@ theorem sharedBase_eq_dagAll_of_all_live (s : Stats) (w : Weights) (sz : RowSizi
     intro d hd
     simp only [directCountsFrom, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hd
     have hne : d 0 ≠ 0 := by omega
-    simp only [sharedFrom, dagAllResources, sharedNodeResources_zero_overhead, hne, ↓reduceIte]
+    simp only [sharedFrom_cons, dagAllResources_cons, sharedNodeResources_zero_overhead, hne, ↓reduceIte]
     rw [ih _ hd.2]
 
 theorem sharedBase_work_eq_cost_of_all_live (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph)
@@ -521,7 +533,7 @@ theorem shared_eq_serial_of_tree (s : Stats) (w : Weights) (sz : RowSizing)
     have h0 : d₁ 0 = d₂ 0 := by
       have hz0 := hz 0
       omega
-    simp only [sharedFrom, serialFrom]
+    simp only [sharedFrom_cons, serialFrom_cons]
     congr 1
     · unfold sharedNodeResources
       by_cases hzero : d₁ 0 = 0
@@ -544,7 +556,7 @@ theorem sharedResources_mono_overhead (s : Stats) (w : Weights) (sz : RowSizing)
   | nil => intro _; exact ResourceVector.le_refl _
   | cons n g ih =>
     intro d
-    simp only [sharedFrom]
+    simp only [sharedFrom_cons]
     exact ResourceVector.serial_le_serial (sharedNodeResources_mono_overhead h _ _ _) (ih _)
 
 /-- Monotonicity of `headLocalResources` in legacy `Weights`. -/
@@ -596,7 +608,7 @@ theorem sharedResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Wei
   | nil => intro _; exact ResourceVector.le_refl _
   | cons n g ih =>
     intro d
-    simp only [sharedFrom]
+    simp only [sharedFrom_cons]
     rw [headLocalResources_rows_eq s w₁ w₂ sz n g]
     exact ResourceVector.serial_le_serial
       (sharedNodeResources_mono_loc ov _ (headLocalResources_mono_weights s hw sz n g) _)

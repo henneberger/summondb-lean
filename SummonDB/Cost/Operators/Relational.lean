@@ -2,6 +2,14 @@ import SummonDB.Cost.Resources
 import SummonDB.Cost.Operators.Scalar
 import SummonDB.Statistics.Cardinality
 
+namespace SummonDB.Cost
+
+/-- Probe-phase work for binary join/correlate operators (probing `l` rows against `r` rows). -/
+def probeWork (w : Weights) (p : Pred) (l r : Nat) : Nat :=
+  l * r * (w.pair + p.work * w.scalar)
+
+end SummonDB.Cost
+
 namespace SummonDB.DAG
 
 private def sorting (n keys : Nat) := n * (Nat.log2 n + 1) * keys
@@ -25,7 +33,7 @@ def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node 
   | .union all i j =>
     out * w.emitRow + if all then 0 else (rows i + rows j) * w.scalar
   | .intersect _ i j | .minus _ i j => (rows i + rows j) * w.scalar + out * w.emitRow
-  | .join _ p i j | .correlate _ p _ i j => rows i * rows j * (w.pair + p.work * w.scalar)
+  | .join _ p i j | .correlate _ p _ i j => Cost.probeWork w p (rows i) (rows j)
   | .aggregate spec i =>
     let sets := spec.sets.elim 1 List.length
     sets * (rows i * (spec.keys.map Expr.work).sum +

@@ -274,7 +274,7 @@ theorem rootLocal_le_serial (s : Stats) (w : Weights) (sz : RowSizing) (g : Grap
   cases g with
   | nil => exact ResourceVector.le_refl _
   | cons n g =>
-    simp only [rootLocalResources, serialResources, serialFrom, rootDemand, ↓reduceIte,
+    simp only [rootLocalResources, serialResources, serialFrom_cons, rootDemand, ↓reduceIte,
       ResourceVector.repeatSerial_one]
     exact ResourceVector.le_serial_left _ _
 
@@ -284,7 +284,7 @@ theorem rootLocal_le_shared (s : Stats) (w : Weights) (sz : RowSizing)
   cases g with
   | nil => exact ResourceVector.le_refl _
   | cons n g =>
-    simp only [rootLocalResources, sharedResources, sharedFrom, rootDemand, ↓reduceIte,
+    simp only [rootLocalResources, sharedResources, sharedFrom_cons, rootDemand, ↓reduceIte,
       sharedNodeResources, Nat.one_ne_zero]
     exact ResourceVector.le_serial_left _ _
 

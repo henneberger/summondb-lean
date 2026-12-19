@@ -1,3 +1,4 @@
+import SummonDB.Cost.Operators.Resources
 import SummonDB.Physical.Join.Metrics
 import SummonDB.Physical.Join.Ordering
 
@@ -16,6 +17,8 @@ inductive PhysicalJoinAlgo where
 
 /-- Runtime/storage capability gates for selecting a physical join algorithm. -/
 structure JoinCapabilities where
+  prices : Cost.ResourceWeights := .legacy
+  sizing : Cost.RowSizing := {}
   /-- Optional upper bound on build-side rows allowed in memory. -/
   maxBuildRows : Option Nat := none
   /-- Whether a verified right-side index is already available on the given columns. -/
@@ -28,35 +31,82 @@ structure JoinCandidate where
   requiresBuildMemory : Nat
   deriving Repr, DecidableEq
 
-/-- Modeled cost for physical inner join alternatives using `SummonDB.Weights`. -/
-def estimateInnerJoinCost (w : Weights) (leftRows rightRows : Nat) (p : Pred) :
-    PhysicalJoinAlgo → Nat
-  | .nestedLoop =>
-    leftRows * rightRows * (w.pair + p.work * w.scalar)
+def innerJoinResources (w : Weights) (sz : Cost.RowSizing) (l r : Nat) (p : Pred)
+    (algo : PhysicalJoinAlgo) (out : Nat := 0) : Cost.ResourceVector :=
+  let probe := fun spec : EquiJoinSpec =>
+    let residual := if spec.residual == .const true then 0 else spec.residual.work * w.scalar
+    l * (w.pair + spec.keys.length * w.scalar + residual)
+  match algo with
+  | .nestedLoop => Cost.joinResources w sz l r out (Cost.probeWork w p l r)
   | .hashIndex spec =>
-    let resFactor := if spec.residual == .const true then 0 else spec.residual.work * w.scalar
-    rightRows * (w.scan + spec.keys.length * w.scalar) +
-      leftRows * (w.pair + spec.keys.length * w.scalar + resFactor)
+    let build := r * (w.scan + spec.keys.length * w.scalar)
+    let base := Cost.joinResources w sz l r out (build + probe spec)
+    {base with peakMemory := base.peakMemory + r * sz.hashEntryBytes}
   | .indexLookup spec =>
-    let resFactor := if spec.residual == .const true then 0 else spec.residual.work * w.scalar
-    leftRows * (w.pair + spec.keys.length * w.scalar + resFactor)
+    {work := probe spec, bytes := (l + out) * sz.rowBytes, randIO := l, latency := l + probe spec}
 
-/-- Select a legal physical inner join candidate respecting eligibility and capabilities. -/
-private def indexedCandidate (w : Weights := {}) (caps : JoinCapabilities := {})
-    (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) : JoinCandidate :=
+theorem nestedLoop_resource_eq (s : Stats) (w : Weights) (sz : Cost.RowSizing)
+    (rows : Nat → Nat) (p : Pred) (i j out : Nat) :
+    innerJoinResources w sz (rows i) (rows j) p .nestedLoop out =
+      Cost.Node.localResources s w sz rows out (.join .inner p i j) := rfl
+
+def estimateInnerJoinCost (w : Weights) (l r : Nat) (p : Pred) (algo : PhysicalJoinAlgo)
+    (prices : Cost.ResourceWeights := .legacy) (sz : Cost.RowSizing := {}) :=
+  prices.price (innerJoinResources w sz l r p algo)
+
+private def candidate (w : Weights) (caps : JoinCapabilities) (l r : Nat) (p : Pred)
+    (algo : PhysicalJoinAlgo) : JoinCandidate :=
+  ⟨algo, estimateInnerJoinCost w l r p algo caps.prices caps.sizing,
+    match algo with | .hashIndex _ => r | _ => 0⟩
+
+private def cheaper (a b : JoinCandidate) :=
+  if b.estimatedCost < a.estimatedCost then b else a
+
+private theorem cheaper_le (a b : JoinCandidate) :
+    (cheaper a b).estimatedCost ≤ a.estimatedCost ∧
+    (cheaper a b).estimatedCost ≤ b.estimatedCost := by
+  unfold cheaper
+  split <;> omega
+
+private theorem choose_min (a b d : JoinCandidate) (x y : Bool) :
+    let build := if x then cheaper a b else a
+    let best := if y then cheaper build d else build
+    best.estimatedCost ≤ a.estimatedCost ∧
+    (x → best.estimatedCost ≤ b.estimatedCost) ∧
+    (y → best.estimatedCost ≤ d.estimatedCost) := by
+  have ab := cheaper_le a b
+  have ad := cheaper_le a d
+  have abd := cheaper_le (cheaper a b) d
+  cases x <;> cases y <;> simp <;> omega
+
+def selectInnerJoin (w : Weights := {}) (caps : JoinCapabilities := {})
+    (leftSchema : Schema) (l r : Nat) (p : Pred) : JoinCandidate :=
   let spec := extractEquiSpec leftSchema.length p
-  let nlCost := estimateInnerJoinCost w leftRows rightRows p .nestedLoop
-  if spec.eligible then
-    if caps.hasRightIndex spec.rightCols then
-      let algo := PhysicalJoinAlgo.indexLookup spec
-      ⟨algo, estimateInnerJoinCost w leftRows rightRows p algo, 0⟩
-    else if caps.maxBuildRows.all (rightRows ≤ ·) then
-      let algo := PhysicalJoinAlgo.hashIndex spec
-      ⟨algo, estimateInnerJoinCost w leftRows rightRows p algo, rightRows⟩
-    else
-      ⟨.nestedLoop, nlCost, 0⟩
-  else
-    ⟨.nestedLoop, nlCost, 0⟩
+  let make := candidate w caps l r p
+  let baseline := make .nestedLoop
+  let build := if spec.eligible && caps.maxBuildRows.all (r ≤ ·) then
+    cheaper baseline (make (.hashIndex spec)) else baseline
+  if spec.eligible && caps.hasRightIndex spec.rightCols then
+    cheaper build (make (.indexLookup spec)) else build
+
+theorem selectInnerJoin_optimal (w : Weights) (caps : JoinCapabilities)
+    (s : Schema) (l r : Nat) (p : Pred) :
+    let spec := extractEquiSpec s.length p
+    let best := (selectInnerJoin w caps s l r p).estimatedCost
+    let score := fun a => estimateInnerJoinCost w l r p a caps.prices caps.sizing
+    best ≤ score .nestedLoop ∧
+    (spec.eligible && caps.maxBuildRows.all (r ≤ ·) → best ≤ score (.hashIndex spec)) ∧
+    (spec.eligible && caps.hasRightIndex spec.rightCols → best ≤ score (.indexLookup spec)) := by
+  let spec := extractEquiSpec s.length p
+  let make := candidate w caps l r p
+  exact choose_min (make .nestedLoop) (make (.hashIndex spec)) (make (.indexLookup spec))
+    (spec.eligible && caps.maxBuildRows.all (r ≤ ·)) (spec.eligible && caps.hasRightIndex spec.rightCols)
+
+theorem selectInnerJoin_le (w : Weights) (caps : JoinCapabilities) (s : Schema)
+    (l r : Nat) (p : Pred) :
+    (selectInnerJoin w caps s l r p).estimatedCost ≤
+      estimateInnerJoinCost w l r p .nestedLoop caps.prices caps.sizing :=
+  (selectInnerJoin_optimal w caps s l r p).1
 
 /-- Execute a selected physical inner join algorithm with safe fallback if an index is absent. -/
 def execInnerJoin (algo : PhysicalJoinAlgo) (prebuilt : Option EquiIndex := none)
@@ -106,72 +156,40 @@ theorem execInnerJoin_indexLookup_fastPath (leftSchema : Schema) (p : Pred)
     exact beq_iff_eq.mpr (schema_accepts_length leftSchema left hAcc a ha)
   simp [execInnerJoin, hLen, hElig, hCols]
 
-/-- Unconditional soundness of the actual candidate chosen by `selectInnerJoin` against
-    `joinRows .inner`, including runtime fallback on ragged rows, memory pressure, non-equi
-    predicates and missing/mismatched prebuilt indexes. -/
-private theorem indexedCandidate_sound (w : Weights) (caps : JoinCapabilities)
-    (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) (left right : Table)
-    (prebuilt : Option EquiIndex)
-    (hIdx : ∀ idx, prebuilt = some idx → idx.Matches right) :
-    execInnerJoin (indexedCandidate w caps leftSchema leftRows rightRows p).algo
-      prebuilt p left right = joinRows .inner p left right := by
-  unfold indexedCandidate
-  dsimp only
-  split
-  · split
-    · -- indexLookup branch
-      unfold execInnerJoin
-      dsimp only
-      cases hPre : prebuilt with
-      | none => exact nestedLoopInnerJoin_eq_joinRows p left right
-      | some idx =>
-        dsimp only
-        split
-        · rename_i hCond
-          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hCond
-          exact EquiIndex.probeInner_extract_eq_joinRows idx leftSchema.length p left right
-            hCond.1.1 (hIdx idx hPre) hCond.1.2
-        · exact nestedLoopInnerJoin_eq_joinRows p left right
-    · split
-      · -- hashIndex branch
-        unfold execInnerJoin
-        dsimp only
-        split
-        · rename_i hCond
-          simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hCond
-          exact indexedEquiInnerJoin_extract_eq_joinRows leftSchema.length p left right hCond.1
-        · exact nestedLoopInnerJoin_eq_joinRows p left right
-      · -- memory-pressure fallback to nestedLoop
-        exact nestedLoopInnerJoin_eq_joinRows p left right
-  · -- non-equi fallback to nestedLoop
-    exact nestedLoopInnerJoin_eq_joinRows p left right
-
-def selectInnerJoin (w : Weights := {}) (caps : JoinCapabilities := {})
-    (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) : JoinCandidate :=
-  let candidate := indexedCandidate w caps leftSchema leftRows rightRows p
-  let baseline := estimateInnerJoinCost w leftRows rightRows p .nestedLoop
-  if candidate.estimatedCost < baseline then candidate else ⟨.nestedLoop, baseline, 0⟩
-
-theorem selectInnerJoin_le (w : Weights) (caps : JoinCapabilities) (s : Schema)
-    (l r : Nat) (p : Pred) :
-    (selectInnerJoin w caps s l r p).estimatedCost ≤ estimateInnerJoinCost w l r p .nestedLoop := by
-  unfold selectInnerJoin
-  dsimp only
-  split
-  · exact Nat.le_of_lt (by assumption)
-  · exact Nat.le_refl _
-
 theorem selectInnerJoin_sound (w : Weights) (caps : JoinCapabilities)
     (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) (left right : Table)
     (prebuilt : Option EquiIndex)
     (hIdx : ∀ idx, prebuilt = some idx → idx.Matches right) :
     execInnerJoin (selectInnerJoin w caps leftSchema leftRows rightRows p).algo
       prebuilt p left right = joinRows .inner p left right := by
+  let spec := extractEquiSpec leftSchema.length p
+  have ok : ∀ algo ∈ [PhysicalJoinAlgo.nestedLoop, .hashIndex spec, .indexLookup spec],
+      execInnerJoin algo prebuilt p left right = joinRows .inner p left right := by
+    intro algo ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl
+    · exact nestedLoopInnerJoin_eq_joinRows p left right
+    · simp only [execInnerJoin]
+      split
+      · next h =>
+        simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+        exact indexedEquiInnerJoin_extract_eq_joinRows leftSchema.length p left right h.1
+      · exact nestedLoopInnerJoin_eq_joinRows p left right
+    · cases hPre : prebuilt with
+      | none => exact nestedLoopInnerJoin_eq_joinRows p left right
+      | some idx =>
+        simp only [execInnerJoin]
+        split
+        · next h =>
+          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+          exact EquiIndex.probeInner_extract_eq_joinRows idx leftSchema.length p left right
+            h.1.1 (hIdx idx hPre) h.1.2
+        · exact nestedLoopInnerJoin_eq_joinRows p left right
+  apply ok
   unfold selectInnerJoin
   dsimp only
-  split
-  · exact indexedCandidate_sound _ _ _ _ _ _ _ _ _ hIdx
-  · exact nestedLoopInnerJoin_eq_joinRows p left right
+  unfold cheaper
+  split_ifs <;> simp [candidate, spec]
 
 /-- End-to-end refinement against frozen `DAG.Node.exec` for selected physical inner joins. -/
 theorem selectInnerJoin_node_exec_eq (db : DB) (get : Nat → Table)

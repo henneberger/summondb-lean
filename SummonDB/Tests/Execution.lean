@@ -1,4 +1,5 @@
-import SummonDB
+import SummonDB.Statistics.Collection
+import SummonDB.Optimizer.Execution
 
 namespace SummonDB.Tests.Execution
 open DAG Physical
@@ -23,5 +24,17 @@ private def backend : SummonDB.Execution where
 #guard profile.cost [] graph.graph > opt.cost [] graph.graph
 #guard ({ backend with index := fun _ => none, maxBuildRows := some 0 } : SummonDB.Execution).run
   {} db graph == graph.eval db
+
+private def joinKey : Pred := .eq (.col 0) (.col 1)
+private def available : JoinCapabilities := {hasRightIndex := fun _ => true}
+private def dearReads := {available with prices := {randIO := 100}}
+private def dearMemory : JoinCapabilities := {prices := {peakMemory := 100}}
+
+#guard (selectInnerJoin {} available [.number] 10 20 joinKey).algo ==
+  .indexLookup (extractEquiSpec 1 joinKey)
+#guard (selectInnerJoin {} dearReads [.number] 10 20 joinKey).algo ==
+  .hashIndex (extractEquiSpec 1 joinKey)
+#guard (selectInnerJoin {} dearMemory [.number] 10 20 joinKey).algo == .nestedLoop
+#guard profile.execute backend db graph (some 1) == graph.eval db
 
 end SummonDB.Tests.Execution

@@ -39,9 +39,13 @@ def distributionMultiplier (sz : RowSizing) : Distribution → Nat
 def buildWork (w : Weights) (buildRows : Nat) : Nat :=
   buildRows * (w.emitRow + w.scalar)
 
-/-- Probe-phase work for binary join/correlate operators (probing `l` rows against `r` rows). -/
-def probeWork (w : Weights) (p : Pred) (l r : Nat) : Nat :=
-  l * r * (w.pair + p.work * w.scalar)
+def joinResources (w : Weights) (sz : RowSizing) (l r out work : Nat) : ResourceVector :=
+  let st := buildWork w r
+  { work := work
+    bytes := (l + r + out) * sz.rowBytes
+    peakMemory := r * sz.rowBytes
+    startup := st
+    latency := st + work }
 
 private def sortWork (n keys : Nat) : Nat :=
   n * (Nat.log2 n + 1) * keys
@@ -92,15 +96,7 @@ def Node.localResources (s : Stats) (w : Weights) (sz : RowSizing := {})
       bytes := b
       peakMemory := if rows i = 0 && out = 0 then 0 else sz.rowBytes
       latency := work }
-  | .join _ _ i j =>
-    let b := (rows i + rows j + out) * sz.rowBytes
-    let mem := rows j * (sz.rowBytes + sz.hashEntryBytes)
-    let st := buildWork w (rows j)
-    { work := work
-      bytes := b
-      peakMemory := mem
-      startup := st
-      latency := st + work }
+  | .join _ _ i j => joinResources w sz (rows i) (rows j) out work
   | .correlate _ _ _ i j =>
     let b := (rows i + rows j + out) * sz.rowBytes
     let mem := rows j * (sz.rowBytes + sz.hashEntryBytes)
@@ -257,7 +253,7 @@ theorem Node.localResources_scan_bytes (s : Stats) (w : Weights) (sz : RowSizing
 theorem Node.localResources_join_peakMemory (s : Stats) (w : Weights) (sz : RowSizing)
     (rows : Nat → Nat) (out : Nat) (k : JoinKind) (p : Pred) (i j : Nat) :
     (Node.localResources s w sz rows out (.join k p i j)).peakMemory =
-      rows j * (sz.rowBytes + sz.hashEntryBytes) := rfl
+      rows j * sz.rowBytes := rfl
 
 theorem Node.work_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
     (rows : Nat → Nat) (out : Nat) (n : Node) :
