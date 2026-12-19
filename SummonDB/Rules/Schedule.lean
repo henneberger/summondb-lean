@@ -1,5 +1,7 @@
 import SummonDB.Rewrite.Scheduling.HEP
 import SummonDB.Rules.Predicate.Normalize
+import SummonDB.Rules.Predicate.TypedEmpty
+import SummonDB.Rules.Aggregate.Reduce
 import SummonDB.Rules.Graph.Reachability
 import SummonDB.Rules.Recursion.ZeroLimit
 import SummonDB.Rules.Sort.Limit
@@ -17,6 +19,9 @@ private def cleanupPhases : List Phase := [.normalize, .cleanup]
 def standardRules : List Rule :=
   [.ofPass ⟨"scalar.normalize", "scalar", cleanupPhases, 10, fun _ => true⟩
     (fun _ => scalarNormalize),
+   ⟨⟨"predicate.empty", "predicate", cleanupPhases, 20, isEmptyNode⟩, typedEmptyAlternatives⟩,
+   .ofExpansion ⟨"aggregate.reduce", "aggregate", cleanupPhases, 25,
+     fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ aggregateReduceRule,
    .ofExpansion ⟨"join.reduce", "join", cleanupPhases, 30,
      fun | .join .. => true | _ => false⟩ joinReduceRule,
    .ofExpansion ⟨"sort.compose", "sort", cleanupPhases, 30,

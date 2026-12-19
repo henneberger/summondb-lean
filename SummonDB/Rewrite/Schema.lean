@@ -44,7 +44,7 @@ theorem all_drop {α : Type} (p : α → Bool) (xs : List α) (k : Nat)
       simp only [List.all_cons, Bool.and_eq_true] at h
       exact ih k h.2
 
-private theorem prune_schema_local (sources : Schemas) (g : Graph) (live : List Nat)
+theorem prune_schema_local (sources : Schemas) (g : Graph) (live : List Nat)
     (hs : (tabulate (Node.schema sources) g).all Option.isSome = true) :
     (tabulate (Node.schema sources) (prune g live)).all Option.isSome = true ∧
       ∀ i ∈ live,
