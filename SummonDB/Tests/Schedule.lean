@@ -29,3 +29,18 @@ private def limited : Graph := [.sort [] 3 (some 2) 1, .values [] [], .scan "lef
 #guard ((opt.checkedReport sources limits (some 1)).map (·.plan)) == opt.checked sources limits (some 1)
 
 end SummonDB.Tests.Schedule
+
+namespace SummonDB.Tests.Schedule
+open DAG
+
+private def unreachable (limit : Nat) : Graph :=
+  [.repeatUnion {condition := .const false, project := [.col 1], all := true, limit} 0 1,
+    .scan "left", .scan "right"]
+private def seedOnly : Graph := [.scan "left", .values [] []]
+#guard hep schedule (unreachable 0) 1 == seedOnly
+#guard hep schedule (unreachable 8) 1 == seedOnly
+#guard opt.checked sources (unreachable 8) == some seedOnly
+#guard opt.checked sources (unreachable 8) (some 1) == some seedOnly
+#guard opt.checked sources (unreachable 8) (some 0) == some (unreachable 8)
+
+end SummonDB.Tests.Schedule

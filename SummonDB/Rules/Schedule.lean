@@ -1,3 +1,4 @@
+import SummonDB.Rules.Graph.Reachability
 import SummonDB.Rules.Recursion.ZeroLimit
 import SummonDB.Rules.Sort.Limit
 import SummonDB.Rules.Join.Reduce
@@ -12,7 +13,8 @@ namespace SummonDB.DAG
 def structuralRule : Expansion := Expansion.dispatch fun
   | .join .. => joinReduceRule
   | .sort .. => composeLimitsRule
-  | .repeatUnion .. => zeroLimitRule
+  | .repeatUnion spec .. =>
+    if spec.limit == 0 then zeroLimitRule else Rules.Graph.Reachability.impossibleEdgeRule
   | _ => trivialRule
 
 def structural := structuralRule.toPass "structural"
