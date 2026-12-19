@@ -1,0 +1,71 @@
+import SummonDB.Optimizer
+import SummonDB.Verification.Exhaustive
+import SummonDB.Tests.Fixtures
+
+namespace SummonDB.Tests
+open DAG
+
+def s : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
+def score : Graph → Nat := DAG.cost s {}
+def single := q
+def diamond : Graph := .union true 0 1 :: single
+def duplicate : Graph := [.union true 0 1, .scan "items", .scan "items"]
+
+#guard valid diamond
+#guard !valid [.filter (.const true) 0]
+#guard eval db single == [[8],[8],[10]]
+#guard score single == 800
+#guard score (optimize score single) == 640
+#guard score (optimize score single (perNode single) (some 1)) == 640
+#guard optimize score single DAG.schedule (some 0) == single
+#guard eval db diamond == [[8],[8],[10],[2],[8],[8],[10]]
+#guard eval db (step DAG.pushDown diamond) == eval db diamond
+#guard score diamond == 910
+#guard score (step DAG.pushDown diamond) == 1150
+#guard optimize score diamond == diamond
+#guard eval db (optimize score duplicate) == db "items" ++ db "items"
+#guard optimize score duplicate == [.union true 0 0, .scan "items"]
+#guard score duplicate == 400
+#guard score (optimize score duplicate) == 300
+#guard score [.union true 0 0, .scan "items"] == 300
+#guard score [.join .inner (.const true) 0 0, .scan "items"] == 30100
+#guard (eval db [.join .inner (.const true) 0 0, .scan "items"]).length == 16
+
+-- A repeated idempotent rewrite has only two distinct final states.
+def repeated := List.replicate 24 (step pushDown)
+#guard (DP.states id repeated [q]).length == 2
+#guard optimize score q schedule == pushed
+#guard optimize score q schedule (some 1) == pushed
+
+def selective : Pred := .gt (.col 0) (.lit 4)
+def expensive : Pred := .gt double (.lit 0)
+def chain : Graph := [.filter selective 0, .filter expensive 0, .scan "items"]
+def selectCost := DAG.cost { s with selectivity := fun p => if p = selective then 1000 else 9000 } {}
+#guard optimize selectCost chain == [.filter expensive 0, .filter selective 1, .values [] [], .scan "items"]
+#guard eval db (step swapFilters (.union true 0 1 :: chain)) == [[5],[1],[4],[4],[5]]
+#guard selectCost (optimize selectCost chain) == selectCost (perfect selectCost schedule chain)
+
+def opt : Optimizer := { stats := s }
+def measures : List Aggregate := [.count, .sum (.col 0), .avg (.col 0)]
+def shared : Graph := [.union true 0 0, .scan "items"]
+
+#guard opt.graph q == pushed
+#guard opt.graph q (some 1) == pushed
+#guard opt.cost [] shared == score shared
+#guard opt.cost measures shared == 1301
+#guard opt.graphAggregate measures shared db == [some 8, some 28, some (7/2)]
+#guard opt.graphAggregate measures shared db (some 1) == [some 8, some 28, some (7/2)]
+#guard opt.graphAggregate measures [.values [] []] db == [some 0, none, none]
+#guard (Aggregate.avg (.col 0)).partition [[1], [2]] [[4]] == some (7/3)
+#guard (Aggregate.avg (.col 0)).partition [] [] == none
+#guard (Aggregate.sum (.col 0)).partition [[-2]] [] == some (-2)
+#guard (Expr.abs (.abs (.col 0))).simplify == .abs (.col 0)
+#guard (Expr.abs (.lit (-9))).simplify == .lit 9
+#guard (Expr.mul (.col 0) (.lit 0)).simplify == .mul (.col 0) (.lit 0)
+#guard (Pred.and (.const true) selective).simplify == selective
+#guard (Pred.neg (.neg selective)).simplify == selective
+#guard eval db (opt.graph (.window {functions := [.rowNumber]} 0 :: q)) == [[8,1],[8,2],[10,3]]
+#guard eval db (step pushDown [.filter (.gt (.abs (.col 0)) (.lit 2)) 0,
+    .project [.mul (.lit (-1)) (.col 0)] 0, .scan "items"]) == [[-4],[-4],[-5]]
+
+end SummonDB.Tests

@@ -1,0 +1,69 @@
+import SummonDB.Optimizer.Outputs
+import SummonDB.Storage.Pruning
+import SummonDB.Physical.Join
+
+namespace SummonDB
+open DAG Physical Storage
+
+structure Execution where
+  leftSchema : Node → Option Schema := fun _ => none
+  maxBuildRows : Option Nat := none
+  segments : (t : Table) → Option {ss : List Segment //
+    concatSegments ss = t ∧ ∀ s ∈ ss, s.Valid} := fun _ => none
+
+namespace Execution
+
+def runNode (x : Execution) (w : Weights) (db : DB) (get : Nat → Table) (n : Node) : Table :=
+  match n with
+  | .join .inner p i j =>
+    match x.leftSchema n with
+    | none => n.exec db get
+    | some s =>
+      if (get i).all s.accepts then
+        let caps : JoinCapabilities := {maxBuildRows := x.maxBuildRows}
+        let chosen := selectInnerJoin w caps s (get i).length (get j).length p
+        execInnerJoin chosen.algo none p (get i) (get j)
+      else n.exec db get
+  | .filter p i =>
+    match x.segments (get i) with
+    | none => n.exec db get
+    | some ss => scanSegments p ss.val
+  | _ => n.exec db get
+
+theorem runNode_correct (x : Execution) (w : Weights) (db : DB) (get : Nat → Table)
+    (n : Node) : x.runNode w db get n = n.exec db get := by
+  unfold runNode
+  split
+  · split
+    · rfl
+    · split
+      · exact selectInnerJoin_node_exec_eq db get w _ _ _ _ _ _ _ none
+          (fun _ h => nomatch h)
+      · rfl
+  · split
+    · rfl
+    · next ss _ =>
+      rw [scanSegments_eq_filter _ _ ss.property.2, ss.property.1]
+      rfl
+  · rfl
+
+def run (x : Execution) (w : Weights) (db : DB) (m : MultiRoot) : List Table :=
+  let cache := tabulate (x.runNode w db) m.graph
+  m.roots.map (read cache)
+
+theorem run_correct (x : Execution) (w : Weights) (db : DB) (m : MultiRoot) :
+    x.run w db m = m.eval db := by
+  have eq : x.runNode w db = Node.exec db :=
+    funext fun get => funext (x.runNode_correct w db get)
+  unfold run
+  rw [eq]
+  rfl
+
+end Execution
+
+theorem Optimizer.execute_correct (o : Optimizer) (x : Execution) (db : DB)
+    (m : MultiRoot) (width : Option Nat) :
+    x.run o.weights db (o.outputs m width) = m.eval db :=
+  (x.run_correct _ _ _).trans ((o.outputs_correct m width).1 db)
+
+end SummonDB

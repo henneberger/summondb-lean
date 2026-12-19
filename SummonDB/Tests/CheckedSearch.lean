@@ -1,0 +1,32 @@
+import SummonDB
+
+namespace SummonDB.Tests.CheckedSearch
+open DAG
+
+private def sources : Schemas := fun _ => none
+private def smaller : Graph := [.filter (.const false) 0, .values [.number] [[1]]]
+private def input : Graph :=
+  [.filter (.const false) 0, .tableSpool 0, .values [.number] [[1]]]
+
+private def removeSpool : Pass where
+  name := "removeSpool"
+  apply
+    | .filter p 0 :: .tableSpool 0 :: tail => .filter p 0 :: tail
+    | g => g
+  sound := by
+    intro db g
+    split <;> rfl
+
+private def opt : Optimizer where
+  stats := { rows := fun _ => 1 }
+  passes := [removeSpool, DAG.trivial]
+
+#guard validate sources (opt.graph input) == some []
+#guard opt.checked sources input == some smaller
+#guard opt.checked sources input (some 1) == some smaller
+#guard opt.checked sources input (some 0) == some input
+#guard opt.checked sources [.tableSpool 0] == none
+#guard validate sources (hep opt.passes input 1) == some []
+#guard opt.cost [] smaller < opt.cost [] input
+
+end SummonDB.Tests.CheckedSearch

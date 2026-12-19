@@ -1,10 +1,103 @@
 name = "SummonDB"
 version = "0.1.0"
-defaultTargets = ["SummonDB"]
+defaultTargets = [
+  "SummonDB",
+  "SummonIR",
+  "SummonSemantics",
+  "SummonDAG",
+  "SummonMetadata",
+  "SummonStatistics",
+  "SummonCost",
+  "SummonRewrite",
+  "SummonRules",
+  "SummonSearch",
+  "SummonPhysical",
+  "SummonStorage",
+  "SummonStream",
+  "SummonOptimizer",
+  "SummonVerification",
+  "SummonTests",
+]
 
 [[lean_lib]]
-globs = ["SummonDB", "SummonDB.+"]
 name = "SummonDB"
+roots = []
+globs = ["SummonDB"]
+
+[[lean_lib]]
+name = "SummonIR"
+roots = ["SummonDB.IR"]
+globs = ["SummonDB.IR.*"]
+
+[[lean_lib]]
+name = "SummonSemantics"
+roots = ["SummonDB.Semantics"]
+globs = ["SummonDB.Semantics.+"]
+
+[[lean_lib]]
+name = "SummonDAG"
+roots = ["SummonDB.DAG"]
+globs = ["SummonDB.DAG.+"]
+
+[[lean_lib]]
+name = "SummonMetadata"
+roots = ["SummonDB.Metadata"]
+globs = ["SummonDB.Metadata.+"]
+
+[[lean_lib]]
+name = "SummonStatistics"
+roots = ["SummonDB.Statistics"]
+globs = ["SummonDB.Statistics.+"]
+
+[[lean_lib]]
+name = "SummonCost"
+roots = ["SummonDB.Cost"]
+globs = ["SummonDB.Cost.+"]
+
+[[lean_lib]]
+name = "SummonRewrite"
+roots = ["SummonDB.Rewrite"]
+globs = ["SummonDB.Rewrite.+"]
+
+[[lean_lib]]
+name = "SummonRules"
+roots = ["SummonDB.Rules"]
+globs = ["SummonDB.Rules.+"]
+
+[[lean_lib]]
+name = "SummonSearch"
+roots = ["SummonDB.Search"]
+globs = ["SummonDB.Search.+"]
+
+[[lean_lib]]
+name = "SummonOptimizer"
+roots = ["SummonDB.Optimizer"]
+globs = ["SummonDB.Optimizer.*"]
+
+[[lean_lib]]
+name = "SummonVerification"
+roots = ["SummonDB.Verification"]
+globs = ["SummonDB.Verification.+"]
+
+[[lean_lib]]
+name = "SummonTests"
+roots = ["SummonDB.Tests"]
+globs = ["SummonDB.Tests.+"]
+
+[[lean_lib]]
+name = "SummonPhysical"
+roots = ["SummonDB.Physical"]
+globs = ["SummonDB.Physical.+"]
+
+[[lean_lib]]
+name = "SummonStorage"
+roots = ["SummonDB.Storage"]
+globs = ["SummonDB.Storage.+"]
+
+[[lean_lib]]
+name = "SummonStream"
+roots = ["SummonDB.Stream"]
+globs = ["SummonDB.Stream.+"]
 
 [[require]]
 name = "mathlib"

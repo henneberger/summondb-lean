@@ -1,11 +1,14 @@
-import SummonDB.Aggregate
-import SummonDB.Search
-import SummonDB.DAGSearch
-import SummonDB.Catalog.Standard
-import SummonDB.Catalog.Registry
-
-namespace SummonDB
-
-instance (priority := low) defaultCatalog : Catalog := Standard.catalog
-
-end SummonDB
+import SummonDB.IR
+import SummonDB.Optimizer.Checked
+import SummonDB.Statistics.Collection
+import SummonDB.Statistics.Propagation
+import SummonDB.Semantics.Predicates
+import SummonDB.Metadata.Properties
+import SummonDB.Optimizer.Outputs
+import SummonDB.Optimizer.Report
+import SummonDB.DAG.References
+import SummonDB.DAG.Reachability
+import SummonDB.Semantics.NullLaws
+import SummonDB.Semantics.Refinement
+import SummonDB.Stream.Updates
+import SummonDB.Physical.Join
