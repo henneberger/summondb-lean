@@ -1,3 +1,4 @@
+import SummonDB.Semantics.CellOrder
 import SummonDB.Metadata.Cardinality.Bounds
 
 namespace SummonDB
@@ -64,34 +65,6 @@ theorem test_of_isUnsat {s : PredStatus} {p : Pred}
   · exact h r
 
 end PredStatus
-
-private theorem compareLex_refl_uint8 :
-    ∀ (bs : List UInt8), List.compareLex (fun x y => compareOfLessAndEq x y) bs bs = .eq
-  | [] => rfl
-  | b :: bs => by
-    have hlt : ¬(b < b) := by
-      rw [UInt8.lt_iff_toNat_lt]
-      exact Nat.lt_irrefl _
-    have hcmp : compareOfLessAndEq b b = .eq := by
-      simp [compareOfLessAndEq, hlt]
-    unfold List.compareLex
-    rw [hcmp]
-    exact compareLex_refl_uint8 bs
-
-private theorem cell_compare_refl_ne_gt (c : Cell) : c.sqlGt c ≠ some true := by
-  unfold Cell.sqlGt Cell.compare?
-  cases c with
-  | scalar a =>
-    cases a with
-    | null => simp
-    | num q => simp
-    | text s => simp [compare, compareOfLessAndEq, lt_irrefl]
-    | bool b => cases b <;> simp [compare]
-    | binary bs => simp [compare, compareLex_refl_uint8]
-    | date d => simp [compare, compareOfLessAndEq, lt_irrefl]
-    | timestamp t => simp [compare, compareOfLessAndEq, lt_irrefl]
-    | interval i => simp [compare, compareOfLessAndEq, lt_irrefl]
-  | array _ | record _ | map _ => simp
 
 private theorem cell_compare_null_left (c : Cell) : (Cell.scalar .null).compare? c = none := by
   rfl
@@ -340,7 +313,7 @@ theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
           | some bv =>
             cases bv
             · rfl
-            · exact absurd hgt (cell_compare_refl_ne_gt _)
+            · exact absurd hgt (Cell.sqlGt_irrefl _)
         · trivial
   | neg p ih =>
     cases hs : p.staticStatus <;> rw [hs] at ih <;> simp [staticStatus, hs, PredStatus.neg, PredStatus.holds]

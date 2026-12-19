@@ -3,83 +3,10 @@ import SummonDB.Rewrite.Expansion
 import SummonDB.Rules.Expression.Simplify
 import SummonDB.Semantics.Predicates
 import SummonDB.Semantics.Substitution
-import SummonDB.Rules.Predicate.Implication
+import SummonDB.Rules.Predicate.Facts
 
 namespace SummonDB.Rules.Graph.Reachability
 open SummonDB.DAG
-
-/-! ## Cell Order Properties -/
-
-private theorem cell_compare?_self_ne_gt (x : Cell) : x.compare? x ≠ some .gt := by
-  cases x with
-  | scalar a =>
-    cases a with
-    | null => simp [Cell.compare?]
-    | num q => simp [Cell.compare?]
-    | text s =>
-      simp only [Cell.compare?, ne_eq, Option.some.injEq]
-      have h : compare s s = .eq := Std.ReflOrd.compare_self
-      rw [h]; decide
-    | bool b => cases b <;> decide
-    | date d | timestamp d | interval d =>
-      simp only [Cell.compare?, ne_eq, Option.some.injEq]
-      have h : compare d d = .eq := Std.ReflOrd.compare_self
-      rw [h]; decide
-    | binary bs =>
-      simp only [Cell.compare?, ne_eq, Option.some.injEq]
-      have h : compare bs bs = .eq := Std.ReflOrd.compare_self
-      rw [h]; decide
-  | array _ | record _ | map _ => simp [Cell.compare?]
-
-private theorem cell_compare?_gt_asym (x y : Cell) (h : x.compare? y = some .gt) :
-    y.compare? x ≠ some .gt := by
-  cases x with
-  | scalar a =>
-    cases y with
-    | scalar b =>
-      cases a <;> cases b <;> simp only [Cell.compare?] at h ⊢
-      all_goals try exact absurd h (by decide)
-      · -- num
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        split at h
-        · cases h
-        · next h1 =>
-          split at h
-          · cases h
-          · next h2 =>
-            have hqp : q < p := (lt_trichotomy p q).resolve_left h1 |>.resolve_left h2
-            simp [hqp]
-      · -- bool
-        rename_i p q
-        cases p <;> cases q <;> simp_all [compare]
-      · -- text
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        have hswap : compare q p = (compare p q).swap := Std.OrientedOrd.eq_swap
-        rw [hswap, h]; decide
-      · -- binary
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        have hswap : compare q p = (compare p q).swap := Std.OrientedOrd.eq_swap
-        rw [hswap, h]; decide
-      · -- date
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        have hswap : compare q p = (compare p q).swap := Std.OrientedOrd.eq_swap
-        rw [hswap, h]; decide
-      · -- timestamp
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        have hswap : compare q p = (compare p q).swap := Std.OrientedOrd.eq_swap
-        rw [hswap, h]; decide
-      · -- interval
-        rename_i p q
-        simp only [Option.some.injEq, ne_eq] at h ⊢
-        have hswap : compare q p = (compare p q).swap := Std.OrientedOrd.eq_swap
-        rw [hswap, h]; decide
-    | array _ | record _ | map _ => simp [Cell.compare?] at h
-  | array _ | record _ | map _ => simp [Cell.compare?] at h
 
 /-! ## Certified Unsatisfiability Analysis for Graph Edge Predicates -/
 
@@ -337,33 +264,33 @@ private theorem pairwiseContradiction_sound (cs : List Pred) (r : Row)
           cases hv : (Pred.gt b a).eval r with
           | none => simp [test, Truth.accept, hv] at ht
           | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)
-      exact cell_compare?_gt_asym _ _ hgt hgt2
+      exact Cell.compare?_asymm_gt hgt hgt2
     · have ht := hcs _ h2
       have heq : a.eval r = b.eval r := ((Pred.eq_spec r a b).mp (by
         cases hv : (Pred.eq a b).eval r with
         | none => simp [test, Truth.accept, hv] at ht
         | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)).2
       rw [heq] at hgt
-      exact cell_compare?_self_ne_gt _ hgt
+      exact Cell.compare?_self_ne_gt _ hgt
     · have ht := hcs _ h3
       have heq : b.eval r = a.eval r := ((Pred.eq_spec r b a).mp (by
         cases hv : (Pred.eq b a).eval r with
         | none => simp [test, Truth.accept, hv] at ht
         | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)).2
       rw [heq] at hgt
-      exact cell_compare?_self_ne_gt _ hgt
+      exact Cell.compare?_self_ne_gt _ hgt
     · have ht := hcs _ h4
       have heq : a.eval r = b.eval r := by
         simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at ht
         exact ht
       rw [heq] at hgt
-      exact cell_compare?_self_ne_gt _ hgt
+      exact Cell.compare?_self_ne_gt _ hgt
     · have ht := hcs _ h5
       have heq : b.eval r = a.eval r := by
         simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at ht
         exact ht
       rw [heq] at hgt
-      exact cell_compare?_self_ne_gt _ hgt
+      exact Cell.compare?_self_ne_gt _ hgt
   | _ => simp at hmatch
 
 private def atomUnsat : Pred → Bool
@@ -398,7 +325,7 @@ private theorem atomUnsat_sound : ∀ (p : Pred), atomUnsat p = true → ∀ r, 
       | some ord =>
         cases ord with
         | lt | eq => simp [test, Pred.eval, Cell.sqlGt, hv, Truth.accept]
-        | gt => exact absurd hv (cell_compare?_self_ne_gt _)
+        | gt => exact absurd hv (Cell.compare?_self_ne_gt _)
   | .neg p, h, r => by
     cases p with
     | const b =>
