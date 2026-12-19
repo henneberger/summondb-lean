@@ -1,4 +1,4 @@
-import SummonDB.Search.Bounded
+import SummonDB.Search.Pruning.Laws
 
 namespace SummonDB.DP
 variable {α : Type}

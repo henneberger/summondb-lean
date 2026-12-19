@@ -1,12 +1,12 @@
-import SummonDB.Search.Bounded
+import SummonDB.Search.Pruning.Laws
 
 namespace SummonDB.DP
 
 variable {α : Type}
 
-/-! ### Per-step frontier measurements and completeness certificates via `DP.states` -/
+/-! ### Per-step frontier measurements and completeness certificates -/
 
-/-- Per-pass frontier and memo measurements around a single-pass `DP.states` transition. -/
+/-- Per-pass frontier and memo measurements around a frontier transition. -/
 structure StepMetrics where
   /-- Frontier size entering this pass. -/
   inputStates : Nat

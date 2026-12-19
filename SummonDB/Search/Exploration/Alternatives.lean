@@ -1,4 +1,4 @@
-import SummonDB.Search.Certificate
+import SummonDB.Search.Exploration.Kernel
 
 namespace SummonDB.DP
 
@@ -25,12 +25,6 @@ theorem Reaches.invariant (P : α → Prop) (fs : List (α → List α)) (x y : 
     rcases h with skip | ⟨z, hz, path⟩
     · exact ih x skip hx tail
     · exact ih z path (step f (by simp) x hx z hz) tail
-
-theorem reaches_singleton (fs : List (α → α)) (x y : α) :
-    Reaches (fs.map fun f a => [f a]) x y ↔ Path fs x y := by
-  induction fs generalizing x with
-  | nil => rfl
-  | cons f fs ih => simp [Reaches, Path, ih]
 
 variable [DecidableEq α] [Hashable α]
 

@@ -3,7 +3,8 @@ import SummonDB
 -- Keep the reference semantics and retired optimizer APIs out of the public import.
 run_cmd do
   let env ← Lean.getEnv
-  for n in [`SummonDB.Optimizer.graph, `SummonDB.Optimizer.graphAggregate,
+  for n in [`SummonDB.DP.run, `SummonDB.DP.solve, `SummonDB.DP.states,
+            `SummonDB.Optimizer.graph, `SummonDB.Optimizer.graphAggregate,
             `SummonDB.Optimizer.outputs, `SummonDB.Optimizer.checked,
             `SummonDB.Optimizer.checkedReport, `SummonDB.Optimizer.checkedGraph,
             `SummonDB.Optimizer.execute, `SummonDB.DAG.optimize, `SummonDB.DAG.search,

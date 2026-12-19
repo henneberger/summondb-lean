@@ -1,8 +1,18 @@
 import SummonDB.Search.Exploration.Alternatives
 
+import SummonDB.Search.Exploration
+
 namespace SummonDB.Tests.Search.Alternatives
 
 open DP
+
+variable {α : Type}
+
+theorem reaches_singleton (fs : List (α → α)) (x y : α) :
+    Reaches (fs.map fun f a => [f a]) x y ↔ Path fs x y := by
+  induction fs generalizing x with
+  | nil => rfl
+  | cons f fs ih => simp [Reaches, Path, ih]
 
 private def options : List (Nat → List Nat) :=
   [fun _ => [4, 9, 4, 5], fun n => if n = 9 then [0, 1] else []]
