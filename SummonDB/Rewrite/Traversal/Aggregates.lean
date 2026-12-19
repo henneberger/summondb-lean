@@ -1,4 +1,4 @@
-import SummonDB.Rewrite.Walk
+import SummonDB.Rewrite.Traversal.Walk
 
 namespace SummonDB.DAG.Scalar
 

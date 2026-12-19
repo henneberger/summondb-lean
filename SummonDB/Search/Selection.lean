@@ -1,16 +1,8 @@
-import Mathlib.Data.List.Dedup
+import SummonDB.Search.Selection.Incumbent
 
 namespace SummonDB.DP
 
 variable {α : Type}
-
-/-- Cache the score of the incumbent instead of repeatedly costing it. -/
-def pick (c : α → Nat) : List α → α → Nat × α
-  | [], x => (c x, x)
-  | y :: ys, x =>
-    let a := pick c ys x
-    let v := c y
-    if v < a.1 then (v, y) else a
 
 theorem pick_spec (c : α → Nat) (xs : List α) (x : α) :
     (pick c xs x).2 ∈ x :: xs ∧ (pick c xs x).1 = c (pick c xs x).2 ∧

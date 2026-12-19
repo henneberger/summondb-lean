@@ -1,5 +1,5 @@
 import SummonDB.Rewrite.Expansion
-import SummonDB.Semantics.Refinement.Global
+import SummonDB.Semantics.Equivalence.Global
 
 namespace SummonDB.DAG
 

@@ -1,14 +1,8 @@
-import Mathlib.Data.List.Dedup
+import SummonDB.Search.Budget.Beam
 
 namespace SummonDB.DP
 
 variable {α : Type}
-
-def rankedByCost (c : α → Nat) (xs : List α) :=
-  (xs.map fun x => (c x, x)).mergeSort (fun a b => a.1 ≤ b.1)
-
-def beam (c : α → Nat) (width : Nat) (xs : List α) :=
-  ((rankedByCost c xs).take width).map Prod.snd
 
 theorem beam_subset (c : α → Nat) (w : Nat) (xs : List α) (y : α)
     (h : y ∈ beam c w xs) : y ∈ xs := by

@@ -1,3 +1,4 @@
+import SummonDB.DAG.Identity.Targets
 import SummonDB.Rewrite.Alternatives.Core
 import SummonDB.Rewrite.Expansion
 
@@ -29,8 +30,7 @@ def ofExpansion (d : RuleDescriptor) (e : Expansion) : Rule where
   toRuleDescriptor := d
   generate p :=
     let all := Alternative.fromPass p (e.toPass d.id)
-    let ids := p.dag.graph.reverse.zipIdx.filterMap fun (n, i) =>
-      if d.accepts n then some i else none
+    let ids := matchingIds p.dag.graph d.accepts
     if ids.length ≤ 1 then all.toList else
       all.toList ++ ids.filterMap fun i => Alternative.fromPass p (e.toPass d.id (some i))
 

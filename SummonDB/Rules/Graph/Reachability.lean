@@ -1,4 +1,4 @@
-import SummonDB.Metadata.Empty
+import SummonDB.Metadata.Constraints.Empty
 import SummonDB.Rules.Predicate.Conditions
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rewrite.Expansion

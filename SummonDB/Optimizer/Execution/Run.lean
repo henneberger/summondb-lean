@@ -1,3 +1,4 @@
+import SummonDB.DAG.Traversal.Indexed
 import SummonDB.Optimizer.Result.Core
 import SummonDB.Storage.Pruning
 
@@ -32,17 +33,12 @@ theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
       rfl
   · exact runNodeWithIndex_correct _ _ _ _ _ _
 
-def materialize (x : Execution) (p : Policy) (db : DB) : Graph → Nat → List Table
-  | [], _ => []
-  | n :: g, i =>
-    let tail := materialize x p db g (i+1)
-    x.runNode p i db (read tail) n :: tail
+def materialize (x : Execution) (p : Policy) (db : DB) :=
+  tabulateAt (fun i => x.runNode p i db)
 
 theorem materialize_correct (x : Execution) (p : Policy) (db : DB) (g : Graph) (i : Nat) :
-    x.materialize p db g i = tables db g := by
-  induction g generalizing i with
-  | nil => rfl
-  | cons n g ih => rw [materialize, runNode_correct, ih, tables_cons]
+    x.materialize p db g i = tables db g :=
+  tabulateAt_eq _ _ (fun j => x.runNode_correct p j db) g i
 
 end Execution
 

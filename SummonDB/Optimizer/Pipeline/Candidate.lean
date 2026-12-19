@@ -1,3 +1,4 @@
+import SummonDB.Search.Memo.Key
 import SummonDB.Optimizer.Request.Core
 import SummonDB.Search.Exploration.Alternatives
 
@@ -31,11 +32,11 @@ theorem key_injective : Function.Injective (@key o q input) := by
   subst l k c d v u
   rfl
 
-instance : DecidableEq (Candidate o q input) := fun a b =>
-  if h : a.key = b.key then isTrue (key_injective h) else isFalse fun e => h (congrArg key e)
+def memoKey : DP.MemoKey (Candidate o q input) (MultiRoot × Physical.Policy) :=
+  ⟨key, key_injective⟩
 
-instance : Hashable (Candidate o q input) where
-  hash x := hash x.key
+instance : DecidableEq (Candidate o q input) := memoKey.decEq
+instance : Hashable (Candidate o q input) := memoKey.hashable
 
 theorem price_correct (x : Candidate o q input) :
     x.price = o.objective x.logical.output.dag x.policy := by
