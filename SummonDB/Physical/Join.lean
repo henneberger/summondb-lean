@@ -156,6 +156,33 @@ theorem execInnerJoin_indexLookup_fastPath (leftSchema : Schema) (p : Pred)
     exact beq_iff_eq.mpr (schema_accepts_length leftSchema left hAcc a ha)
   simp [execInnerJoin, hLen, hElig, hCols]
 
+theorem execInnerJoin_correct (width : Nat) (p : Pred) (left right : Table)
+    (prebuilt : Option EquiIndex)
+    (hIdx : ∀ idx, prebuilt = some idx → idx.Matches right)
+    (algo : PhysicalJoinAlgo)
+    (ha : algo ∈ [.nestedLoop, .hashIndex (extractEquiSpec width p),
+      .indexLookup (extractEquiSpec width p)]) :
+    execInnerJoin algo prebuilt p left right = joinRows .inner p left right := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl
+  · exact nestedLoopInnerJoin_eq_joinRows p left right
+  · simp only [execInnerJoin]
+    split
+    · next h =>
+      simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+      exact indexedEquiInnerJoin_extract_eq_joinRows width p left right h.1
+    · exact nestedLoopInnerJoin_eq_joinRows p left right
+  · cases hPre : prebuilt with
+    | none => exact nestedLoopInnerJoin_eq_joinRows p left right
+    | some idx =>
+      simp only [execInnerJoin]
+      split
+      · next h =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        exact EquiIndex.probeInner_extract_eq_joinRows idx width p left right
+          h.1.1 (hIdx idx hPre) h.1.2
+      · exact nestedLoopInnerJoin_eq_joinRows p left right
+
 theorem selectInnerJoin_sound (w : Weights) (caps : JoinCapabilities)
     (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) (left right : Table)
     (prebuilt : Option EquiIndex)
@@ -163,29 +190,7 @@ theorem selectInnerJoin_sound (w : Weights) (caps : JoinCapabilities)
     execInnerJoin (selectInnerJoin w caps leftSchema leftRows rightRows p).algo
       prebuilt p left right = joinRows .inner p left right := by
   let spec := extractEquiSpec leftSchema.length p
-  have ok : ∀ algo ∈ [PhysicalJoinAlgo.nestedLoop, .hashIndex spec, .indexLookup spec],
-      execInnerJoin algo prebuilt p left right = joinRows .inner p left right := by
-    intro algo ha
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl | rfl
-    · exact nestedLoopInnerJoin_eq_joinRows p left right
-    · simp only [execInnerJoin]
-      split
-      · next h =>
-        simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
-        exact indexedEquiInnerJoin_extract_eq_joinRows leftSchema.length p left right h.1
-      · exact nestedLoopInnerJoin_eq_joinRows p left right
-    · cases hPre : prebuilt with
-      | none => exact nestedLoopInnerJoin_eq_joinRows p left right
-      | some idx =>
-        simp only [execInnerJoin]
-        split
-        · next h =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-          exact EquiIndex.probeInner_extract_eq_joinRows idx leftSchema.length p left right
-            h.1.1 (hIdx idx hPre) h.1.2
-        · exact nestedLoopInnerJoin_eq_joinRows p left right
-  apply ok
+  apply execInnerJoin_correct leftSchema.length p left right prebuilt hIdx
   unfold selectInnerJoin
   dsimp only
   unfold cheaper
