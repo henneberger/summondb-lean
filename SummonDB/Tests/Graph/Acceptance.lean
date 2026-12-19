@@ -1,4 +1,6 @@
-import SummonDB
+import SummonDB.Optimizer
+import SummonDB.Statistics.Collection
+import SummonDB.Metadata.Schema
 import SummonDB.Rules.Graph.Reachability
 
 namespace SummonDB.Tests.Graph.Acceptance
@@ -58,6 +60,13 @@ def emptyLiteralNodup : Graph :=
 #guard step impossibleEdges emptyLiteralNodup == [.values nodeSchema [[1], [2]], .values [] []]
 #guard eval sampleDB (step impossibleEdges emptyLiteralNodup) == eval sampleDB emptyLiteralNodup
 #guard validate sources (step impossibleEdges emptyLiteralNodup) == validate sources emptyLiteralNodup
+
+def exhaustedEdgeOffset : Graph :=
+  [.repeatUnion { condition := reachEq, project := [.col 2], all := true, limit := 4 } 0 1,
+   .scan "seeds", .sort [] 2 none 0, .values edgeSchema [[1,2], [2,3]]]
+
+#guard !hasRepeatUnion (step impossibleEdges exhaustedEdgeOffset)
+#guard eval sampleDB (step impossibleEdges exhaustedEdgeOffset) == eval sampleDB exhaustedEdgeOffset
 
 -- 2. Literal empty edge table with scanned seed (`all = false`) preserves deduplication via `.union false`.
 def emptyLiteralScanSet : Graph :=
@@ -396,8 +405,8 @@ open Lean in
 run_cmd do
   let allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
   let checkedDecls : List Name :=
-    [ `SummonDB.Rules.Graph.Reachability.iteration_run_of_impossible_edges,
-      `SummonDB.Rules.Graph.Reachability.predUnsatisfiable_sound,
+    [ `SummonDB.DAG.iteration_run_of_impossible_edges,
+      `SummonDB.predUnsatisfiable_sound,
       `SummonDB.Rules.Graph.Reachability.isImpossibleEdge_sound,
       `SummonDB.Rules.Graph.Reachability.impossibleEdgeRule,
       `SummonDB.Rules.Graph.Reachability.impossibleEdges,

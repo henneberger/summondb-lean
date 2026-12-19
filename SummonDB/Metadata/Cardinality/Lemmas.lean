@@ -1,3 +1,4 @@
+import SummonDB.Semantics.Observation
 import SummonDB.Metadata.Cardinality.Bounds
 
 namespace SummonDB.CardinalityLemmas
@@ -32,63 +33,6 @@ theorem le_length_eraseDups_loop {α : Type} [BEq α] :
     · simp only
       exact le_length_eraseDups_loop as bs
 
-theorem mem_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (as bs : List α) (x : α), x ∈ List.eraseDups.loop as bs ↔ x ∈ as ∨ x ∈ bs
-  | [], bs, x => by simp [List.eraseDups.loop]
-  | a :: as, bs, x => by
-    simp only [List.eraseDups.loop]
-    cases h : List.elem a bs
-    · simp only
-      rw [mem_eraseDups_loop as (a :: bs) x]
-      simp only [List.mem_cons]
-      tauto
-    · simp only
-      rw [mem_eraseDups_loop as bs x]
-      have ha : a ∈ bs := List.elem_iff.mp h
-      simp only [List.mem_cons]
-      constructor
-      · intro hx; rcases hx with hx | hx; exact Or.inl (Or.inr hx); exact Or.inr hx
-      · intro hx; rcases hx with (rfl | hx) | hx
-        · exact Or.inr ha
-        · exact Or.inl hx
-        · exact Or.inr hx
-
-theorem nodup_append_singleton {α : Type} {xs : List α} {a : α}
-    (hnd : xs.Nodup) (ha : a ∉ xs) : (xs ++ [a]).Nodup := by
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    rw [List.nodup_cons] at hnd
-    have hxa : x ≠ a := fun h => ha (h ▸ List.mem_cons_self)
-    have hxs : a ∉ xs := fun h => ha (List.mem_cons_of_mem x h)
-    refine List.nodup_cons.mpr ⟨?_, ih hnd.2 hxs⟩
-    intro hmem
-    rcases List.mem_append.mp hmem with hx | hx
-    · exact hnd.1 hx
-    · simp at hx; exact hxa hx
-
-theorem nodup_reverse_of_nodup {α : Type} : ∀ {xs : List α}, xs.Nodup → xs.reverse.Nodup
-  | [], _ => List.nodup_nil
-  | x :: xs, h => by
-    rw [List.nodup_cons] at h
-    rw [List.reverse_cons]
-    exact nodup_append_singleton (nodup_reverse_of_nodup h.2) (by simpa using h.1)
-
-theorem nodup_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (as bs : List α), bs.Nodup → (List.eraseDups.loop as bs).Nodup
-  | [], bs, h => by simpa [List.eraseDups.loop] using nodup_reverse_of_nodup h
-  | a :: as, bs, h => by
-    simp only [List.eraseDups.loop]
-    cases hcont : List.elem a bs
-    · simp only
-      apply nodup_eraseDups_loop as (a :: bs)
-      refine List.nodup_cons.mpr ⟨?_, h⟩
-      intro ha
-      have : List.elem a bs = true := List.elem_iff.mpr ha
-      rw [hcont] at this
-      cases this
-    · exact nodup_eraseDups_loop as bs h
-
 theorem length_eraseDups_le {α : Type} [BEq α] (xs : List α) :
     xs.eraseDups.length ≤ xs.length := by
   simpa [List.eraseDups] using length_eraseDups_loop_le xs []
@@ -103,15 +47,6 @@ theorem min_one_le_length_eraseDups {α : Type} [BEq α] (xs : List α) :
     have h1 : min 1 (a :: as).length = 1 := by simp
     rw [h1]
     simpa [List.eraseDups, List.eraseDups.loop] using h
-
-theorem mem_eraseDups_of_mem {α : Type} [BEq α] [LawfulBEq α]
-    {xs : List α} {x : α} (h : x ∈ xs) : x ∈ xs.eraseDups := by
-  simp only [List.eraseDups, mem_eraseDups_loop]
-  exact Or.inl h
-
-theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (xs : List α) :
-    xs.eraseDups.Nodup :=
-  nodup_eraseDups_loop xs [] List.nodup_nil
 
 theorem length_setRows_le (all : Bool) (t : Table) : (setRows all t).length ≤ t.length := by
   cases all
@@ -254,9 +189,9 @@ theorem length_window_run (w : Window) (t : Table) : (w.run t).length = t.length
     simp only [List.length_map, List.length_zipIdx]
     exact (orderRows_perm w.order _).length_eq
   rw [hmap]
-  apply sum_filter_eq_length key ks (nodup_eraseDups (t.map key)) t
+  apply sum_filter_eq_length key ks (SetEq.nodup_eraseDups (t.map key)) t
   intro r hr
-  exact mem_eraseDups_of_mem (List.mem_map.mpr ⟨r, hr, rfl⟩)
+  exact SetEq.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
 
 theorem length_matchBag_le_left (keep : Bool) :
     ∀ (xs ys : Table), (matchBag keep xs ys).length ≤ xs.length

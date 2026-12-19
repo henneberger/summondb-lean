@@ -1,5 +1,8 @@
-import SummonDB.Rules.Graph.Reachability.Width
-import SummonDB.Rules.Graph.Reachability.Facts
+import SummonDB.Metadata.Empty
+import SummonDB.Rules.Predicate.Conditions
+import SummonDB.Rules.Predicate.Remap
+import SummonDB.Rewrite.Expansion
+import SummonDB.Metadata.Facts
 
 namespace SummonDB.Rules.Graph.Reachability
 open SummonDB.DAG
@@ -14,10 +17,12 @@ private def combineStepPred (cond : Pred) (seedPred linksPred : Option Pred) : P
   | none => withSeed
   | some pl => .and withSeed pl
 
+private def bounds := refinedCardProperty predUnsatisfiable predUnsatisfiable_sound
+
 /-- Decide whether no edge from `edgeIdx` can ever advance a frontier row from `seedIdx`
 under `spec.condition`, certified using DAG properties. -/
 def isImpossibleEdge (g : Graph) (spec : Iteration) (seedIdx edgeIdx : Nat) : Bool :=
-  DAG.read (tabulate emptyTableProperty.derive g) edgeIdx ||
+  (DAG.read (tabulate bounds.derive g) edgeIdx).isEmpty ||
   predUnsatisfiable spec.condition ||
   match DAG.read (tabulate rowWidthProperty.derive g) seedIdx with
   | none => false
@@ -35,7 +40,7 @@ theorem isImpossibleEdge_sound (db : DB) (g : Graph) (spec : Iteration) (seedIdx
   simp only [Bool.or_eq_true] at h
   rcases h with (hempty | hcond) | hcross
   · intro a _ b hb
-    have hnil := Property.correct emptyTableProperty db trivial g edgeIdx hempty
+    have hnil := CardBound.eq_nil_of_isEmpty hempty (bounds.correct db trivial g edgeIdx)
     rw [hnil] at hb
     nomatch hb
   · intro a _ b _

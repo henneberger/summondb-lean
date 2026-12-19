@@ -1,8 +1,6 @@
-import SummonDB.Rules.Graph.Reachability.Width
-import SummonDB.Rules.Graph.Reachability.Remap
+import SummonDB.Metadata.Width
 
-namespace SummonDB.Rules.Graph.Reachability
-open SummonDB.DAG
+namespace SummonDB.DAG
 
 private def andOpt : Option Pred → Pred → Option Pred
   | none, p => some p
@@ -152,11 +150,11 @@ def rowPredProperty : Property (Option Pred) where
     | snapshot _ _ _ i => exact hab i p hp r (List.mem_filter.mp hr).1
     | intersect all i j =>
       have hm := matchBag_mem_left true _ _ hr
-      have hm' : r ∈ b i := by cases all; exact mem_of_mem_eraseDups hm; exact hm
+      have hm' : r ∈ b i := by cases all; exact SetEq.mem_eraseDups.mp hm; exact hm
       exact hab i p hp r hm'
     | minus all i j =>
       have hm := matchBag_mem_left false _ _ hr
-      have hm' : r ∈ b i := by cases all; exact mem_of_mem_eraseDups hm; exact hm
+      have hm' : r ∈ b i := by cases all; exact SetEq.mem_eraseDups.mp hm; exact hm
       exact hab i p hp r hm'
     | join k _ i _ =>
       cases k with
@@ -178,7 +176,7 @@ def rowPredProperty : Property (Option Pred) where
         simp only [Option.some.injEq] at hp
         have hm : r ∈ b i ++ b j := by
           cases all
-          · exact mem_of_mem_eraseDups hr
+          · exact SetEq.mem_eraseDups.mp hr
           · exact hr
         split at hp
         · next heq =>
@@ -230,14 +228,14 @@ def nodupTableProperty : Property Bool where
     | union all i j =>
       cases all with
       | true => cases h
-      | false => exact nodup_eraseDups _
+      | false => exact SetEq.nodup_eraseDups _
     | intersect all i j =>
       cases all with
-      | false => exact matchBag_nodup_of_nodup true _ _ (nodup_eraseDups _)
+      | false => exact matchBag_nodup_of_nodup true _ _ (SetEq.nodup_eraseDups _)
       | true => exact matchBag_nodup_of_nodup true _ _ (hab i h)
     | minus all i j =>
       cases all with
-      | false => exact matchBag_nodup_of_nodup false _ _ (nodup_eraseDups _)
+      | false => exact matchBag_nodup_of_nodup false _ _ (SetEq.nodup_eraseDups _)
       | true => exact matchBag_nodup_of_nodup false _ _ (hab i h)
     | repeatUnion spec i j =>
       cases hall : spec.all with
@@ -265,4 +263,4 @@ def nodupTableProperty : Property Bool where
       | semi | anti => exact (hab i h).filter _
       | inner | left _ | right _ | full _ _ => cases h
 
-end SummonDB.Rules.Graph.Reachability
+end SummonDB.DAG

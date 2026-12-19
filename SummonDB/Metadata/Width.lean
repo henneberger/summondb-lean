@@ -1,7 +1,6 @@
-import SummonDB.Rules.Graph.Reachability.Empty
+import SummonDB.Metadata.Iteration
 
-namespace SummonDB.Rules.Graph.Reachability
-open SummonDB.DAG
+namespace SummonDB.DAG
 
 private theorem iterateRows_go_width (all : Bool) (w : Nat) (advance : Table → Table)
     (hadv : ∀ d, ∀ r ∈ advance d, r.length = w) :
@@ -20,7 +19,7 @@ private theorem iterateRows_go_width (all : Bool) (w : Nat) (advance : Table →
       · exact hacc x ha
       · cases all
         · simp only [Bool.false_eq_true, ↓reduceIte, List.mem_filter] at hf
-          exact hadv delta x (mem_of_mem_eraseDups hf.1)
+          exact hadv delta x (SetEq.mem_eraseDups.mp hf.1)
         · simp only [↓reduceIte] at hf
           exact hadv delta x hf
 
@@ -128,14 +127,14 @@ def rowWidthProperty : Property (Option Nat) where
       have hm := matchBag_mem_left true _ _ hr
       have hm' : r ∈ b i := by
         cases all
-        · exact mem_of_mem_eraseDups hm
+        · exact SetEq.mem_eraseDups.mp hm
         · exact hm
       exact hab i w hw r hm'
     | minus all i j =>
       have hm := matchBag_mem_left false _ _ hr
       have hm' : r ∈ b i := by
         cases all
-        · exact mem_of_mem_eraseDups hm
+        · exact SetEq.mem_eraseDups.mp hm
         · exact hm
       exact hab i w hw r hm'
     | union all i j =>
@@ -153,7 +152,7 @@ def rowWidthProperty : Property (Option Nat) where
           subst hw
           have hm : r ∈ b i ++ b j := by
             cases all
-            · exact mem_of_mem_eraseDups hr
+            · exact SetEq.mem_eraseDups.mp hr
             · exact hr
           rcases List.mem_append.mp hm with h1 | h2
           · exact hab i u hai r h1
@@ -335,7 +334,7 @@ def rowWidthProperty : Property (Option Nat) where
       have hklen : k.length = spec.keys.length := by
         split at hk
         · simp only [List.mem_singleton] at hk; subst hk; simp
-        · have hmem := mem_of_mem_eraseDups hk
+        · have hmem := SetEq.mem_eraseDups.mp hk
           rcases List.mem_map.mp hmem with ⟨row, _, rfl⟩
           simp [SummonDB.project]
       simp [hklen]
@@ -370,9 +369,9 @@ def rowWidthProperty : Property (Option Nat) where
           intro x hx
           have hx' : x ∈ b i := by
             cases hall : spec.all <;> simp only [hall, ↓reduceIte, Bool.false_eq_true] at hx
-            · exact mem_of_mem_eraseDups hx
+            · exact SetEq.mem_eraseDups.mp hx
             · exact hx
           exact hab i u hai x hx'
         · cases hw
 
-end SummonDB.Rules.Graph.Reachability
+end SummonDB.DAG

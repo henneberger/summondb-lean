@@ -1,34 +1,12 @@
+import SummonDB.Semantics.Observation
+import Mathlib.Data.List.Nodup
 import SummonDB.Metadata.Properties
-import SummonDB.Rewrite.Expansion
-import SummonDB.Rules.Expression.Simplify
 import SummonDB.Semantics.Predicates
 import SummonDB.Semantics.Substitution
 
-namespace SummonDB.Rules.Graph.Reachability
-open SummonDB.DAG
+namespace SummonDB.DAG
 
 /-! ## `List.eraseDups` and `Nodup` Lemmas -/
-
-private theorem mem_eraseDups_loop {α : Type} [BEq α] :
-    ∀ (xs acc : List α) {x : α}, x ∈ List.eraseDups.loop xs acc → x ∈ xs ∨ x ∈ acc
-  | [], acc, _, hx => .inr (List.mem_reverse.mp hx)
-  | a :: xs, acc, x, hx => by
-    simp only [List.eraseDups.loop] at hx
-    split at hx
-    · rcases mem_eraseDups_loop xs acc hx with h | h
-      · exact .inl (List.mem_cons_of_mem a h)
-      · exact .inr h
-    · rcases mem_eraseDups_loop xs (a :: acc) hx with h | h
-      · exact .inl (List.mem_cons_of_mem a h)
-      · rcases List.mem_cons.mp h with rfl | h'
-        · exact .inl (List.mem_cons_self ..)
-        · exact .inr h'
-
-theorem mem_of_mem_eraseDups {α : Type} [BEq α] {xs : List α} {x : α}
-    (hx : x ∈ xs.eraseDups) : x ∈ xs := by
-  rcases mem_eraseDups_loop xs [] hx with h | h
-  · exact h
-  · nomatch h
 
 private theorem eraseDups_loop_right_absorbed {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (ys acc : List α), (∀ y ∈ ys, y ∈ acc) →
@@ -95,30 +73,11 @@ theorem eraseDups_eq_self_of_nodup {α : Type} [BEq α] [LawfulBEq α] {xs : Lis
   simpa [List.eraseDups] using
     eraseDups_loop_nodup_eq xs [] h (fun _ _ hmem => by nomatch hmem)
 
-private theorem nodup_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (xs acc : List α), acc.Nodup → (List.eraseDups.loop xs acc).Nodup
-  | [], acc, hacc => List.nodup_reverse.mpr hacc
-  | a :: xs, acc, hacc => by
-    simp only [List.eraseDups.loop]
-    cases helem : acc.elem a with
-    | true => exact nodup_eraseDups_loop xs acc hacc
-    | false =>
-      apply nodup_eraseDups_loop xs (a :: acc)
-      refine List.nodup_cons.mpr ⟨?_, hacc⟩
-      intro ha
-      have : acc.elem a = true := List.elem_eq_true_of_mem ha
-      rw [this] at helem
-      cases helem
-
-theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (xs : List α) :
-    xs.eraseDups.Nodup :=
-  nodup_eraseDups_loop xs [] List.nodup_nil
-
 theorem eraseDups_nil {α : Type} [BEq α] : ([] : List α).eraseDups = [] := rfl
 
 theorem nodup_of_eraseDups_eq_self {α : Type} [BEq α] [LawfulBEq α] {xs : List α}
     (h : xs.eraseDups = xs) : xs.Nodup :=
-  h ▸ nodup_eraseDups xs
+  h ▸ SetEq.nodup_eraseDups xs
 
 /-! ## Core Relational Recursion Lemmas -/
 
@@ -153,7 +112,7 @@ theorem iteration_run_of_impossible_edges (spec : Iteration) (seed links : Table
     rintro r ⟨a, ha, b, hb, rfl⟩
     have ha' : a ∈ seed := by
       cases hall : spec.all <;> simp only [hall, ↓reduceIte, Bool.false_eq_true] at ha
-      · exact mem_of_mem_eraseDups ha
+      · exact SetEq.mem_eraseDups.mp ha
       · exact ha
     simp [h a ha' b hb]
   simp [hjoin]
@@ -188,7 +147,7 @@ private theorem iterateRows_go_nodup (advance : Table → Table) :
     · apply iterateRows_go_nodup advance n
       simp only [Bool.false_eq_true, ↓reduceIte]
       have hfresh_nd : ((advance delta).eraseDups.filter (!acc.contains ·)).Nodup :=
-        (nodup_eraseDups _).filter _
+        (SetEq.nodup_eraseDups _).filter _
       rw [List.nodup_append]
       refine ⟨hacc, hfresh_nd, ?_⟩
       intro x hx hy
@@ -199,6 +158,29 @@ private theorem iterateRows_go_nodup (advance : Table → Table) :
 
 theorem iterateRows_false_nodup (limit : Nat) (seed : Table) (advance : Table → Table) :
     (iterateRows false limit seed advance).Nodup :=
-  iterateRows_go_nodup advance limit seed.eraseDups seed.eraseDups (nodup_eraseDups seed)
+  iterateRows_go_nodup advance limit seed.eraseDups seed.eraseDups (SetEq.nodup_eraseDups seed)
 
-end SummonDB.Rules.Graph.Reachability
+theorem matchBag_mem_left (keep : Bool) :
+    ∀ (xs ys : Table) {z : Row}, z ∈ matchBag keep xs ys → z ∈ xs
+  | [], _, _, hz => by nomatch hz
+  | x :: xs, ys, z, hz => by
+    simp only [matchBag] at hz
+    split at hz
+    · rcases List.mem_cons.mp hz with rfl | hz'
+      · exact List.mem_cons_self ..
+      · exact List.mem_cons_of_mem x (matchBag_mem_left keep xs (ys.erase x) hz')
+    · exact List.mem_cons_of_mem x (matchBag_mem_left keep xs (ys.erase x) hz)
+
+theorem matchBag_nodup_of_nodup (keep : Bool) :
+    ∀ (xs ys : Table), xs.Nodup → (matchBag keep xs ys).Nodup
+  | [], _, _ => List.nodup_nil
+  | x :: xs, ys, hnd => by
+    rcases List.nodup_cons.mp hnd with ⟨hx, hxs⟩
+    simp only [matchBag]
+    split
+    · refine List.nodup_cons.mpr ⟨?_, matchBag_nodup_of_nodup keep xs (ys.erase x) hxs⟩
+      intro hmem
+      exact hx (matchBag_mem_left keep xs (ys.erase x) hmem)
+    · exact matchBag_nodup_of_nodup keep xs (ys.erase x) hxs
+
+end SummonDB.DAG
