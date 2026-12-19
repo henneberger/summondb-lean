@@ -4,12 +4,18 @@ import SummonDB.Simplify
 
 namespace SummonDB.DAG
 
+variable [cat : Catalog]
+
 def Node.shift : Node → Node
+  | .window f i => .window f (i+1)
+  | .flatMap f i => .flatMap f (i+1)
   | .alias i => .alias (i+1)
   | .filter p i => .filter p (i+1)
   | .project es i => .project es (i+1)
   | .filterProject p es i => .filterProject p es (i+1)
   | .join p i j => .join p (i+1) (j+1)
+  | .filterPair p q i => .filterPair p q (i+1)
+  | .filterUnion p i j => .filterUnion p (i+1) (j+1)
   | .unionAll i j => .unionAll (i+1) (j+1)
   | n => n
 
@@ -69,6 +75,7 @@ def pushNode (g : Graph) : Node → Node
     match prior g i with
     | .project es j => .filterProject (p.mapExpr (Expr.substCols es)) es j
     | .filter q j => .filter (.and p q) j
+    | .unionAll j k => .filterUnion p j k
     | .join q j k => .join (.and p q) j k
     | _ => .filter p i
   | n => n
@@ -91,10 +98,47 @@ def pushDown : Local where
         · next q j he =>
             rw [he] at h
             simp only [Node.exec, ← h, List.filter_filter, hand]
+        · next j k he =>
+            rw [he] at h
+            simp only [Node.exec, ← h, List.filter_append]
         · next q j k he =>
             rw [he] at h
             simp only [Node.exec, ← h, List.filter_filter, hand]
         · rfl
+    · rfl
+
+/-- Reorder this consumer's filters without changing other uses of the producer. -/
+def swapFilters : Local where
+  apply g n := match n with
+    | .filter p i => match prior g i with
+      | .filter q j => .filterPair p q j
+      | _ => n
+    | _ => n
+  sound := by
+    intro db g n
+    split
+    · next p i =>
+      split
+      · next q j he =>
+        have h := prior_exec db g i
+        rw [he] at h
+        simp only [Node.exec, ← h, List.filter_filter, Bool.and_comm]
+      · rfl
+    · rfl
+
+def trivial : Local where
+  apply _ n := match n with
+    | .filter (.const true) i => .alias i
+    | .filter (.const false) _ => .empty
+    | n => n
+  sound := by
+    intro db g n
+    split
+    · symm
+      apply List.filter_eq_self.mpr
+      intros
+      rfl
+    · simp [Node.exec, test, Pred.eval]
     · rfl
 
 def simplify : Local where
@@ -102,6 +146,8 @@ def simplify : Local where
     | .filter p i => .filter p.simplify i
     | .project es i => .project (es.map Expr.simplify) i
     | .join p i j => .join p.simplify i j
+    | .filterPair p q i => .filterPair p.simplify q.simplify i
+    | .filterUnion p i j => .filterUnion p.simplify i j
     | .filterProject p es i => .filterProject p.simplify (es.map Expr.simplify) i
     | n => n
   sound := by

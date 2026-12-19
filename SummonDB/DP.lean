@@ -1,5 +1,4 @@
 import Mathlib.Data.List.Dedup
-import SummonDB.Search
 import Std.Data.HashSet.Lemmas
 
 namespace SummonDB.DP
@@ -157,28 +156,3 @@ theorem optimal (c : α → Nat) (fs : List (α → α)) (x y : α) (h : Path fs
     (List.mem_cons_of_mem _ ((complete _ _ _).mpr ⟨x, by simp, h⟩))
 
 end SummonDB.DP
-
-namespace SummonDB
-
-theorem paths_eq (rs : List Rule) (x y : Plan) :
-    DP.Path (rs.map Rule.apply) x y ↔ Reachable rs x y := by
-  induction rs generalizing x <;> simp_all [DP.Path, Reachable]
-
-def optimizeDP (c : Cost) (rs : List Rule) (x : Plan) (width : Option Nat := none) :=
-  DP.solve c (rs.map Rule.apply) x width
-
-theorem optimizeDP_sound (c : Cost) (rs : List Rule) (x : Plan) (w : Option Nat) :
-    Equivalent (optimizeDP c rs x w) x := by
-  obtain ⟨i, _, h⟩ := (covers rs x _).mp ((paths_eq rs x _).mp
-    (DP.solve_mem c (rs.map Rule.apply) x w))
-  unfold optimizeDP
-  rw [← h]
-  exact candidate_sound _ _ _
-
-theorem dp_matches_perfect (c : Cost) (rs : List Rule) (x : Plan) :
-    c (optimizeDP c rs x) = c (perfect c rs x) := by
-  apply Nat.le_antisymm
-  · exact DP.optimal _ _ _ _ ((paths_eq rs x _).mpr (bounded_reachable c rs x _))
-  · exact perfect_optimal _ _ _ _ ((paths_eq rs x _).mp (DP.solve_mem _ _ _ _))
-
-end SummonDB

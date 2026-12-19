@@ -2,8 +2,11 @@ import SummonDB.IR
 
 namespace SummonDB
 
+variable [cat : Catalog]
+
 def count (xs : Table) := xs.foldl (fun n _ => n + 1) (0 : Nat)
 
+omit cat in
 theorem count_sound (xs : Table) : count xs = xs.length := by
   suffices ∀ n : Nat, xs.foldl (fun n _ => n + 1) n = n + xs.length by
     simp [count, this]
@@ -34,12 +37,14 @@ theorem avg_sound (e : Expr) (xs : Table) :
   simp [avg, totals_sound]
 
 inductive Aggregate where
+  | call (f : Key cat.aggregates) (e : Expr)
   | count
   | sum (e : Expr)
   | avg (e : Expr)
   deriving Repr
 
 def Aggregate.eval (xs : Table) : Aggregate → Option ℚ
+  | .call f e => f.get.run (xs.map fun r => e.eval r)
   | .count => some (SummonDB.count xs)
   | .sum e => some (totals e xs (0,0)).2
   | .avg e => SummonDB.avg e xs
@@ -47,17 +52,5 @@ def Aggregate.eval (xs : Table) : Aggregate → Option ℚ
 theorem Aggregate.sum_sound (xs : Table) (e : Expr) :
     (Aggregate.sum e).eval xs = some (((xs.map fun r => e.eval r).sum : Int) : ℚ) := by
   simp [eval, totals_sound]
-
-/-- Global aggregate root. Its output has a distinct type from integer tables. -/
-structure AggregatePlan where
-  funcs : List Aggregate
-  input : Plan
-
-def AggregatePlan.eval (db : DB) (q : AggregatePlan) :=
-  q.funcs.map (Aggregate.eval (q.input.eval db))
-
-theorem AggregatePlan.sound (q : AggregatePlan) (t : Plan) (h : Equivalent t q.input)
-    (db : DB) : ({q with input := t} : AggregatePlan).eval db = q.eval db := by
-  simp [eval, h db]
 
 end SummonDB

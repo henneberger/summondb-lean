@@ -3,6 +3,8 @@ import SummonDB.DP
 
 namespace SummonDB.DAG
 
+variable [cat : Catalog]
+
 /-- A local pass may bypass a producer. Remove its work only when the last
 consumer has disappeared. Reject dangling references from custom passes. -/
 def step (r : Local) (g : Graph) : Graph :=
@@ -17,11 +19,11 @@ theorem step_sound (r : Local) (g : Graph) (db : DB) :
     rw [prune_correct db _ _ 0 (by simp), r.correct]
   · rfl
 
-def schedule : List Local := [simplify, share, pushDown, simplify, share]
+def schedule : List Local := [simplify, trivial, share, swapFilters, pushDown, simplify, trivial, share]
 
 /-- Individual pushdowns can be selected independently for each consumer. -/
 def perNode (g : Graph) : List Local :=
-  [simplify, share] ++ (List.range g.length).map pushDown.atIndex ++ [simplify, share]
+  [simplify, trivial, share, swapFilters] ++ (List.range g.length).map pushDown.atIndex ++ [simplify, trivial, share]
 
 def Reachable (rs : List Local) := DP.Path (rs.map step)
 
@@ -40,6 +42,22 @@ theorem path_correct (rs : List Local) (g u : Graph) (h : Reachable rs g u) :
     refine ⟨fun db => (he db).trans (step_sound r g db), fun hg => hv ?_⟩
     simp only [step]
     split <;> assumption
+
+/-- Deterministic HEP execution uses the same checked steps as cost-based search. -/
+def hep (rs : List Local) (g : Graph) : Nat → Graph
+  | 0 => g
+  | n+1 => (rs.foldl (fun acc r => step r acc) (hep rs g n))
+
+theorem hep_sound (rs : List Local) (g : Graph) (n : Nat) (db : DB) :
+    eval db (hep rs g n) = eval db g := by
+  have pass (xs : List Local) (u : Graph) :
+      eval db (xs.foldl (fun acc r => step r acc) u) = eval db u := by
+    induction xs generalizing u with
+    | nil => rfl
+    | cons r xs ih => rw [List.foldl_cons, ih, step_sound]
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [hep, pass, ih]
 
 def optimize (c : Graph → Nat) (g : Graph) (rs : List Local := schedule)
     (width : Option Nat := none) := DP.solve c (rs.map step) g width

@@ -1,12 +1,12 @@
-import Mathlib.Data.Rat.Defs
+import SummonDB.Catalog.Types
 
 namespace SummonDB
 
-abbrev Row := List Int
-abbrev Table := List Row
-abbrev DB := String → Table
+variable [cat : Catalog]
 
 inductive Expr where
+  | call (f : Key cat.unary) (x : Expr)
+  | call₂ (f : Key cat.binary) (x y : Expr)
   | lit (v : Int)
   | col (i : Nat)
   | add (a b : Expr)
@@ -14,12 +14,18 @@ inductive Expr where
   deriving Repr, DecidableEq, Hashable
 
 def Expr.eval (r : Row) : Expr → Int
+  | .call f x => f.get.eval (x.eval r)
+  | .call₂ f x y => f.get.eval (x.eval r, y.eval r)
   | .lit v => v
   | .col i => r[i]?.getD 0
   | .add a b => a.eval r + b.eval r
   | .mul a b => a.eval r * b.eval r
 
 inductive Pred where
+  | call (f : Key cat.predicates) (x : Expr)
+  | compare (f : Key cat.comparisons) (x y : Expr)
+  | logic (f : Key cat.logic) (x y : Pred)
+  | boolean (f : Key cat.boolean) (x : Pred)
   | const (v : Bool)
   | gt (a b : Expr)
   | eq (a b : Expr)
@@ -29,6 +35,10 @@ inductive Pred where
   deriving Repr, DecidableEq, Hashable
 
 def Pred.eval (r : Row) : Pred → Bool
+  | .call f x => f.get.eval (x.eval r)
+  | .compare f x y => f.get.eval (x.eval r, y.eval r)
+  | .logic f x y => f.get.eval (x.eval r, y.eval r)
+  | .boolean f x => f.get.eval (x.eval r)
   | .const b => b
   | .gt a b => decide (a.eval r > b.eval r)
   | .eq a b => decide (a.eval r = b.eval r)
@@ -53,29 +63,5 @@ theorem Pred.neg_spec (r : Row) (a : Pred) :
 
 def project (es : List Expr) (r : Row) := es.map (Expr.eval r)
 def test (p : Pred) (r : Row) := p.eval r
-
-inductive Plan where
-  | scan (name : String)
-  | empty
-  | filter (p : Pred) (input : Plan)
-  | project (es : List Expr) (input : Plan)
-  | unionAll (l r : Plan)
-  | join (onPred : Pred) (l r : Plan)
-  deriving Repr, DecidableEq, Hashable
-
-def Plan.eval (db : DB) : Plan → Table
-  | .scan name => db name
-  | .empty => []
-  | .filter p t => (t.eval db).filter (test p)
-  | .project es t => (t.eval db).map (SummonDB.project es)
-  | .unionAll l r => l.eval db ++ r.eval db
-  | .join p l r =>
-    ((l.eval db).flatMap fun a => (r.eval db).map (a ++ ·)).filter (test p)
-
-def Equivalent (a b : Plan) := ∀ db, a.eval db = b.eval db
-
-structure Rule where
-  apply : Plan → Plan
-  sound : ∀ t, Equivalent (apply t) t
 
 end SummonDB
