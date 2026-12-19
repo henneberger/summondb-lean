@@ -158,11 +158,14 @@ def Node.schema (sources : Schemas) (get : Nat → Option Schema) : Node → Opt
     | _ => pure ()
     return s
 
-def checkedSchemas (sources : Schemas) (g : Graph) : Option (List (Option Schema)) := do
+@[simp] def checkedSchemasFrom (g : Graph) (schemas : List (Option Schema)) :
+    Option (List (Option Schema)) := do
   guard (valid g)
-  let schemas := tabulate (Node.schema sources) g
   guard (schemas.all Option.isSome)
   return schemas
+
+def checkedSchemas (sources : Schemas) (g : Graph) : Option (List (Option Schema)) :=
+  checkedSchemasFrom g (tabulate (Node.schema sources) g)
 
 def validate (sources : Schemas) (g : Graph) : Option Schema := do
   read (← checkedSchemas sources g) 0
@@ -170,7 +173,7 @@ def validate (sources : Schemas) (g : Graph) : Option Schema := do
 theorem validate_valid (s : Schemas) (g : Graph) (t : Schema) (h : validate s g = some t) :
     valid g := by
   cases hv : valid g
-  · unfold validate checkedSchemas at h
+  · unfold validate checkedSchemas checkedSchemasFrom at h
     rw [hv] at h
     contradiction
   · rfl
@@ -183,7 +186,7 @@ def validate (sources : Schemas) (m : MultiRoot) : Option (List Schema) := do
 
 theorem validate_valid {sources : Schemas} {m : MultiRoot} {ss : List Schema}
     (h : m.validate sources = some ss) : m.valid := by
-  unfold validate checkedSchemas at h
+  unfold validate checkedSchemas checkedSchemasFrom at h
   cases hv : DAG.valid m.graph <;> cases hs : (tabulate (Node.schema sources) m.graph).all Option.isSome <;>
     simp [hv, hs, guard, failure, -List.all_eq_true] at h
   simp only [valid, hv, Bool.true_and, List.all_eq_true, decide_eq_true_eq]
