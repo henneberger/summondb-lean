@@ -1,13 +1,8 @@
-import SummonDB.Metadata.Properties
-import SummonDB.Rewrite.Expansion
-import SummonDB.Rules.Expression.Simplify
 import SummonDB.Semantics.Predicates
 import SummonDB.Semantics.Substitution
 
-namespace SummonDB.Rules.Graph.Reachability
-open SummonDB.DAG
+namespace SummonDB
 
-/-! ## Column Bounds and Shifting for Cross-Relation Edge Predicates -/
 
 def exprColsBelow (w : Nat) : Expr → Bool
   | .abs x => exprColsBelow w x
@@ -133,4 +128,4 @@ theorem pred_test_shiftCols_append (a b : Row) (p : Pred) :
     test (predShiftCols a.length p) (a ++ b) = test p b :=
   congrArg Truth.accept (pred_eval_shiftCols_append a b p)
 
-end SummonDB.Rules.Graph.Reachability
+end SummonDB

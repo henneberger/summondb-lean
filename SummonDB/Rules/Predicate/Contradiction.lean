@@ -174,33 +174,72 @@ theorem Pred.pairContradicts_sound (p q : Pred) (r : Row)
   · exact checkGtPairContra_sound h6 hp hq
   · exact checkGtPairContra_sound h7 hq hp
 
+private def atomUnsat : Pred → Bool
+  | .const false => true
+  | .unknown => true
+  | .eq a b => a == .lit .null || b == .lit .null
+  | .gt a b => a == .lit .null || b == .lit .null || a == b
+  | .neg (.const true) => true
+  | .neg (.notDistinct a b) => a == b
+  | .neg (.isNull e) => e == .lit .null
+  | _ => false
+
+private theorem atomUnsat_sound : ∀ (p : Pred), atomUnsat p = true → ∀ r, test p r = false
+  | .const false, _, _ => rfl
+  | .unknown, _, _ => rfl
+  | .eq a b, h, r => by
+    simp only [atomUnsat, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with rfl | rfl
+    · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
+    · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
+  | .gt a b, h, r => by
+    simp only [atomUnsat, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (rfl | rfl) | rfl
+    · cases b.eval r <;> simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
+    · cases a.eval r with
+      | scalar s => cases s <;> simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
+      | array _ | record _ | map _ => simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
+    · cases hv : (a.eval r).compare? (a.eval r) with
+      | none => simp [test, Pred.eval, Cell.sqlGt, hv, Truth.accept]
+      | some ord =>
+        cases ord with
+        | lt | eq => simp [test, Pred.eval, Cell.sqlGt, hv, Truth.accept]
+        | gt => exact absurd hv (Cell.compare?_self_ne_gt _)
+  | .neg p, h, r => by
+    cases p with
+    | const b =>
+      cases b
+      · simp [atomUnsat] at h
+      · rfl
+    | notDistinct a b =>
+      have hab : a = b := eq_of_beq h
+      subst hab
+      simp [test, Pred.eval, Truth.neg, Truth.accept]
+    | isNull e =>
+      have he : e = .lit .null := eq_of_beq h
+      subst he
+      rfl
+    | _ => simp [atomUnsat] at h
+  | .and _ _, h, _ | .or _ _, h, _ => by simp [atomUnsat] at h
+  | .const true, h, _ => by simp [atomUnsat] at h
+  | .isNull _, h, _ => by simp [atomUnsat] at h
+  | .notDistinct _ _, h, _ => by simp [atomUnsat] at h
+
 /-- Certified contradiction check in filter (`Truth.accept`) context.
 When `p.isContradiction = true`, `test p r = false` for every row `r`. -/
 def Pred.isContradiction : Pred → Bool
-  | .const false | .unknown => true
-  | .gt a b => a == b
   | .or a b => a.isContradiction && b.isContradiction
   | .and a b =>
     a.isContradiction || b.isContradiction ||
     let cs := (Pred.and a b).conjuncts
     cs.any fun c1 => cs.any fun c2 => c1.pairContradicts c2
-  | _ => false
+  | p => atomUnsat p
 
 theorem Pred.isContradiction_sound (p : Pred) (r : Row)
     (hc : p.isContradiction = true) : test p r = false := by
   induction p with
-  | const b =>
-    cases b
-    · rfl
-    · simp [isContradiction] at hc
-  | unknown => rfl
-  | isNull _ | notDistinct _ _ | eq _ _ | neg _ =>
-    simp [isContradiction] at hc
-  | gt a b =>
-    have hab : a = b := eq_of_beq hc
-    subst hab
-    by_contra hne
-    exact Cell.sqlGt_irrefl (a.eval r) ((testTrue_iff _ r).mp (Bool.eq_true_of_not_eq_false hne))
+  | const _ | unknown | isNull _ | notDistinct _ _ | eq _ _ | neg _ | gt _ _ =>
+    exact atomUnsat_sound _ hc r
   | or a b iha ihb =>
     simp only [isContradiction, Bool.and_eq_true] at hc
     by_contra hne

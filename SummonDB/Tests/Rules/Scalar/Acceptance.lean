@@ -215,7 +215,7 @@ private def filterGraph : Graph :=
   [.filter chainContra 0, numScan]
 
 #guard step scalarNormalize filterGraph == [.filter (.const false) 0, numScan]
-#guard hep [scalarNormalize, trivial] filterGraph 1 == [.values [] [], .values [] []]
+#guard hepGraph [scalarNormalize, trivial] filterGraph 1 == [.values [] [], .values [] []]
 #guard eval testDB (step scalarNormalize filterGraph) == eval testDB filterGraph
 
 -- Shared-consumer diamond DAG: two distinct consumers read the same producer
@@ -244,8 +244,8 @@ private def absorbGraph : Graph := [
 ]
 
 #guard validate testSources absorbGraph == some numSchema
-#guard (scalarOpt.checked testSources absorbGraph).isSome == true
-#guard eval testDB (hep scalarSchedule absorbGraph 1) == eval testDB absorbGraph
+#guard (scalarOpt.checkedGraph testSources absorbGraph).isSome == true
+#guard eval testDB (hepGraph scalarSchedule absorbGraph 1) == eval testDB absorbGraph
 #guard eval testDB (scalarOpt.graph absorbGraph) == eval testDB absorbGraph
 
 -- Batch measurement: deterministic simplification of a 60-expression projection batch
@@ -263,8 +263,8 @@ example (db : DB) (g : Graph) :
   step_sound scalarNormalize g db
 
 example (db : DB) (g : Graph) (n : Nat) :
-    eval db (hep [scalarNormalize, trivial] g n) = eval db g :=
-  hep_sound [scalarNormalize, trivial] g n db
+    eval db (hepGraph [scalarNormalize, trivial] g n) = eval db g :=
+  hepGraph_sound [scalarNormalize, trivial] g n db
 
 example (r : Row) (p q : Pred) :
     (scalarReduction.visit (.and p (.or p q))).eval r = p.eval r := by

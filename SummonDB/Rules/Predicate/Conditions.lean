@@ -1,14 +1,8 @@
-import SummonDB.Metadata.Properties
-import SummonDB.Rewrite.Expansion
+import SummonDB.Rules.Predicate.Contradiction
 import SummonDB.Rules.Expression.Simplify
-import SummonDB.Semantics.Predicates
-import SummonDB.Semantics.Substitution
-import SummonDB.Rules.Predicate.Facts
 
-namespace SummonDB.Rules.Graph.Reachability
-open SummonDB.DAG
+namespace SummonDB
 
-/-! ## Certified Unsatisfiability Analysis for Graph Edge Predicates -/
 
 private def eqPairsOf (cs : List Pred) : List (Expr × Expr) :=
   cs.flatMap fun
@@ -227,165 +221,28 @@ private theorem knownContradiction_sound (cs : List Pred) (known : List (Expr ×
       | _ => simp at href
     | _ => simp at href
 
-private def pairwiseContradiction (cs : List Pred) : Bool :=
-  cs.any fun c => match c with
-    | .neg p => cs.contains p
-    | .gt a b =>
-      cs.contains (.gt b a) || cs.contains (.eq a b) || cs.contains (.eq b a) ||
-        cs.contains (.notDistinct a b) || cs.contains (.notDistinct b a)
-    | _ => false
-
-private theorem pairwiseContradiction_sound (cs : List Pred) (r : Row)
-    (hcs : ∀ c ∈ cs, test c r = true)
-    (hpair : pairwiseContradiction cs = true) : False := by
-  unfold pairwiseContradiction at hpair
-  rcases List.any_eq_true.mp hpair with ⟨c, hc, hmatch⟩
-  have htr := hcs c hc
-  cases c with
-  | neg p =>
-    have hp : p ∈ cs := List.contains_iff_mem.mp hmatch
-    have htp := hcs p hp
-    have hpe : p.eval r = some true := by
-      cases hv : p.eval r with
-      | none => simp [test, Truth.accept, hv] at htp
-      | some bv => cases bv <;> simp [test, Truth.accept, hv] at htp; rfl
-    simp [test, Pred.eval, Truth.neg, Truth.accept, hpe] at htr
-  | gt a b =>
-    have hgt : (a.eval r).compare? (b.eval r) = some .gt :=
-      (Pred.gt_spec r a b).mp (by
-        cases hv : (Pred.gt a b).eval r with
-        | none => simp [test, Truth.accept, hv] at htr
-        | some bv => cases bv <;> simp [test, Truth.accept, hv] at htr; rfl)
-    simp only [Bool.or_eq_true, List.contains_iff_mem] at hmatch
-    rcases hmatch with (((h1 | h2) | h3) | h4) | h5
-    · have ht := hcs _ h1
-      have hgt2 : (b.eval r).compare? (a.eval r) = some .gt :=
-        (Pred.gt_spec r b a).mp (by
-          cases hv : (Pred.gt b a).eval r with
-          | none => simp [test, Truth.accept, hv] at ht
-          | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)
-      exact Cell.compare?_asymm_gt hgt hgt2
-    · have ht := hcs _ h2
-      have heq : a.eval r = b.eval r := ((Pred.eq_spec r a b).mp (by
-        cases hv : (Pred.eq a b).eval r with
-        | none => simp [test, Truth.accept, hv] at ht
-        | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)).2
-      rw [heq] at hgt
-      exact Cell.compare?_self_ne_gt _ hgt
-    · have ht := hcs _ h3
-      have heq : b.eval r = a.eval r := ((Pred.eq_spec r b a).mp (by
-        cases hv : (Pred.eq b a).eval r with
-        | none => simp [test, Truth.accept, hv] at ht
-        | some bv => cases bv <;> simp [test, Truth.accept, hv] at ht; rfl)).2
-      rw [heq] at hgt
-      exact Cell.compare?_self_ne_gt _ hgt
-    · have ht := hcs _ h4
-      have heq : a.eval r = b.eval r := by
-        simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at ht
-        exact ht
-      rw [heq] at hgt
-      exact Cell.compare?_self_ne_gt _ hgt
-    · have ht := hcs _ h5
-      have heq : b.eval r = a.eval r := by
-        simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at ht
-        exact ht
-      rw [heq] at hgt
-      exact Cell.compare?_self_ne_gt _ hgt
-  | _ => simp at hmatch
-
-private def atomUnsat : Pred → Bool
-  | .const false => true
-  | .unknown => true
-  | .eq a b => a == .lit .null || b == .lit .null
-  | .gt a b => a == .lit .null || b == .lit .null || a == b
-  | .neg (.const true) => true
-  | .neg (.notDistinct a b) => a == b
-  | .neg (.isNull e) => e == .lit .null
-  | .or a b => atomUnsat a && atomUnsat b
-  | .and a b => atomUnsat a || atomUnsat b
-  | _ => false
-
-private theorem atomUnsat_sound : ∀ (p : Pred), atomUnsat p = true → ∀ r, test p r = false
-  | .const false, _, _ => rfl
-  | .unknown, _, _ => rfl
-  | .eq a b, h, r => by
-    simp only [atomUnsat, Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with rfl | rfl
-    · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
-    · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
-  | .gt a b, h, r => by
-    simp only [atomUnsat, Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with (rfl | rfl) | rfl
-    · cases b.eval r <;> simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
-    · cases a.eval r with
-      | scalar s => cases s <;> simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
-      | array _ | record _ | map _ => simp [test, Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?, Cell.null, Truth.accept]
-    · cases hv : (a.eval r).compare? (a.eval r) with
-      | none => simp [test, Pred.eval, Cell.sqlGt, hv, Truth.accept]
-      | some ord =>
-        cases ord with
-        | lt | eq => simp [test, Pred.eval, Cell.sqlGt, hv, Truth.accept]
-        | gt => exact absurd hv (Cell.compare?_self_ne_gt _)
-  | .neg p, h, r => by
-    cases p with
-    | const b =>
-      cases b
-      · simp [atomUnsat] at h
-      · rfl
-    | notDistinct a b =>
-      have hab : a = b := eq_of_beq h
-      subst hab
-      simp [test, Pred.eval, Truth.neg, Truth.accept]
-    | isNull e =>
-      have he : e = .lit .null := eq_of_beq h
-      subst he
-      rfl
-    | _ => simp [atomUnsat] at h
-  | .or a b, h, r => by
-    simp only [atomUnsat, Bool.and_eq_true] at h
-    have ha := atomUnsat_sound a h.1 r
-    have hb := atomUnsat_sound b h.2 r
-    cases hva : a.eval r <;> cases hvb : b.eval r <;>
-      simp_all [test, Pred.eval, Truth.or, Truth.accept]
-  | .and a b, h, r => by
-    simp only [atomUnsat, Bool.or_eq_true] at h
-    simp only [test_and]
-    rcases h with ha | hb
-    · rw [atomUnsat_sound a ha r]; rfl
-    · rw [atomUnsat_sound b hb r, Bool.and_false]
-  | .const true, h, _ => by simp [atomUnsat] at h
-  | .isNull _, h, _ => by simp [atomUnsat] at h
-  | .notDistinct _ _, h, _ => by simp [atomUnsat] at h
-
-/-- Sound unsatisfiability check for relational edge and label predicates. -/
-def predUnsatisfiable (p : Pred) : Bool :=
-  let s := p.simplify
-  let cs := Pred.conjuncts s
+def Pred.unsatisfiable (s : Pred) : Bool :=
+  let cs := s.conjuncts
   let pairs := eqPairsOf cs
   let known := propagateBindings pairs pairs.length (seedBindings cs)
-  cs.any atomUnsat || pairwiseContradiction cs || knownContradiction cs known
+  s.isContradiction || knownContradiction cs known
+
+theorem Pred.unsatisfiable_sound (s : Pred) (h : s.unsatisfiable = true) (r : Row) :
+    test s r = false := by
+  unfold unsatisfiable at h
+  simp only [Bool.or_eq_true] at h
+  by_contra hn
+  have ht := Bool.eq_true_of_not_eq_false hn
+  have hc := List.all_eq_true.mp ((test_conjuncts s r).trans ht)
+  rcases h with h | h
+  · exact hn (isContradiction_sound s r h)
+  · exact knownContradiction_sound _ _ r hc (propagateBindings_sound _ r
+      (eqPairsOf_sound _ r hc) _ _ (seedBindings_sound _ r hc)) h
+
+def predUnsatisfiable (p : Pred) := p.simplify.unsatisfiable
 
 theorem predUnsatisfiable_sound (p : Pred) (h : predUnsatisfiable p = true) (r : Row) :
     test p r = false := by
-  cases ht : test p r with
-  | false => rfl
-  | true =>
-    exfalso
-    have htr : test p.simplify r = true := by simpa [test, Pred.sound] using ht
-    have hcs : ∀ c ∈ Pred.conjuncts p.simplify, test c r = true :=
-      List.all_eq_true.mp ((Pred.test_conjuncts _ _).trans htr)
-    unfold predUnsatisfiable at h
-    simp only [Bool.or_eq_true] at h
-    rcases h with (hatom | hpair) | hknown
-    · rcases List.any_eq_true.mp hatom with ⟨c, hc, hu⟩
-      have := atomUnsat_sound c hu r
-      rw [hcs c hc] at this
-      cases this
-    · exact pairwiseContradiction_sound _ r hcs hpair
-    · have hpairs := eqPairsOf_sound _ r hcs
-      have hseed := seedBindings_sound _ r hcs
-      have hprop := propagateBindings_sound _ r hpairs
-        (eqPairsOf (Pred.conjuncts p.simplify)).length _ hseed
-      exact knownContradiction_sound _ _ r hcs hprop hknown
+  simpa only [test, Pred.sound] using Pred.unsatisfiable_sound p.simplify h r
 
-end SummonDB.Rules.Graph.Reachability
+end SummonDB

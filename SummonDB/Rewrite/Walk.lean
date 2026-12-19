@@ -9,6 +9,9 @@ structure Scalar where
   expr_sound : ∀ r e, (expr e).eval r = e.eval r := by intros; rfl
   pred_sound : ∀ r p, (pred p).eval r = p.eval r := by intros; rfl
 
+  accept : Pred → Pred := id
+  accept_sound : ∀ p r, test (accept p) r = test p r := by intros; rfl
+
 namespace Scalar
 
 def walk (f : Scalar) : Expr → Expr
@@ -37,13 +40,19 @@ theorem visit_sound (f : Scalar) (r : Row) (p : Pred) : (f.visit p).eval r = p.e
 theorem test_sound (f : Scalar) (p : Pred) : test (f.visit p) = test p :=
   funext fun r => congrArg Truth.accept (f.visit_sound r p)
 
+def condition (f : Scalar) (p : Pred) := f.accept (f.visit p)
+
+theorem condition_sound (f : Scalar) (p : Pred) : test (f.condition p) = test p := by
+  unfold condition
+  exact (funext (f.accept_sound _)).trans (f.test_sound p)
+
 theorem project_sound (f : Scalar) (es : List Expr) : project (es.map f.walk) = project es := by
   funext r
   simp [project, List.map_map, Function.comp_def, f.walk_sound]
 
 theorem join_sound (f : Scalar) (k : JoinKind) (p : Pred) (l r : Table) (limit : Option Nat) :
-    joinRows k (f.visit p) l r limit = joinRows k p l r limit := by
-  simp only [joinRows, f.test_sound]
+    joinRows k (f.condition p) l r limit = joinRows k p l r limit := by
+  simp only [joinRows, f.condition_sound]
 
 end Scalar
 end SummonDB.DAG

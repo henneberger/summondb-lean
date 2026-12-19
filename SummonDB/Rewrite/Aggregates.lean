@@ -15,10 +15,10 @@ theorem measure_sound (f : Scalar) (a : Aggregate) (t : Table) :
   cases a <;> simp [measure, Aggregate.eval, numbers, present, avg, f.walk_sound]
 
 def call (f : Scalar) (a : AggCall) :=
-  {a with fn := f.measure a.fn, filter := f.visit a.filter}
+  {a with fn := f.measure a.fn, filter := f.condition a.filter}
 
 theorem call_sound (f : Scalar) (a : AggCall) (t : Table) : (f.call a).run t = a.run t := by
-  simp only [call, AggCall.run, f.test_sound, f.measure_sound]
+  simp only [call, AggCall.run, f.condition_sound, f.measure_sound]
   cases a with
   | mk fn d p o => cases fn <;> simp [measure, Aggregate.argument, f.walk_sound]
 
