@@ -41,7 +41,15 @@ run_cmd do
   let mut checked : CollectAxioms.State := {}
   for mod in env.header.moduleNames, data in env.header.moduleData do
     unless (`SummonDB).isPrefixOf mod do continue
+    if ["Tests", "Verification"].contains (layer mod) then
+      throwError "Non-production module in public import {mod}"
     for decl in data.constants do
+      if decl matches .defnInfo _ then
+        let result := decl.type.getForallBody
+        if !decl.name.isInternal && result.isAppOf ``Option &&
+            result.getAppArgs.back?.any (·.isAppOf ``OptimizationResult) &&
+            decl.name != ``Optimizer.optimize then
+          throwError "Duplicate optimizer entry point {decl.name}"
       if decl matches .thmInfo _ then
         checked := ((CollectAxioms.collect decl.name).run env).run checked |>.2
         for ax in checked.axioms do

@@ -10,6 +10,7 @@ structure OptimizationResult (o : Optimizer) (q : OptimizationRequest) where
   certificate : DP.Certificate
   reachable : DP.Reaches (Candidate.steps o q input) (Candidate.initial o q input) selected
   noWorse : selected.price ≤ (Candidate.initial o q input).price
+  bound : certificate.lowerBound = if certificate.complete then some selected.price else none
   exactComplete : q.strategy = .exact → certificate.complete
   optimal : certificate.complete → ∀ y,
     DP.Reaches (Candidate.steps o q input) (Candidate.initial o q input) y → selected.price ≤ y.price
@@ -38,6 +39,17 @@ theorem cost_le : r.cost ≤ o.objective q.plan := by
   rw [Candidate.price_correct (Candidate.initial o q r.input)] at h
   rw [← r.original]
   exact h
+
+theorem lowerBound_sound {n : Nat} (h : r.certificate.lowerBound = some n)
+    (y : Candidate o q r.input)
+    (hy : DP.Reaches (Candidate.steps o q r.input) (Candidate.initial o q r.input) y) :
+    n ≤ o.objective y.logical.output.dag y.policy := by
+  rw [r.bound] at h
+  split at h
+  · next hc =>
+    cases h
+    exact (r.optimal hc y hy).trans_eq y.price_correct
+  · contradiction
 
 theorem exact_minimum (h : q.strategy = .exact) (y : Candidate o q r.input)
     (hy : DP.Reaches (Candidate.steps o q r.input) (Candidate.initial o q r.input) y) :

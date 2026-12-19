@@ -46,4 +46,41 @@ example {s : Schemas} (p : CertifiedPlan s) (r : DAG.Rule) (a : Alternative p)
       a.output.dag.validate s = p.dag.validate s ∧ a.output.dag.valid := by
   exact ⟨a.preserves, by rw [a.output.typed, p.typed, a.schemaEq], a.output.valid⟩
 
+private def recursiveFixture (limit : Nat) : Graph :=
+  [.repeatUnion {condition := .const false, project := [.col 1], all := true, limit} 0 1,
+   .scan "items", .scan "right"]
+
+private def counted : Graph :=
+  [.aggregate (globalGroup [.count]) 0, .sort [{col := 0}] 0 none 0, .scan "items"]
+
+private def witnesses : List (String × Graph) :=
+  [("scalar.normalize", [.filter (.and (.const true) (.const true)) 0, .scan "items"]),
+   ("predicate.empty", [.filter .unknown 0, .scan "items"]),
+   ("aggregate.reduce", counted),
+   ("join.reduce", [.join .anti .unknown 0 1, .scan "items", .scan "right"]),
+   ("sort.compose", [.sort [] 2 (some 3) 0, .sort [] 1 (some 4) 0, .scan "items"]),
+   ("recursive.zero", recursiveFixture 0),
+   ("recursive.impossible", recursiveFixture 8),
+   ("filter.trivial", [.filter (.const true) 0, .scan "items"]),
+   ("materialize.share", [.union true 0 1, .scan "items", .scan "items"]),
+   ("filter.swap", [.filter (.const true) 0, .filter (.const false) 0, .scan "items"]),
+   ("filter.push", q)]
+
+private def exercises (r : DAG.Rule) : Bool := Id.run do
+  let some (_, g) := witnesses.find? (·.1 == r.id) | return false
+  let some p := CertifiedPlan.check sources (.single g) | return false
+  return (r.offer p.val).any fun a => a.output.dag != p.val.dag &&
+    a.output.dag.eval db == p.val.dag.eval db
+
+#guard witnesses.length == standardRegistry.rules.length
+#guard standardRegistry.rules.all exercises
+
+#guard Id.run do
+  let m : MultiRoot := ⟨counted, [0,1,0]⟩
+  let unsorted : DB := fun _ => [[5],[1],[4]]
+  let some p := CertifiedPlan.check sources m | return false
+  let some r := standardRules.find? (·.id == "aggregate.reduce") | return false
+  return (r.offer p.val).any fun a =>
+    a.output.dag != m && a.output.dag.eval unsorted == m.eval unsorted
+
 end SummonDB.Tests.ArchitecturePipeline

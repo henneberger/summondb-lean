@@ -14,6 +14,10 @@ def optimize (o : Optimizer) (q : OptimizationRequest) : Option (OptimizationRes
     { input := p, original := checked.property, selected := run.plan, certificate := run.certificate
       reachable := DP.choose_mem score stages start w
       noWorse := DP.choose_le score stages start w
+      bound := by
+        have h := DP.choose_lowerBound score stages start w
+        rw [DP.choose_cost] at h
+        exact h
       exactComplete := by
         intro h
         change (DP.choose score stages start q.strategy.width).certificate.complete
