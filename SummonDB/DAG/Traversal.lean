@@ -18,4 +18,14 @@ theorem tabulate_length {α : Type} [Inhabited α] (f : (Nat → α) → Node �
 theorem read_cons {α : Type} [Inhabited α] (a : α) (xs : List α) (i : Nat) :
     read (a :: xs) (i+1) = read xs i := rfl
 
+theorem tabulate_drop {α : Type} [Inhabited α] (f : (Nat → α) → Node → α)
+    (g : Graph) (k : Nat) :
+    tabulate f (g.drop k) = (tabulate f g).drop k := by
+  induction g generalizing k with
+  | nil => cases k <;> rfl
+  | cons _ g ih =>
+    cases k with
+    | zero => rfl
+    | succ k => simpa [tabulate] using ih k
+
 end SummonDB.DAG

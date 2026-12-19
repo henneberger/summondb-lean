@@ -13,16 +13,6 @@ theorem node_schema_congr (sources : Schemas) (n : Node) (a b : Nat → Option S
     n.schema sources a = n.schema sources b := by
   cases n <;> simp [Node.refs] at h <;> simp_all [Node.schema]
 
-theorem tabulate_drop {α : Type} [Inhabited α] (f : (Nat → α) → Node → α)
-    (g : Graph) (k : Nat) :
-    tabulate f (g.drop k) = (tabulate f g).drop k := by
-  induction g generalizing k with
-  | nil => cases k <;> rfl
-  | cons _ g ih =>
-    cases k with
-    | zero => rfl
-    | succ k => simpa [tabulate] using ih k
-
 theorem read_drop_tabulate {α : Type} [Inhabited α] (xs : List α) (k : Nat) :
     read (xs.drop k) 0 = read xs k := by
   induction xs generalizing k with
