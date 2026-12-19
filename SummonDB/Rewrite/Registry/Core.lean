@@ -8,6 +8,8 @@ inductive Phase where
   | normalize | explore | cleanup
   deriving DecidableEq, Repr
 
+def cleanupPhases : List Phase := [.normalize, .cleanup]
+
 structure RuleDescriptor where
   id : String
   family : String
