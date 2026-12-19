@@ -8,6 +8,7 @@ open DAG Physical Storage
 structure Execution where
   leftSchema : Node → Option Schema := fun _ => none
   maxBuildRows : Option Nat := none
+  index : (t : Table) → Option {idx : EquiIndex // idx.Matches t} := fun _ => none
   segments : (t : Table) → Option {ss : List Segment //
     concatSegments ss = t ∧ ∀ s ∈ ss, s.Valid} := fun _ => none
 
@@ -19,11 +20,12 @@ def runNode (x : Execution) (w : Weights) (db : DB) (get : Nat → Table) (n : N
     match x.leftSchema n with
     | none => n.exec db get
     | some s =>
-      if (get i).all s.accepts then
-        let caps : JoinCapabilities := {maxBuildRows := x.maxBuildRows}
-        let chosen := selectInnerJoin w caps s (get i).length (get j).length p
-        execInnerJoin chosen.algo none p (get i) (get j)
-      else n.exec db get
+      let index := (x.index (get j)).map Subtype.val
+      let caps : JoinCapabilities := {
+        maxBuildRows := x.maxBuildRows
+        hasRightIndex := fun cols => index.any fun idx => idx.cols == cols }
+      let chosen := selectInnerJoin w caps s (get i).length (get j).length p
+      execInnerJoin chosen.algo index p (get i) (get j)
   | .filter p i =>
     match x.segments (get i) with
     | none => n.exec db get
@@ -36,10 +38,10 @@ theorem runNode_correct (x : Execution) (w : Weights) (db : DB) (get : Nat → T
   split
   · split
     · rfl
-    · split
-      · exact selectInnerJoin_node_exec_eq db get w _ _ _ _ _ _ _ none
-          (fun _ h => nomatch h)
-      · rfl
+    · apply selectInnerJoin_node_exec_eq
+      intro idx h
+      obtain ⟨sub, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact sub.property
   · split
     · rfl
     · next ss _ =>
