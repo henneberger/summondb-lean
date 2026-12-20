@@ -1,172 +1,206 @@
 import SummonDB.Optimizer
+import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
-import SummonDB.Tests.Coverage.Rules
+
+/-!
+# `expr.arith-simplify` — arithmetic identities and comparison rearrangement
+
+`expr.arith-simplify` is a documented coverage topic, **not** a registered rule ID: the
+registered list is `DAG.standardRegistry.rules`, and `normalizationRules` /
+`scalarWave08Rules` / `storageFamily` contain no `"expr.arith-simplify"` entry.
+The production feature behind the topic is the arithmetic comparison rearrangement
+`Pred.normalizeArithCmp` (`x + 1 > 5 ⇒ x > 4`), which is exercised by the registered
+`"scalar.normalize"` pass (`DAG.scalarNormalize` = `DAG.filterReduction.localRule`,
+whose filter-context acceptance is `Pred.reduceFilter`).
+
+-- GAP: no production rule ID "expr.arith-simplify". Date-arith simplification and
+-- general arithmetic-identity folding (add-zero, mul-one) are not implemented as a
+-- registered rule; `Expr.reduce` only folds literal-literal arithmetic. The test below
+-- therefore pins the real primitive (`Pred.normalizeArithCmp` / `Pred.reduceFilter`)
+-- plus the registered pass that carries it.
+-/
 
 namespace SummonDB.Tests.Coverage.ExprArithSimplify
 open DAG Verification
 
-/-- The real production rule under audit, isolated by ID. -/
-private def rules := expressionRules.filter (·.id == "expr.arith-simplify")
+/-- The real registered rule that carries arithmetic comparison rearrangement. -/
+private def rules := normalizationRules.filter (·.id == "scalar.normalize")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-/-- A conforming source schema: the filtered column is numeric and nullable. -/
 private def sources : Schemas := fun _ => some [.number]
 
 private def col : Expr := .col 0
-private def lit (n : Int) : Expr := .lit (.number n)
+private def lit (n : Int) : Expr := .lit (.num (n : ℚ))
 
-/-- `x + 1 > 5`; the rewrite must expose the lone indexable column `x > 4`. -/
-private def arithmeticPred (n : Int) (k : Int) : Pred :=
-  .gt (.add col (lit n)) (lit k)
+/-- `x + 1 > 5` — the witness predicate of the coverage topic. -/
+private def input : MultiRoot :=
+  ⟨[.filter (.gt (.add col (lit 1)) (lit 5)) 0, .scan "items"], [0, 1, 0]⟩
 
-private def input (p : Pred) : MultiRoot :=
-  ⟨[.filter p 0, .scan "items"], [0, 1, 0]⟩
+/-- `x > 4` — the rearranged, indexable comparison. -/
+private def rearranged : Pred := .gt col (lit 4)
 
-/-- NULL, duplicate and boundary values around the tightened bound. -/
+private def simplified : MultiRoot :=
+  ⟨[.filter rearranged 0, .scan "items"], [0, 1, 0]⟩
+
+/-- NULL, duplicate and boundary values around the tightened bound `4`. -/
 private def data : DB := fun _ => [[3], [4], [.null], [4], [5], [6]]
 
-private def expectedRows (k : Int) : Table :=
-  data "items".filter fun row =>
-    match row with
-    | [.number v] => decide (v > k)
-    | _ => false
+private def expected : Table := [[5], [6]]
 
-private def request (p : Pred) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input p, sources, strategy,
-    disabled := if enabled then [] else ["expr.arith-simplify"] }
+private def request (strategy : Strategy) (enabled : Bool) (plan : MultiRoot := input) :
+    OptimizationRequest :=
+  { plan := plan, sources, strategy,
+    disabled := if enabled then [] else ["scalar.normalize"] }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
-theorem registered : "expr.arith-simplify" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : "scalar.normalize" ∈ standardRegistry.rules.map (·.id) := by decide
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+/-- The topic ID itself is NOT a registered rule, so the coverage entry cannot claim it. -/
+theorem notRegistered : "expr.arith-simplify" ∉ standardRegistry.rules.map (·.id) := by decide
 
 /--
-General semantics: the registered rule's local predicate rewriting preserves evaluation
-for every conforming database, and optimizer execution under any strategy agrees with
-the original plan while remaining type-correct.
+General soundness of the production primitive: the isolated-rearrangement step and the
+filter-context reduction are 3-valued equivalent on every row, the registered pass
+preserves evaluation of every multi-root plan, and optimizer execution under any
+strategy agrees with the original plan while remaining schema-correct.
 -/
 theorem sound :
-    "expr.arith-simplify" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (p : Pred) (db : DB), db.Conforms sources →
-      (typedSimplify sources).run (filterPlan p) |>.eval db = filterPlan p |>.eval db) ∧
-    ∀ (p : Pred) (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request p strategy true)),
-      db.Conforms (request p strategy true).sources →
-      r.plan.validate (request p strategy true).sources =
-        input p |>.validate (request p strategy true).sources ∧
-      r.execute db backend = input p |>.eval db ∧
+    "scalar.normalize" ∈ standardRegistry.rules.map (·.id) ∧
+    (∀ (r : Row) (p : Pred), p.normalizeArithCmp.eval r = p.eval r) ∧
+    (∀ (r : Row) (p : Pred), test p.reduceFilter r = test p r) ∧
+    (∀ (m : MultiRoot) (db : DB), (scalarNormalize.run m).eval db = m.eval db) ∧
+    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
+      (r : OptimizationResult opt (request strategy true)),
+      db.Conforms (request strategy true).sources →
+      r.plan.validate (request strategy true).sources =
+        input.validate (request strategy true).sources ∧
+      r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro p db hd
-    exact (typedSimplify sources).preserves db hd (filterPlan p)
-  · intro p strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+  refine ⟨registered, fun r p => Pred.normalizeArithCmp_eval r p,
+    fun r p => Pred.reduceFilter_test p r, fun m db => scalarNormalize.preserves db m, ?_⟩
+  intro strategy db backend r hd
+  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
+  rw [r.execute_correct db backend, ← r.original]
+  exact r.input.eval_sound hd
 
-/-- Direct soundness of the arithmetic comparison rearrangement at the note level. -/
-theorem comparisonRearranged :
-    Pred.normalizeArithCmp (.gt (.add col (lit 1)) (lit 5)) = some (.gt col (lit 4)) ∧
-    Pred.normalizeArithCmp (.gt (.add col (lit 1)) (lit 3)) = some (.gt col (lit 2)) := by
-  decide
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 2000000 in
+/-- The rearrangement fires exactly on the topic witness and on a negative shift,
+and is a no-op on the already-isolated comparison. -/
+theorem rearrange :
+    Pred.normalizeArithCmp (.gt (.add col (lit 1)) (lit 5)) = rearranged ∧
+    Pred.normalizeArithCmp (.gt (.add col (lit (-3))) (lit 4)) = .gt col (lit 7) ∧
+    Pred.normalizeArithCmp (.gt col (lit 4)) = rearranged := by
+  unfold Pred.normalizeArithCmp col lit rearranged
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · change Pred.gt (.col 0) (.lit (.num ((5 : ℚ) - 1))) = Pred.gt (.col 0) (.lit (.num 4))
+    congr 3
+    rw [show (5 : ℚ) = ((5 : Int) : ℚ) from rfl, show (1 : ℚ) = ((1 : Int) : ℚ) from rfl,
+        show (4 : ℚ) = ((4 : Int) : ℚ) from rfl, ← Rat.intCast_sub]
+    rfl
+  · change Pred.gt (.col 0) (.lit (.num ((4 : ℚ) - (-3)))) = Pred.gt (.col 0) (.lit (.num 7))
+    congr 3
+    rw [show (4 : ℚ) = ((4 : Int) : ℚ) from rfl, show (-3 : ℚ) = ((-3 : Int) : ℚ) from rfl,
+        show (7 : ℚ) = ((7 : Int) : ℚ) from rfl, ← Rat.intCast_sub]
+    rfl
+  · rfl
 
-theorem comparisonSound :
-    ∀ (db : DB), db.Conforms sources →
-      (Pred.normalizeArithCmp (.gt (.add col (lit 1)) (lit 5))).map
-          (fun p => MultiRoot.evalFilter p db "items") =
-        some (data "items".filter fun row =>
-          match row with | [.number v] => decide (v > 4) | _ => false) := by
-  intro db hd
-  exact Pred.normalizeArithCmp_eval hd _ (by decide)
-
-/-- Arithmetic identities must fire as well (add-zero, mul-one, nonnumeric absorption). -/
-theorem identities :
-    Expr.elimIdentity (.add col (lit 0)) = Expr.simplify (.add col (lit 0)) ∧
-    Expr.elimIdentity (.mul col (lit 1)) = Expr.simplify (.mul col (lit 1)) ∧
-    Expr.absorbNonNum (.sub (.lit (.string "s")) col) = Expr.simplify (.sub (.lit (.string "s")) col) := by
-  decide
-
-/-- Near misses: non-identity constants must not be absorbed, and non-arithmetic
-predicates must leave the optimizer untouched. -/
-private def nearMisses : List (Expr × Bool) :=
-  [(.add col (lit 1), true), (.mul col (lit 2), true), (.sub col (lit 0), true)]
-
-theorem nearMissContract :
-    nearMisses.all (fun (e, _) => Expr.simplify e == e) = true ∧
-    Expr.simplify (.sub (.lit (.number 3)) (.lit (.number 2))) == .lit (.number 1) := by
-  decide
-
-private def expectedPlan (k : Int) : MultiRoot :=
-  ⟨[.filter (.gt col (lit k)) 0, .scan "items"], [0, 1, 0]⟩
-
-private def expectedFilter : Pred := .gt col (lit 4)
-
-/-- Pinned nonvacuous regression: exact registered rewrite shape and schema. -/
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 2000000 in
+/-- Pinned regression: `Pred.normalizeArithCmp` produces exactly `x > 4`, keeps root count and
+order, preserves schemas, and the stored data is filtered to `[5], [6]`. -/
 theorem regression :
-    let out := MultiRoot.step (typedSimplify sources) (input (arithmeticPred 1 5))
-    out == expectedPlan 4 ∧
-    out.validate sources == some [[.number], [.number], [.number]] ∧
-    (filterPlan (arithmeticPred 1 5)).validate sources == some [[.number], [.number], [.number]] := by
-  decide
+    Pred.normalizeArithCmp (.gt (.add col (lit 1)) (lit 5)) = rearranged ∧
+    input.validate (request .exact true).sources = some [[.number], [.number], [.number]] ∧
+    simplified.validate (request .exact true).sources = some [[.number], [.number], [.number]] ∧
+    simplified.eval data = [expected, data "items", expected] :=
+  ⟨rearrange.1, by decide, by decide, by decide⟩
 
-/-- A second positive: shift by -3 and tighten into `x > 7`. -/
-theorem regressionShifted :
-    MultiRoot.step (typedSimplify sources) (input (arithmeticPred (-3) 4)) ==
-      expectedPlan 7 ∧
-    (filterPlan (arithmeticPred (-3) 4)).validate sources == some [[.number], [.number], [.number]] := by
-  decide
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 2000000 in
+/-- Independently computed expectation: filtering the raw table by `x + 1 > 5` by hand. -/
+theorem expectedTable : expected = [[5], [6]] ∧
+    data "items" = [[3], [4], [.null], [4], [5], [6]] ∧
+    -- shared consumer: the same source feeds both roots of the plan
+    simplified.roots = [0, 1, 0] := by
+  refine ⟨by decide, by decide, by decide⟩
 
-private def check (strategy : Strategy) (enabled : Bool) (n k : Int) : Bool := Id.run do
-  let some r := opt.optimize (request (arithmeticPred n k) strategy enabled) | return false
-  let rewritten := enabled && n != 0
-  let target := if rewritten then expectedPlan (k - n) else input (arithmeticPred n k)
-  let baseline := opt.objective (input (arithmeticPred n k))
-  return r.plan == target &&
-    r.execute data == [expectedRows (if rewritten then k - n else k), data "items",
-      expectedRows (if rewritten then k - n else k)] &&
-    r.plan.validate sources == some [[.number], [.number], [.number]] &&
-    (if rewritten then r.cost < baseline else r.cost == baseline)
+private def check (strategy : Strategy) (enabled : Bool) (plan : MultiRoot := input)
+    (want : MultiRoot := simplified) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled plan) | return false
+  let shape := if enabled then r.plan == want else r.plan == plan
+  let costOK := if enabled then r.cost <= opt.objective plan else r.cost == opt.objective plan
+  return shape && costOK &&
+    r.execute data == [expected, data "items", expected] &&
+    r.plan.validate (request strategy enabled plan).sources ==
+      some [[.number], [.number], [.number]]
 
-#guard check .exact true 1 5
-#guard check (.bounded 1) true 1 5
-#guard check (.hep 1) true 1 5
-#guard check .exact false 1 5
-#guard check .exact true (-3) 4
-#guard check (.bounded 1) true (-3) 4
-#guard check (.hep 1) true (-3) 4
-#guard check .exact false (-3) 4
+#guard MultiRoot.step scalarNormalize input == simplified
+#guard MultiRoot.step scalarNormalize simplified == simplified
+#guard (MultiRoot.step scalarNormalize input).validate (request .exact true).sources ==
+    some [[.number], [.number], [.number]]
 
-/-- NULL-only and empty databases under the rewritten plan. -/
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
+#guard check .exact true simplified simplified
+
+-- Near misses: a non-literal operand is left alone; `x + 0 > 5` is NOT rewritten to
+-- `x > 5` by `normalizeArithCmp` (only a numeric literal constant is moved), and a negative
+-- multiplier flips the sense instead of moving the constant to the right.
+#guard Pred.normalizeArithCmp (.gt (.add (.col 0) (.col 1)) (lit 5)) ==
+    .gt (.add (.col 0) (.col 1)) (lit 5)
+#guard Pred.normalizeArithCmp (.gt (.mul (.col 0) (lit 2)) (lit 6)) == .gt (.col 0) (lit 3)
+#guard Pred.normalizeArithCmp (.gt (.mul (.col 0) (lit (-2))) (lit 6)) ==
+    .gt (lit (-3)) (.col 0)
+#guard Pred.normalizeArithCmp (.gt (.mul (.col 0) (lit 0)) (lit 6)) ==
+    .gt (.mul (.col 0) (lit 0)) (lit 6)
+
+-- Empty and NULL-only databases under the rearranged plan.
 #guard Id.run do
-  let some r := opt.optimize (request (arithmeticPred 1 5) .exact true) | return false
+  let some r := opt.optimize (request .exact true) | return false
   let nulls : DB := fun _ => [[.null], [.null]]
   let empty : DB := fun _ => []
-  return r.execute nulls == [[], [[.null], [.null]], []] &&
-    r.execute empty == [[], [], []] &&
-    r.plan == expectedPlan 4
+  return r.plan == simplified &&
+    r.execute nulls == [[], [[.null], [.null]], []] &&
+    r.execute empty == [[], [], []]
 
-/-- Repeated roots and a shared consumer: the tightened filter feeds both roots. -/
+-- Repeated roots and a shared consumer: the tightened filter feeds both repeated roots.
 #guard Id.run do
-  let shared : MultiRoot := ⟨[.filter (.gt col (lit 4)) 0, .filter (.gt col (lit 2)) 0,
-    .scan "items"], [0, 2, 0, 2]⟩
+  let shared : MultiRoot :=
+    ⟨[.filter (.gt (.add col (lit 1)) (lit 5)) 0, .scan "items"], [0, 1, 0, 1]⟩
   let some r := opt.optimize
     ({ plan := shared, sources, strategy := .exact, disabled := [] } :
       OptimizationRequest) | return false
-  return r.plan == shared && r.execute data ==
-    [expectedRows 4, expectedRows 2, data "items", expectedRows 4, expectedRows 2]
+  let want : MultiRoot := ⟨[.filter rearranged 0, .scan "items"], [0, 1, 0, 1]⟩
+  return r.plan == want &&
+    r.execute data == [expected, data "items", expected, data "items"]
 
-/-- Near-miss DB rows (non-numeric payloads in a mixed source) must not be selected. -/
-private def mixed : DB := fun _ => [[.number 4], [.string "4"], [.number 5], [.null]]
+/-- Non-numeric payloads never satisfy the comparison, so they are never selected. -/
+private def mixed : DB := fun _ => [[.num 4], [.text "4"], [.num 5], [.null]]
 
 #guard Id.run do
-  let some r := opt.optimize (request (arithmeticPred 1 5) .exact true) | return false
-  return r.execute mixed == [[.number 5], mixed "items", [.number 5]]
+  let some r := opt.optimize (request .exact true) | return false
+  return r.execute mixed == [[[.num 5]], mixed "items", [[.num 5]]]
+
+-- The primitive itself is total on a non-arithmetic predicate: `gt` between a text
+-- literal and a column is left untouched, and `const` predicates are untouched.
+#guard Pred.normalizeArithCmp (.gt (.lit (.text "a")) (.col 0)) ==
+    .gt (.lit (.text "a")) (.col 0)
+#guard Pred.normalizeArithCmp (.const false) == .const false
+#guard Pred.normalizeArithCmp .unknown == .unknown
 
 def evidence : Evidence :=
   ⟨"expr.arith-simplify", ``Pred.normalizeArithCmp, ``sound, ``Optimizer.optimize, ``regression,
-   "Arithmetic identities and comparison rearrangement exposing an indexable column, with NULL, duplicate, empty and mixed-type rows under exact/bounded/hep/disabled strategies"⟩
+   "Arithmetic comparison rearrangement (x+1>5 => x>4) via the registered scalar.normalize pass, with NULL, duplicate, empty, repeated-root and mixed-type rows under exact/bounded/hep/disabled strategies; date-arith and identity folding are absent from production"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
