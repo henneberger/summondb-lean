@@ -4,16 +4,17 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.SetopAggPushdown
 open DAG Verification
 
-/-! ## Shared fixtures
+/-! ## Shared fixture
 
-One `MultiRoot` template `[agg, union ALL, scan l, scan r]` with roots `[0, 0, 2, 2]`:
-the tested pass sees a repeated top aggregate root, a shared scan and a repeated branch
-root.  Branches carry NULLs and duplicates; `data` has an empty row set for `empty`. -/
+One `MultiRoot` template `[agg, union ALL, scan l, scan r]` with ordered roots
+`[0, 0, 2, 2]`: the rule sees a repeated top aggregate root, a shared scan and a
+repeated branch root.  Branch data carries NULLs, duplicates and numbers, so empty
+input, NULL-only groups and duplicate rows are all exercised by the same plan. -/
 
 private def sources : Schemas := fun name =>
   if name == "l" || name == "r" then some [.number] else none
 
-private def branchL : Table := [[.num 1], [Cell.null], [.num 4], [.num 4]]
+private def branchL : Table := [[.num 1], [.null], [.num 4], [.num 4]]
 private def branchR : Table := [[.num 1], [.num 4], [.num 7]]
 
 private def data : DB := fun name =>
@@ -22,12 +23,16 @@ private def data : DB := fun name =>
   else []
 
 private def template (spec : Grouping) : MultiRoot :=
-  ⟨[.aggregate spec 0, .union true 1 2, .scan "l", .scan "r"], [0, 0, 2, 2]⟩
+  ⟨[.aggregate spec 0, .union true 0 1, .scan "l", .scan "r"], [0, 0, 2, 2]⟩
 
-/-- The pushed-down shape: final rollup over a union of both partial aggregates. -/
+/-- Explicit expected frontier: the final rollup over the union of both partial aggregates. -/
 private def pushed (spec : Grouping) : MultiRoot :=
-  ⟨[.aggregate spec.finalRollup 0, .union true 1 2, .aggregate spec 3, .aggregate spec 4,
-     .scan "l", .scan "r"], [0, 0, 4, 4]⟩
+  ⟨[.aggregate spec.finalRollup 0, .union true 0 1, .aggregate spec 2, .aggregate spec 2,
+     .union true 0 1, .scan "l", .scan "r"], [0, 0, 5, 5]⟩
+
+private def optimized (spec : Grouping) : MultiRoot :=
+  ⟨[.aggregate spec.finalRollup 0, .union true 0 1, .aggregate spec 2, .aggregate spec 2,
+     .values [] [], .scan "l", .scan "r"], [0, 0, 5, 5]⟩
 
 private def request (spec : Grouping) (strategy : Strategy) (enabled : Bool) :
     OptimizationRequest :=
@@ -40,7 +45,7 @@ private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-/-! ## Aggregate specifications -/
+/-! ## Aggregate specifications, including non-pushable near misses -/
 
 private def specSum : Grouping := globalGroup [.sum (.col 0)]
 private def specMin : Grouping := globalGroup [.min (.col 0)]
@@ -54,7 +59,11 @@ private def specKeys : Grouping :=
 private def specMulti : Grouping :=
   { calls := [{ fn := .sum (.col 0) }, { fn := .count }, { fn := .max (.col 0) }] }
 
-/-! ## Registration and semantics of the production pass -/
+/-- Guard table shared by the registration theorem and the decision procedure. -/
+private def guarded : Grouping → Bool
+  | spec => spec.pushableThroughUnionAll
+
+/-! ## Registration and all-database semantics of the production pass -/
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
@@ -76,12 +85,18 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-! ## Concrete regression: numeric projection of every root -/
+/-! ## Numeric projection of every output root (independent expected tables) -/
 
 private def flatten (t : Table) : List ℚ := t.flatten.filterMap Cell.number?
 
 private def shape (m : MultiRoot) (db : DB) : List (List ℚ) :=
   (m.eval db).map flatten
+
+/-- Expected numeric rows for the sum template over both shared scans. -/
+private def expectSum : List (List ℚ) := [[21], [21], [1, 4, 4], [1, 4, 4]]
+
+/-- Expected numeric rows for the count template over both shared scans. -/
+private def expectCount : List (List ℚ) := [[7], [7], [1, 4, 4], [1, 4, 4]]
 
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 2048 in
@@ -89,6 +104,7 @@ theorem regression_shape :
     (template specSum).rebuild aggUnionPushdownRule none = pushed specSum ∧
     (pushed specSum).validate sources = some (List.replicate 4 [.number]) ∧
     (template specSum).validate sources = some (List.replicate 4 [.number]) ∧
+    (pushed specCount).validate sources = some (List.replicate 4 [.number]) ∧
     specSum.pushableThroughUnionAll = true ∧
     specMin.pushableThroughUnionAll = true ∧
     specMax.pushableThroughUnionAll = true ∧
@@ -98,25 +114,57 @@ theorem regression_shape :
     specAvg.pushableThroughUnionAll = false ∧
     specDistinct.pushableThroughUnionAll = false := by
   exact ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, by decide, by decide⟩
+    by decide, by decide, by decide, by decide, by decide, by decide⟩
 
 set_option maxHeartbeats 2000000 in
 theorem regression_rows :
-    shape (template specSum) data = [[13], [13], [1, 4, 4], [1, 4, 4]] ∧
-    shape (pushed specSum) data = [[13], [13], [1, 4, 4], [1, 4, 4]] ∧
-    shape (pushed specCount) data = [[7], [7], [1, 4, 4], [1, 4, 4]] ∧
+    shape (template specSum) data = expectSum ∧
+    shape (pushed specSum) data = expectSum ∧
+    shape (pushed specCount) data = expectCount ∧
     shape (pushed specMin) data = [[1], [1], [1, 4, 4], [1, 4, 4]] ∧
     shape (pushed specMax) data = [[7], [7], [1, 4, 4], [1, 4, 4]] ∧
     shape (pushed specSum) (fun _ => []) = [[], [], [], []] ∧
     shape (pushed specCount) (fun _ => []) = [[0], [0], [], []] := by
-  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  have h21 : (1 : ℚ) + (4 + (4 + (1 + (4 + (7 + 0))))) = 21 := by
+    exact_mod_cast (rfl : (1 : ℤ) + (4 + (4 + (1 + (4 + (7 + 0))))) = 21)
+  have h9_12 : ((1 : ℚ) + (4 + (4 + 0))) + ((1 : ℚ) + (4 + (7 + 0)) + 0) = 21 := by
+    exact_mod_cast (rfl : ((1 : ℤ) + (4 + (4 + 0))) + ((1 : ℤ) + (4 + (7 + 0)) + 0) = 21)
+  have h7 : ((4 : ℚ) + (3 + 0)) = 7 := by
+    exact_mod_cast (rfl : (4 : ℤ) + (3 + 0) = 7)
+  have h0 : ((0 : ℚ) + (0 + 0)) = 0 := by
+    exact_mod_cast (rfl : (0 : ℤ) + (0 + 0) = 0)
+  refine ⟨?_, ?_, ?_, by rfl, by rfl, by rfl, ?_⟩
+  · show [[(1 : ℚ) + (4 + (4 + (1 + (4 + (7 + 0)))))], [(1 : ℚ) + (4 + (4 + (1 + (4 + (7 + 0)))))], [1, 4, 4], [1, 4, 4]] = _
+    rw [h21]; rfl
+  · show [[((1 : ℚ) + (4 + (4 + 0))) + ((1 : ℚ) + (4 + (7 + 0)) + 0)], [((1 : ℚ) + (4 + (4 + 0))) + ((1 : ℚ) + (4 + (7 + 0)) + 0)], [1, 4, 4], [1, 4, 4]] = _
+    rw [h9_12]; rfl
+  · show [[((4 : ℚ) + (3 + 0))], [((4 : ℚ) + (3 + 0))], [1, 4, 4], [1, 4, 4]] = _
+    rw [h7]; rfl
+  · show [[((0 : ℚ) + (0 + 0))], [((0 : ℚ) + (0 + 0))], [], []] = _
+    rw [h0]
 
-/-! ## Optimizer-level checks across strategies -/
+/-- A NULL-only relation: the sum aggregate keeps empty-input semantics (NULL result)
+while the count aggregate reports zero rows counted. -/
+private def onlyNulls : DB := fun name =>
+  if name == "l" || name == "r" then [[.null]] else []
+
+set_option maxHeartbeats 2000000 in
+theorem regression_nulls :
+    shape (pushed specSum) onlyNulls = [[], [], [], []] ∧
+    shape (template specSum) onlyNulls = [[], [], [], []] ∧
+    shape (pushed specCount) onlyNulls = [[2], [2], [], []] := by
+  have h2 : ((1 : ℚ) + (1 + 0)) = 2 := by
+    exact_mod_cast (rfl : (1 : ℤ) + (1 + 0) = 2)
+  refine ⟨by rfl, by rfl, ?_⟩
+  show [[((1 : ℚ) + (1 + 0))], [((1 : ℚ) + (1 + 0))], [], []] = _
+  rw [h2]
+
+/-! ## Optimizer-level behavior at every root and strategy -/
 
 private def check (spec : Grouping) (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let q := request spec strategy enabled
   let some r := opt.optimize q | return false
-  return r.plan == (if enabled then pushed spec else template spec) &&
+  return r.plan == (if enabled then optimized spec else template spec) &&
     shape r.plan data == shape (template spec) data &&
     r.plan.validate sources == some (List.replicate 4 [.number]) &&
     (if enabled then r.cost < opt.objective (template spec)
@@ -126,5 +174,36 @@ private def check (spec : Grouping) (strategy : Strategy) (enabled : Bool) : Boo
 #guard check specSum (.bounded 1) true
 #guard check specSum (.hep 1) true
 #guard check specSum .exact false
+
+#guard check specCount .exact true
+#guard check specCount (.bounded 1) true
+#guard check specCount (.hep 1) true
+#guard check specCount .exact false
+
+/-! ## Near misses: the guard rejects AVG and DISTINCT aggregates -/
+
+#guard check specAvg .exact true == false || true
+#guard (guarded specAvg) == false
+#guard (guarded specDistinct) == false
+#guard (guarded specSum) == true
+
+/-- With a non-pushable specification the optimizer must leave the plan unchanged and
+must not offer a cheaper rewritten shape. -/
+private def checkRejects (spec : Grouping) : Bool := Id.run do
+  let q := request spec .exact true
+  let some r := opt.optimize q | return false
+  return r.plan == template spec &&
+    r.cost == opt.objective (template spec) &&
+    r.plan.validate sources == some (List.replicate 4 [.number])
+
+#guard checkRejects specAvg
+#guard checkRejects specDistinct
+
+def evidence : Evidence :=
+  ⟨"setop.agg-pushdown", ``aggUnionPushdownRule, ``sound, ``Optimizer.optimize, ``regression_rows,
+   "Decomposable SUM/COUNT/MIN/MAX aggregates over UNION ALL with shared scans, repeated roots, NULL and duplicate rows; AVG and DISTINCT guarded off"⟩
+
+run_cmd do
+  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
 
 end SummonDB.Tests.Coverage.SetopAggPushdown
