@@ -5,6 +5,7 @@ import SummonDB.Rules.Graph.Pruning
 import SummonDB.Rules.Graph.BoundedReuse
 import SummonDB.Rules.Graph.Anchor
 import SummonDB.Rules.Graph.Patterns
+import SummonDB.Rules.Graph.State
 import SummonDB.Rules.Graph.Boundary
 import SummonDB.Rules.Graph.Postings
 
@@ -85,7 +86,11 @@ def graphRules : List Rule :=
    .ofExpansion ⟨"rec.schema-shape-reduce", "recursion", [.explore], 58,
      fun | .repeatUnion s .. => 1 < s.limit | _ => false⟩ Boundary.schemaReduce,
    .ofExpansion ⟨"graph.qpp-boundary-predicates", "graph", [.explore], 59,
-     fun | .calc .. => true | _ => false⟩ Boundary.copyBoundary]
+     fun | .calc .. => true | _ => false⟩ Boundary.copyBoundary,
+   .ofExpansion ⟨"graph.path-mat-elide", "graph", [.explore], 60,
+     fun | .project [.col 0] _ => true | _ => false⟩ State.elidePath,
+   .ofExpansion ⟨"rec.late-mat", "recursion", [.explore], 61,
+     fun | .repeatUnion s .. => s.all | _ => false⟩ State.lateMaterialize]
 
 /-- Standalone certified registry for the graph specialization fragment. -/
 def graphRegistry : Registry :=
