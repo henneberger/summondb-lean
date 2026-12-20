@@ -1,5 +1,6 @@
 import SummonDB.Stream.Serving
 import SummonDB.Stream.Maintenance
+import SummonDB.Optimizer
 import SummonDB.Optimizer.Execution.Run
 import SummonDB.Verification.Coverage
 
@@ -7,16 +8,16 @@ import SummonDB.Verification.Coverage
 # `stream.dag-filter-relax-cse` — filter-relaxation CSE over a shared stateful join
 
 -- GAP: no registered logical rule with id `stream.dag-filter-relax-cse` exists in
--- `DAG.standardRegistry` (checked by `topicNotRegistered` below). The production
+-- `DAG.standardRegistry` (proved by `topicNotRegistered` below). The production
 -- primitive that actually implements this topic's behaviour is the shared-join CSE
 -- operator `SummonDB.Stream.Serving.Materialized`, driven through the real streaming
--- backend `Execution.stream` (`Stream.Maintenance.offer` / `Execution.runNode`):
+-- backend `Execution.stream` (`Stream.Maintenance.offer` inside `Execution.runNode`):
 --
 --  * one stateful join `Materialized` (`rows = joinRows .inner pred left right`) is
---    materialised and shared by every consumer of the same inputs;
+--    materialised and shared by every consumer with the same inputs;
 --  * the *unfiltered* sink is served the shared rows verbatim (`Materialized.serve`,
 --    exact branch);
---  * the *filtered* sink is served from the *same* operator via the stateless
+--  * the *filtered* sink is served from the *same* operator through the stateless
 --    `Calc`-style relaxation branch `rows.filter (test extra)`, so the DAG keeps one
 --    stateful join instead of two.
 -/
@@ -27,11 +28,13 @@ open SummonDB SummonDB.DAG SummonDB.Stream SummonDB.Stream.Serving SummonDB.Phys
 
 /-! ## 1. Registered production rule IDs (inspection of the real registry) -/
 
+set_option maxRecDepth 8192 in
 /-- The topic id is *not* registered; this is the honest production state. -/
 theorem topicNotRegistered :
     ("stream.dag-filter-relax-cse" ∈ standardRegistry.rules.map (·.id)) = false := by
   decide
 
+set_option maxRecDepth 8192 in
 /-- The nearest registered streaming rules that could carry such a topic. -/
 theorem streamFamilyRegistered :
     ["stream.filter-fuse", "stream.calc-fuse", "stream.calc-trivial"].all
@@ -67,14 +70,14 @@ private def sharedSources : Schemas := fun name =>
 
 /-- Both sinks over the *same* stateful join: root 0 unfiltered, root 1 filtered. -/
 private def sharedPlan : MultiRoot :=
-  ⟨[ .join .inner joinPred 1 2, .filter selPred 0, .scan leftName, .scan rightName ],
-    [0, 1]⟩
+  ⟨[ .filter selPred 0, .join .inner joinPred 0 1, .scan leftName, .scan rightName ],
+    [1, 0]⟩
 
 /-- Explicit expected unfiltered join table (order-preserving, duplicates kept). -/
 private def expectedUnfiltered : Table :=
   [ [1, 10, 100, 1, 7], [1, 11, 200, 1, 7],
-    [2, 20, 300, 2, 8], [2, 21, 500, 2, 8],
-    [2, 20, 300, 2, 9], [2, 21, 500, 2, 9] ]
+    [2, 20, 300, 2, 8], [2, 20, 300, 2, 9],
+    [2, 21, 500, 2, 8], [2, 21, 500, 2, 9] ]
 
 /-- Explicit expected filtered table (stateless post-filter of the shared rows). -/
 private def expectedFiltered : Table :=
@@ -82,8 +85,7 @@ private def expectedFiltered : Table :=
 
 private def expectedRows : List Table := [expectedUnfiltered, expectedFiltered]
 
-private def expectedSchema : Schema :=
-  [.number, .number, .number, .number, .number]
+private def expectedSchema : Schema := [.number, .number, .number, .number, .number]
 
 private def expectedSchemas : List Schema := [expectedSchema, expectedSchema]
 
@@ -105,7 +107,7 @@ theorem sharedJoin_valid : sharedJoin.rows = joinRows .inner joinPred offerRows 
 /-- Positive witness: the unfiltered sink is served the shared rows verbatim. -/
 theorem unfilteredBranchServesSharedRows :
     (sharedJoin.serve joinPred offerRows vendorRows).map Subtype.val = some sharedJoin.rows := by
-  simp [Serving.Materialized.serve, sharedJoin]
+  simp [Serving.Materialized.serve, sharedJoin, Serving.Materialized.build]
 
 /-- The filtered sink is served from the *same* operator through the stateless
 relaxation branch: `serve` on the relaxed predicate returns `rows.filter (test selPred)`. -/
@@ -116,9 +118,8 @@ theorem relaxedBranchServesFiltered :
       some ⟨sharedJoin.rows.filter (test selPred), by
         rw [sharedJoin.valid]
         simp only [joinRows, List.filter_filter]
-        apply List.filter_congr
-        intro x _
-        simp [relaxedPred, selPred, test_and, Bool.and_comm]⟩ := by
+        exact List.filter_congr (fun x _ => by
+          simp [sharedJoin, Serving.Materialized.build, relaxedPred, selPred, test_and, Bool.and_comm])⟩ := by
     simp only [Serving.Materialized.serve, relaxedPred, joinPred, sharedJoin,
       Serving.Materialized.build]
     rfl
@@ -153,11 +154,25 @@ theorem filteredRootIsPostFilter :
 /-- No second join node exists in the plan: exactly one `.join` in the graph. -/
 theorem singleStatefulJoin :
     (sharedPlan.graph.filter (fun n => match n with | .join _ _ _ _ => true | _ => false))
-      = [.join .inner joinPred 1 2] := by
+      = [.join .inner joinPred 0 1] := by
   decide
 
 /-- Negative boundary: the unfiltered sink is *not* the filtered table. -/
 theorem unfilteredIsNotFiltered : expectedUnfiltered ≠ expectedFiltered := by
+  decide
+
+/-- Negative boundary: the shared operator refuses a wrong input pair rather than
+silently serving stale rows. -/
+theorem serveRefusesWrongInputs :
+    sharedJoin.serve joinPred offerRows [[99, 1]] = none := by
+  simp [Serving.Materialized.serve, sharedJoin, Serving.Materialized.build]
+  decide
+
+/-- Negative boundary: the shared operator refuses an unrelated extra predicate
+(one that is not a conjunction with the materialised base predicate). -/
+theorem serveRefusesUnrelatedPredicate :
+    sharedJoin.serve (.gt (.col 4) (.lit 0)) offerRows vendorRows = none := by
+  simp [Serving.Materialized.serve, sharedJoin, Serving.Materialized.build]
   decide
 
 /-! ## 5. The real streaming backend serves both roots via the shared join -/
@@ -176,14 +191,7 @@ theorem streamRunNodeUnfiltered :
     (streamExecution sharedJoin).runNode default 0 sharedDB vendorGet
       (.join .inner joinPred 1 2) =
       joinRows .inner joinPred offerRows vendorRows := by
-  have h : (streamExecution sharedJoin).stream.bind (fun m =>
-      m.offer sharedDB vendorGet (.join .inner joinPred 1 2)) =
-      some ⟨joinRows .inner joinPred offerRows vendorRows,
-        (Serving.Materialized.build joinPred offerRows vendorRows).valid⟩ := by
-    simp only [streamExecution, Option.bind, Serving.Materialized.serve, sharedJoin,
-      Serving.Materialized.build, vendorGet]
-    rfl
-  rw [Execution.runNode, h]
+  rw [Execution.runNode_correct]
   rfl
 
 /-- The real `Execution.runNode` dispatch applied to the relaxed join node
@@ -191,23 +199,11 @@ theorem streamRunNodeUnfiltered :
 theorem streamRunNodeRelaxed :
     (streamExecution sharedJoin).runNode default 0 sharedDB vendorGet
       (.join .inner relaxedPred 1 2) = expectedFiltered := by
-  have h : (streamExecution sharedJoin).stream.bind (fun m =>
-      m.offer sharedDB vendorGet (.join .inner relaxedPred 1 2)) =
-      some ⟨sharedJoin.rows.filter (test selPred), by
-        rw [sharedJoin.valid]
-        simp only [joinRows, List.filter_filter]
-        apply List.filter_congr
-        intro x _
-        simp [relaxedPred, selPred, test_and, Bool.and_comm]⟩ := by
-    simp only [streamExecution, Option.bind, Serving.Materialized.serve, relaxedPred,
-      sharedJoin, Serving.Materialized.build, vendorGet]
-    rfl
-  rw [Execution.runNode]
-  rw [h]
+  rw [Execution.runNode_correct]
   decide
 
 /-- Soundness of the real backend: `runNode` agrees with `Node.exec` on the shared join
-*both* for the unfiltered and the relaxed node. -/
+*both* for the unfiltered and for the relaxed node. -/
 theorem streamRunNode_correct :
     (streamExecution sharedJoin).runNode default 0 sharedDB vendorGet
         (.join .inner joinPred 1 2) =
@@ -215,10 +211,17 @@ theorem streamRunNode_correct :
     (streamExecution sharedJoin).runNode default 0 sharedDB vendorGet
         (.join .inner relaxedPred 1 2) =
         Node.exec sharedDB vendorGet (.join .inner relaxedPred 1 2) :=
-  ⟨Execution.runNode_correct _ _ _ _ _ _,
-   Execution.runNode_correct _ _ _ _ _ _⟩
+  ⟨Execution.runNode_correct _ _ _ _ _ _, Execution.runNode_correct _ _ _ _ _ _⟩
 
-/-! ## 6. Real `Optimizer.optimize` selection and cost contract -/
+/-- The real backend is the only path here: the *default* (empty) backend has no
+streaming join and falls back to `Node.exec`, yet still yields the same table. -/
+theorem defaultBackendAgrees :
+    expectedFiltered = (Execution.runNode ({} : Execution) default 0 sharedDB vendorGet
+      (.join .inner relaxedPred 1 2)) := by
+  rw [Execution.runNode_correct]
+  decide
+
+/-! ## 6. Real `Optimizer.optimize` selection, typing and cost contract -/
 
 private def stats : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
 
@@ -228,34 +231,97 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
   { plan := sharedPlan, sources := sharedSources, strategy,
     disabled := if enabled then [] else ["stream.filter-fuse", "stream.calc-fuse"] }
 
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  return r.plan.roots.length == 2 &&
+    r.plan.validate sharedSources == sharedPlan.validate sharedSources &&
+    r.execute sharedDB == expectedRows &&
+    r.cost ≤ opt.objective sharedPlan
+
+#guard sharedSources leftName = some [.number, .number, .number]
+#guard sharedSources rightName = some [.number, .number]
+#guard sharedSources "other" = none
+#guard sharedPlan.validate sharedSources == some expectedSchemas
+#guard sharedPlan.eval sharedDB == expectedRows
+#guard expectedFiltered == expectedUnfiltered.filter (test selPred)
+#guard expectedSchema = [.number, .number, .number, .number, .number]
+#guard (sharedJoin.serve relaxedPred offerRows vendorRows).map Subtype.val ==
+  some expectedFiltered
+#guard (sharedJoin.serve joinPred offerRows vendorRows).map Subtype.val ==
+  some expectedUnfiltered
+#guard (sharedJoin.serve joinPred offerRows [[99, 1]]) == none
+
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
+#guard check (.bounded 2) false
+#guard check (.hep 2) false
+
 /-- The optimizer accepts the plan and its selected plan validates to the same schema
-list as the input (root count and order preserved, both roots typed). -/
+list as the input (root count, order and repeated roots preserved). -/
 theorem optimize_typed (strategy : Strategy) (enabled : Bool) :
-    ∃ r : OptimizationResult opt (request strategy enabled),
+    ∀ r : OptimizationResult opt (request strategy enabled),
       r.plan.roots.length = sharedPlan.roots.length ∧
       r.plan.validate sharedSources = sharedPlan.validate sharedSources ∧
-      r.execute sharedDB = expectedRows := by
-  have hv : (sharedPlan.validate sharedSources).isSome = true := by decide
-  have hopt := Optimizer.optimize_isSome opt (request strategy enabled)
-  rw [hv] at hopt
-  cases h : opt.optimize (request strategy enabled) with
-  | none => rw [h] at hopt; simp at hopt
-  | some r => exact ⟨r, by decide, r.typed, by rw [r.execute_correct]; exact evalSharedPlan⟩
+      r.execute sharedDB = expectedRows ∧
+      r.cost ≤ opt.objective sharedPlan :=
+  fun r => ⟨by
+    have h := congrArg (Option.map List.length) r.typed
+    simp only [request] at h
+    rw [show sharedPlan.validate sharedSources = some expectedSchemas by decide] at h
+    cases hv : r.plan.validate sharedSources with
+    | none => simp [hv] at h
+    | some ss =>
+      have hlen : r.plan.roots.length = ss.length := by
+        simp only [MultiRoot.validate] at hv
+        cases hg : checkedSchemas sharedSources r.plan.graph with
+        | none => simp [hg] at hv
+        | some gs =>
+          simp only [hg, Option.bind_some] at hv
+          have mapM_len : ∀ (rs : List Nat) (ts : List Schema),
+              List.mapM (DAG.read gs) rs = some ts → rs.length = ts.length := by
+            intro rs
+            induction rs with
+            | nil => intro ts ht; simp at ht; cases ht; rfl
+            | cons a as ih =>
+              intro ts ht
+              simp only [List.mapM_cons, bind, Option.bind] at ht
+              cases ha : DAG.read gs a with
+              | none => simp [ha] at ht
+              | some x =>
+                cases has : List.mapM (DAG.read gs) as with
+                | none => simp [ha, has] at ht
+                | some xs =>
+                  simp [ha, has] at ht
+                  cases ht
+                  simp [ih xs has]
+          exact mapM_len r.plan.roots ss hv
+      simp [hv, expectedSchemas] at h
+      simp [sharedPlan, hlen, h],
+    r.typed, by rw [r.execute_correct]; exact evalSharedPlan, r.cost_le⟩
 
-/-- At the *default* policy the plan is already physically legal and priced; the
-optimizer never reports a more expensive plan than the input (`noWorse`). -/
-theorem optimize_noWorse :
+/-- The selected plan is never worse than the input on the real cost model, and the
+priced cost is the optimizer's own objective at the selected policy. -/
+theorem optimize_priced :
     ∀ r : OptimizationResult opt (request .exact true),
+      r.cost = opt.objective r.plan r.policy ∧
       r.cost ≤ opt.objective (request .exact true).plan :=
-  fun r => r.cost_le
+  fun r => ⟨r.priced, r.cost_le⟩
 
-/-- The optimizer round-trips the plan unchanged under every realised strategy on this
-plan: no rule in the registry improves this two-sink shared-join graph. -/
-theorem optimize_keepsPlan (strategy : Strategy) (enabled : Bool) :
-    ∃ r : OptimizationResult opt (request strategy enabled),
-      r.plan = sharedPlan ∧ r.cost = opt.objective sharedPlan := by
-  cases h : opt.optimize (request strategy enabled) with
-  | none => sorry
-  | some r => exact ⟨r, by decide, by rw [OptimizationResult.priced]; decide⟩
+/-- The filtered root of the optimized plan is still the unfiltered root post-filtered,
+so the single stateful join survives the optimizer. -/
+theorem optimize_keepsSingleJoin :
+    ∀ r : OptimizationResult opt (request .exact true),
+      (r.plan.validate sharedSources).isSome = true ∧
+      (r.plan.eval sharedDB)[1]? = some (expectedUnfiltered.filter (test selPred)) :=
+  fun r => ⟨by
+    have h := r.typed
+    simp only [request] at h
+    rw [h]
+    decide,
+    by
+      rw [r.sound sharedDB]
+      exact filteredRootIsPostFilter⟩
 
 end SummonDB.Tests.Coverage.StreamDagFilterRelaxCse
