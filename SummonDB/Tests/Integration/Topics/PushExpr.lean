@@ -161,8 +161,8 @@ private def hasNoOffer (sources : Schemas) (m : MultiRoot) : Bool := Id.run do
     , leftValues
     , rightValues ])
 
--- 4. Non-inner joins must not be rewritten
-#guard hasNoOffer pushExprSources
+-- 4. Only push left expressions where the join never null-extends the left input.
+#guard hasChangedOffer pushExprSources pushExprDb
   (.single
     [ .project [.add (.col 1) (.lit 1)] 0
     , .join (.left 2) (.eq (.col 0) (.col 2)) 0 1
@@ -183,14 +183,14 @@ private def hasNoOffer (sources : Schemas) (m : MultiRoot) : Bool := Id.run do
     , leftValues
     , rightValues ])
 
-#guard hasNoOffer pushExprSources
+#guard hasChangedOffer pushExprSources pushExprDb
   (.single
     [ .project [.add (.col 1) (.lit 1)] 0
     , .join .semi (.eq (.col 0) (.col 2)) 0 1
     , leftValues
     , rightValues ])
 
-#guard hasNoOffer pushExprSources
+#guard hasChangedOffer pushExprSources pushExprDb
   (.single
     [ .project [.add (.col 1) (.lit 1)] 0
     , .join .anti (.eq (.col 0) (.col 2)) 0 1
