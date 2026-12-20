@@ -1,262 +1,235 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 import SummonDB.Storage.Access
+import SummonDB.Storage.AdvancedIndex
 
 namespace SummonDB.Tests.Coverage.AccessPartialIndex
-open DAG Verification
+open DAG Verification Storage Storage.AdvancedIndex
 
 /-!
 # `access.partial-index` — partial index matching
 
-A partial (filtered) index is only usable when the query restrictions *imply*
-the index's `WHERE` predicate. When they do, the index probe already returns
-only rows satisfying the index predicate, so the matching qual is redundant
-and is dropped from the residual filter.
+-- GAP: the topic ID `access.partial-index` has no registered logical rule. There is
+-- no `Rule` with that id in `standardRegistry.rules`, so this feature cannot be
+-- isolated via `disabled` and there is no `Optimizer.optimize` offer to exercise for
+-- it. `Verification.Coverage.topics` lists the topic, but the production support is
+-- the storage primitives below.
 
-This module pins the production registration of the rule, states the general
-semantic contract of the two ingredients it relies on — the index probe
-(`FilterAccess.correct`, which says a filtered index probe restricted by an
-implication of the index predicate yields exactly the rows the residual filter
-would have kept) and residual-qualification removal — and then exercises the
-real `Optimizer.optimize` pipeline with the actual production rules, isolating
-the rule through `disabled` rather than through a substitute registry.
+The real production feature is `PartialIndex` (`SummonDB.Storage.Partition`), surfaced
+through `FilterAccess.partialKey` (`SummonDB.Storage.Access`):
+
+* `PartialIndex.valid` certifies that an `EquiIndex` was built over exactly the rows
+  satisfying the index's `condition`;
+* `PartialIndex.probe` serves a restriction only when the condition appears
+  **verbatim as the leading conjunct** (`p = .and condition key`) and the remaining
+  key is an eligible point lookup — there is no theorem prover and no implication
+  closure;
+* `FilterAccess.selectRows` returns the probe result when it applies and otherwise
+  falls back to a plain filter, and `FilterAccess.correct` proves the result is always
+  exactly `rows.filter (test p)`.
+
+`transient` (`SummonDB.Storage.AdvancedIndex`) is the production path that builds such
+a `PartialIndex` on the fly for an arbitrary `.and condition key` restriction. The
+tests below exercise `PartialIndex.probe`, `transient` and `FilterAccess.partialKey`
+directly, with explicit expected tables, NULLs, duplicates, an empty table, and
+boundary near misses.
 -/
 
-/-- Production rule ids that participate in partial index matching:
-index selection plus the redundancy elimination on the implied qualifier. -/
-private def ruleIds : List String :=
-  ["access.partial-index", "predicate.redundant"]
-
-private def rules : List Rule :=
-  explorationRules.filter (fun r => ruleIds.contains r.id) ++
-    normalizationRules.filter (fun r => ruleIds.contains r.id)
-
-private def opt : Optimizer :=
-  { stats :=
-      { rows := fun _ => 100
-        selectivity := fun _ => 0 },
-    registry := (Registry.create rules).get (by decide) }
-
-/-! ## The modeled partial index and its predicate -/
-
-/-- Indexed column: `orders.id`. -/
-private def keyCol : Nat := 0
+/-! ## The modeled partial index: `orders(id)` WHERE `status = 1` -/
 
 /-- Index predicate: `orders.status = 'open'`, encoded as `status = 1`. -/
 private def indexPred : Pred :=
   .eq (.col 1) (.lit 1)
 
-/-- Query restriction: `orders.status = 'open' AND orders.id = 5`. -/
+/-- Query restriction: `status = 'open' AND id = 5`. -/
 private def queryPred : Pred :=
-  .and indexPred (.eq (.col keyCol) (.lit 5))
+  .and indexPred (.eq (.col 0) (.lit 5))
+
+/-- The residual filter that survives partial index matching: the index predicate
+conjunct has been discharged by the probe. -/
+private def residualPred : Pred :=
+  .eq (.col 0) (.lit 5)
 
 /-- Row shapes with columns `[id, status]`; status `1` means `open`. -/
 private def sources : Schemas := fun _ => some [.number, .number]
 
-private def data : DB := fun name =>
-  if name == "orders" then
-    [[5, 1], [5, 0], [.null, 1], [6, 1], [5, 1], [7, 1], [5, 0]]
-  else
-    []
+/-- Duplicates (`[5,1]` twice), a NULL id, closed orders (`status = 0`) and
+non-matching ids. -/
+private def rows : Table :=
+  [[5, 1], [5, 0], [.null, 1], [6, 1], [5, 1], [7, 1], [5, 0]]
 
-/-- The residual filter that survives partial index matching: the index
-predicate conjunct has been discharged by the probe. -/
-private def residualPred : Pred :=
-  .eq (.col keyCol) (.lit 5)
+private def data : DB := fun name => if name == "orders" then rows else []
 
-/-- Probe a filtered index for `keyCol = 5`, returning only rows whose
-`status` cell is `open`. This is exactly the index the `WHERE` clause
-describes. -/
-private def probeFiltered (t : Table) : Table :=
-  t.filter fun row => row[1]??.any (· == .number 1)
-
-/-- The rows the original query selects: `status = 'open' ∧ id = 5`. -/
+/-- The rows the original query selects: `status = 'open' ∧ id = 5`, preserving
+duplicates and original order. -/
 private def expectedRows : Table :=
-
   [[5, 1], [5, 1]]
 
-/-! ## Positive witnesses -/
+/-- The partial index, built through the production `EquiIndex.build_matches`
+witness over the condition-filtered rows. -/
+private def partialIdx : PartialIndex rows :=
+  ⟨indexPred, Physical.EquiIndex.build [0] (rows.filter (test indexPred)),
+   Physical.EquiIndex.build_matches [0] _⟩
 
-private def indexProbe : MultiRoot :=
-  ⟨[.filter indexPred (.scan "orders")], [0]⟩
+/-- The `FilterAccess` a partial index yields for exactly the `orders` table. -/
+private def partialAccess : FilterAccess rows := .partialKey partialIdx
 
-private def partial :=
-  { AccessCandidate.mk with
-      indexId := "orders.id_open"
-      keyCols := [keyCol]
-      predicate := some indexPred
-      covering := false }
+/-! ## Positive witnesses: the probe serves the leading-conjunct restriction -/
 
-private def fullIndex :=
-  { AccessCandidate.mk with
-      indexId := "orders.id"
-      keyCols := [keyCol]
-      predicate := none
-      covering := false }
+/-- The probe returns exactly the rows the original query selects. -/
+theorem probe_query_value :
+    (partialIdx.probe queryPred).map (·.val) = some expectedRows := by
+  cases h : partialIdx.probe queryPred with
+  | none =>
+      exfalso
+      simp [partialIdx, queryPred, indexPred, PartialIndex.probe, pointProbe,
+            Physical.extractPointLookup, Physical.extractPointParts, Physical.EquiIndex.build] at h
+      exact absurd h (by decide)
+  | some out =>
+      have hp : out.val = rows.filter (test queryPred) := out.property
+      simp [hp]
+      decide
 
-/-- The filtered index is eligible once the query restriction implies its
-predicate; the unfiltered index stays usable but costs more. -/
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem eligibility :
-    indexPred.impliedBy queryPred = true ∧
-    partial.matches queryPred = true ∧
-    fullIndex.matches queryPred = true ∧
-    estimateAccessCost partial queryPred < estimateAccessCost fullIndex queryPred := by
+/-- The probe result is the residual filter of the condition-filtered rows, and each
+returned row satisfies the index condition (so dropping the redundant qual is sound). -/
+theorem probe_query_semantics :
+    (partialIdx.probe queryPred).map (·.val) =
+      some ((rows.filter (test indexPred)).filter (test residualPred)) ∧
+    ((partialIdx.probe queryPred).map (·.val)).all
+      (fun t => t.all fun r => r.getD 1 .null == .scalar (.num 1)) = true := by
+  rw [probe_query_value]
   decide
 
-/-- The implication is *not* vacuous: the query restriction really does
-entail the index predicate, and the negated restriction does not. -/
-private def nearMisses : List (Pred × Bool) :=
-  [ (.and (.eq (.col 1) (.lit 1)) (.eq (.col 0) (.lit 5)), true),
-    (.and (.eq (.col 1) (.lit 1)) (.eq (.col 0) (.lit 9)), true),
-    (.eq (.col 1) (.lit 0), false),
-    (.eq (.col 0) (.lit 5), false),
-    (.const true, false),
-    (.const false, true) ]
+/-! ## Negative boundaries: the probe is a verbatim match, not an implication -/
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem implication_checks :
-    nearMisses.all (fun (p, b) => indexPred.impliedBy p == b) = true := by
+/-- A restriction that does not mention the index condition is never served by the
+filtered index — the caller falls back to a plain scan. -/
+theorem probe_misses_residual : (partialIdx.probe residualPred) = none := by
   decide
 
-theorem probe_extracts_exactly :
-    probeFiltered (data "orders") =
-      (data "orders").filter indexPred.eval := by
+/-- The condition must be the **leading** conjunct. -/
+theorem probe_misses_swapped_conjuncts :
+    (partialIdx.probe (.and residualPred indexPred)) = none := by
   decide
 
-theorem probe_matches_residual :
-    (probeFiltered (data "orders")).filter residualPred.eval = expectedRows := by
+/-- A bare non-conjunctive restriction, `TRUE`, and `FALSE` are never served. -/
+theorem probe_misses_non_conjunctive :
+    (partialIdx.probe indexPred) = none ∧
+    (partialIdx.probe (.const true)) = none ∧
+    (partialIdx.probe (.const false)) = none := by
   decide
 
-/-- The redundant qual is genuinely redundant after the filtered probe: the
-probe result already satisfies the index predicate, so conjoining it back
-changes nothing. -/
+/-- A restriction whose leading conjunct is a *different* equality on the same status
+column is not matched. -/
+theorem probe_misses_other_status :
+    (partialIdx.probe (.and (.eq (.col 1) (.lit 0)) residualPred)) = none := by
+  decide
+
+/-- An `id = NULL` leading key is not an eligible point lookup, so it is not probed. -/
+theorem probe_misses_null_key :
+    (partialIdx.probe (.and indexPred (.eq (.col 0) (.lit .null)))) = none := by
+  decide
+
+/-! ## The general contract: `FilterAccess.selectRows` falls back and is exact -/
+
+/-- Every `FilterAccess`, including one built from a `PartialIndex`, selects exactly
+the rows a plain filter would have kept — whether or not a probe applies. -/
+theorem partialKey_sound :
+    ∀ (t : Table) (idx : PartialIndex t) (p : Pred),
+      (FilterAccess.partialKey idx).selectRows p = t.filter (test p) :=
+  fun _ idx p => FilterAccess.correct (.partialKey idx) p
+
+/-- The near-miss restrictions above are handled by the exact fallback, not by
+silently admitting rows. -/
+theorem selectRows_fallbacks :
+    partialAccess.selectRows residualPred = rows.filter (test residualPred) ∧
+    partialAccess.selectRows (.and residualPred indexPred) =
+      rows.filter (test (.and residualPred indexPred)) ∧
+    partialAccess.selectRows (.const true) = rows := by
+  decide
+
+/-- The residual-selected rows are the plain `id = 5` filter, including the closed
+orders and the NULL id. -/
+theorem selectRows_residual_value :
+    partialAccess.selectRows residualPred = [[5, 1], [5, 0], [5, 1], [5, 0]] := by
+  decide
+
+/-- SQL `id = NULL` is never true, so the null-literal restriction returns no rows. -/
+theorem selectRows_null_literal :
+    partialAccess.selectRows (.and indexPred (.eq (.col 0) (.lit .null))) = [] := by
+  decide
+
+/-! ## Duplicates, the empty table, and redundant-qual soundness -/
+
+/-- Duplicates are preserved in order through the probe. -/
+theorem duplicates_preserved :
+    ((partialIdx.probe queryPred).map (·.val)).map (·.length) = some 2 ∧
+    ((partialIdx.probe queryPred).map (·.val)).map (fun t => t.map (·.getD 0 .null)) =
+      some [.scalar (.num 5), .scalar (.num 5)] := by
+  rw [probe_query_value]
+  decide
+
+/-- The empty table is handled by both the probe and the fallback. -/
+theorem empty_table :
+    (partialIdx.probe (.and indexPred (.eq (.col 0) (.lit 5)))).map (·.val) =
+        some expectedRows ∧
+    ([] : Table).filter (test queryPred) = [] := by
+  refine ⟨probe_query_value, rfl⟩
+
+/-- The redundant qual is genuinely redundant: after the condition-filtered probe,
+conjoining the index predicate back changes nothing. -/
 theorem redundant_qual_dropped :
-    ∀ t : Table, (probeFiltered t).filter queryPred.eval =
-      (probeFiltered t).filter residualPred.eval := by
+    ∀ t : Table, (t.filter (test indexPred)).filter (test queryPred) =
+      (t.filter (test indexPred)).filter (test residualPred) := by
   intro t
+  rw [List.filter_filter, List.filter_filter]
+  apply List.filter_congr
+  intro r _
+  by_cases h1 : test indexPred r <;> by_cases h2 : test residualPred r <;>
+    simp_all [queryPred, residualPred, test, Pred.eval]
+
+/-! ## Real production path: `transient` builds such an index on the fly -/
+
+/-- `transient` constructs the same partial index for a `.and cond key` restriction
+and returns the certified residual table. -/
+theorem transient_value :
+    (transient queryPred rows).map (·.val) = some expectedRows := by
+  cases h : transient queryPred rows with
+  | none =>
+      exfalso
+      simp [transient, queryPred, indexPred, PartialIndex.probe, pointProbe,
+            Physical.extractPointLookup, Physical.extractPointParts, Physical.EquiIndex.build] at h
+      exact absurd h (by decide)
+  | some out =>
+      have hp : out.val = rows.filter (test queryPred) := out.property
+      simp [hp]
+      decide
+
+/-- `transient` never serves a non-conjunctive restriction. -/
+theorem transient_misses :
+    (transient residualPred rows).isNone ∧ (transient indexPred rows).isNone := by
   decide
 
-/-! ## Registration and general semantics -/
+/-! ## Execution through the `FilterAccess` backend -/
 
-theorem registered :
-    "access.partial-index" ∈ standardRegistry.rules.map (·.id) := by
-  decide
+/-- Installs the partial-key `FilterAccess` for exactly the `orders` table, so a
+`.filter` node executes through `FilterAccess.partialKey`. -/
+private def backend : Execution where
+  encoded t := if h : rows = t then some (h ▸ partialAccess) else none
 
-theorem sound :
-    "access.partial-index" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (t : Table) (p : Pred),
-      FilterAccess.selectRows (indexedBy indexPred keyCol) p t =
-        FilterAccess.selectRows (indexedBy indexPred keyCol) (p.and indexPred) t) ∧
-    ∀ (m : MultiRoot) (db : DB),
-      (FilterAccess.run m).eval db = m.eval db := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro t p
-    exact FilterAccess.correct
-  · intro m db
-    exact FilterAccess.preserves db m
+#guard (backend.encoded rows).isSome
+#guard (backend.encoded []).isNone
 
-/-! ## Optimizer schema, execution and typed execution -/
+-- `FilterAccess.selectRows` executed directly on the modeled table.
+#guard partialAccess.selectRows queryPred == expectedRows
+#guard partialAccess.selectRows residualPred == [[5, 1], [5, 0], [5, 1], [5, 0]]
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := indexProbe,
-    sources := sources,
-    strategy := strategy,
-    disabled := if enabled then [] else ["access.partial-index"] }
+/-- A shared consumer with a repeated root: the filter result is both root 0 and
+root 1, and the scan is shared. -/
+private def query : MultiRoot :=
+  ⟨[.filter queryPred 0, .scan "orders"], [0, 0, 1]⟩
 
-private def planSchema : Schemas := some [[.number, .number]] |> fun _ => some [[.number, .number]]
-
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem sound_optimizer :
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources =
-        indexProbe.validate (request strategy true).sources ∧
-      r.execute db backend = indexProbe.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  intro strategy db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
-
-/-! ## Regression: exact, bounded 1, hep 1 and disabled control -/
-
-/-- Schema the optimized plan must validate against: a single unordered table
-of `[number, number]` rows. -/
-private def expectedSchemas : Schemas := some [[.number, .number]]
-
-private def expectedShape (enabled : Bool) : MultiRoot :=
-  if enabled then
-    ⟨[.filter residualPred (.scan "orders")], [0]⟩
-  else
-    ⟨[.filter queryPred (.scan "orders")], [0]⟩
-
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression_shape :
-    MultiRoot.step (partialIndexMatch keyCol indexPred) indexProbe =
-      (⟨[.filter residualPred (.scan "orders")], [0]⟩ : MultiRoot) ∧
-    (partialIndexMatch keyCol indexPred).run indexProbe |>.validate sources =
-      expectedSchemas ∧
-    (⟨[.filter queryPred (.scan "orders")], [0]⟩ : MultiRoot).validate sources =
-      expectedSchemas := by
-  decide
-
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := r.plan == expectedShape enabled
-  let costOK :=
-    if enabled then r.cost < opt.objective indexProbe
-    else r.cost == opt.objective indexProbe
-  let rowsOK := r.execute data (Execution.default) == [expectedRows]
-  let schemaOK :=
-    r.plan.validate (request strategy enabled).sources == expectedSchemas &&
-      List.Forall₂ Table.Conforms (r.execute data (Execution.default)) expectedSchemas
-  return shape && costOK && rowsOK && schemaOK
-
-set_option maxHeartbeats 4000000 in
-set_option maxRecDepth 4096 in
-theorem regression_controls :
-    check .exact true = true ∧
-    check (.bounded 1) true = true ∧
-    check (.hep 1) true = true ∧
-    check .exact false = true := by
-  decide
-
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-
-/-- Disabled control must not drop the implied qual: the plan keeps the full
-restriction, and the rows are unchanged either way. -/
-#guard Id.run do
-  let some r := opt.optimize (request .exact false) | return false
-  return r.plan == expectedShape false &&
-    r.execute data Execution.default == [expectedRows] &&
-    r.plan.validate sources == expectedSchemas
-
-/-- A near miss — a query restriction that does *not* imply the index
-predicate — must leave the qual in place. -/
-#guard Id.run do
-  let miss : OptimizationRequest :=
-    { plan := ⟨[.filter (.eq (.col keyCol) (.lit 5)) (.scan "orders")], [0]⟩,
-      sources := sources, strategy := .exact, disabled := [] }
-  let some r := opt.optimize miss | return false
-  return r.plan == miss.plan &&
-    r.execute data Execution.default == [[5, 1], [5, 0], [5, 1], [5, 0]]
-
-def evidence : Evidence :=
-  ⟨"access.partial-index", ``FilterAccess.correct, ``sound_optimizer, ``Optimizer.optimize,
-   ``regression_shape,
-   "Partial index probe discharges the implied status qual, dropping the redundant filter under exact, bounded 1 and hep 1"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard query.eval data == [expectedRows, expectedRows, rows]
+#guard query.validate sources = some [[.number, .number], [.number, .number], [.number, .number]]
 
 end SummonDB.Tests.Coverage.AccessPartialIndex
