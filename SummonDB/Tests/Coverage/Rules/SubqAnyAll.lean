@@ -16,14 +16,14 @@ correlated-semijoin lowering, `> ALL` at the anti-join-with-inequality lowering;
 MIN/MAX form is the alternative lowering documented in the topic scope.
 
 The work below pins the *actual* production rule, isolated from the rest of
-`decorrelationRules` via `disabled`, and records the concrete corner cases the scope requires:
+`Rules.Decorrelation.decorrelationRules` via `disabled`, and records the concrete corner cases the scope requires:
 NULLs (ALL over an empty/NULL-bearing set must stay TRUE-rounded), duplicates, empty inner
 data, shared outer scans consumed by repeated roots, exact / `.bounded 1` / `.hep 1`, and a
 disabled control.
 -/
 
 private def rules : List Rule :=
-  decorrelationRules.filter (·.id == "decorrelate.unnest")
+  Rules.Decorrelation.decorrelationRules.filter (·.id == "decorrelate.unnest")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -215,20 +215,20 @@ private def check (plan : MultiRoot) (strategy : Strategy) (enabled : Bool) : Bo
 #guard inputs.all fun p => check p (.hep 1) true
 #guard inputs.all fun p => check p .exact false
 
-/-- Disabled control: with `decorrelate.unnest` disabled, the optimizer leaves every correlate
-plan untouched and still reports the baseline cost. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Disabled control: with `decorrelate.unnest` disabled, the optimizer leaves every correlate
+plan untouched and still reports the baseline cost. -/
 theorem disabled_control :
     (inputs.all fun p =>
       match opt.optimize (request p .exact false) with
       | some r => r.plan = p && r.cost = opt.objective p
       | none => false) = true := by decide
 
-/-- Positive control: the rule is selected under all three strategies for a plan that does carry
-a correlate node, and the optimizer reports a plan at or below the baseline objective. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Positive control: the rule is selected under all three strategies for a plan that does carry
+a correlate node, and the optimizer reports a plan at or below the baseline objective. -/
 theorem positive_control :
     ([Strategy.exact, .bounded 1, .hep 1].all fun s =>
       match opt.optimize (request allPlan s true) with
@@ -236,10 +236,10 @@ theorem positive_control :
           r.plan.validate sources = allPlan.validate sources
       | none => false) = true := by decide
 
-/-- Execution check on the concrete data including NULL and duplicate rows, plus the empty
-inner relation case (`x > ALL (∅)` must retain every outer row). -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Execution check on the concrete data including NULL and duplicate rows, plus the empty
+inner relation case (`x > ALL (∅)` must retain every outer row). -/
 theorem execution_rows :
     match opt.optimize (request anyPlan .exact true),
           opt.optimize (request allPlan .exact true) with

@@ -38,7 +38,7 @@ private def factRows : Table :=
   [[.num 1], [.num 1], [.num 1], [.num 1], [.num 1], [.num 2], [.null], [.null]]
 
 private def dimRows : Table :=
-  [[.num 1, .str "a"], [.num 2, .str "b"], [.num 3, .str "c"]]
+  [[.num 1, .text "a"], [.num 2, .text "b"], [.num 3, .text "c"]]
 
 private def srcDB : DB := fun name =>
   if name == "fact_events" then factRows
@@ -46,7 +46,7 @@ private def srcDB : DB := fun name =>
   else []
 
 private def srcSchemas : Schemas := fun name =>
-  if name == "tenants" then some [.number, .string] else some [.number]
+  if name == "tenants" then some [.number, .scalar .text] else some [.number]
 
 /-- `GROUP BY tenant_id` with `COUNT(*)` — the mini-batch pre-aggregation. -/
 private def grouping : Grouping :=
@@ -89,8 +89,8 @@ private def reductionRatio (s : Stats) (name : String) (col : Nat) : Nat :=
   | some 0 | none => 0
   | some d => s.rows name / d
 
-/-- Exact statistics for the fixture: 8 fact rows, 2 non-NULL distinct tenants, 3 dim rows. -/
 set_option maxHeartbeats 400000 in
+/-- Exact statistics for the fixture: 8 fact rows, 2 non-NULL distinct tenants, 3 dim rows. -/
 theorem collect_stats :
     stats.rows "fact_events" = 8 ∧
     (stats.columns "fact_events" 0).distinct = some 2 ∧
@@ -145,20 +145,20 @@ set_option maxHeartbeats 800000 in
 theorem pushdown_eq_direct :
     pushedResult = directResult ∧
     pushedResult =
-      [[[.num 1, .num 5, .num 1, .str "a"], [.num 2, .num 1, .num 2, .str "b"]],
-       [[.num 1, .str "a"], [.num 2, .str "b"], [.num 3, .str "c"]],
+      [[[.num 1, .num 5, .num 1, .text "a"], [.num 2, .num 1, .num 2, .text "b"]],
+       [[.num 1, .text "a"], [.num 2, .text "b"], [.num 3, .text "c"]],
        [[.num 1, .num 5], [.num 2, .num 1], [.null, .num 2]]] := by decide
 
-/-- The repeated-root plan keeps its root count and order (3 roots, `0` twice). -/
 set_option maxHeartbeats 400000 in
+/-- The repeated-root plan keeps its root count and order (3 roots, `0` twice). -/
 theorem roots_preserved :
     pushedPlan.roots = [0, 2, 0] ∧ pushedPlan.roots.length = 3 ∧
     pushedPlan.eval srcDB |>.length = 3 := by decide
 
+set_option maxHeartbeats 400000 in
 /-- The NULL tenant is grouped (SQL `GROUP BY` semantics: NULL is a group key) and, as it
 has no `tenants` match, is dropped by the inner PK lookup join — while still appearing in
 the aggregated root. -/
-set_option maxHeartbeats 400000 in
 theorem null_group :
     Grouping.run grouping factRows = [[.num 1, .num 5], [.num 2, .num 1], [.null, .num 2]] ∧
     (joinRows .inner joinPred (Grouping.run grouping factRows) dimRows).length = 2 := by decide
@@ -179,8 +179,8 @@ theorem async_split_boundaries :
   intro k
   exact asyncProbe_eq _ _ _ _
 
-/-- Empty probe table: the async probe yields no rows (empty input boundary). -/
 set_option maxHeartbeats 400000 in
+/-- Empty probe table: the async probe yields no rows (empty input boundary). -/
 theorem async_empty :
     (asyncProbe (Lookup.build [0] dimRows)
         (Physical.extractEquiSpec 1 joinPred) [] 3) = [] := by decide
@@ -191,9 +191,9 @@ theorem async_empty :
 set_option maxHeartbeats 400000 in
 theorem pushed_schemata :
     pushedPlan.validate srcSchemas =
-      some [[.number, .number, .number, .string],
+      some [[.number, .number, .number, .scalar .text],
             [.number, .number],
-            [.number, .string]] := by decide
+            [.number, .text]] := by decide
 
 /-! ## Explicit schema/table expectations under every strategy, enabled and disabled
 
@@ -210,9 +210,9 @@ private def rejectedPlan (strategy : Strategy) (disabled : List String) : Bool :
   let some r := opt.optimize req | return false
   return r.plan == pushedPlan &&
     r.execute srcDB {} == pushedResult &&
-    r.plan.validate srcSchemas == some [[.number, .number, .number, .string],
+    r.plan.validate srcSchemas == some [[.number, .number, .number, .scalar .text],
                                        [.number, .number],
-                                       [.number, .string]]
+                                       [.number, .text]]
 
 private def allIds : List String := standardRegistry.rules.map (·.id)
 

@@ -13,7 +13,7 @@ private def opt : Optimizer :=
     registry := (Registry.create rules).get (by decide) }
 
 private def sources : Schemas := fun name =>
-  if name == "orders" then some [.string, .number] else some [.number]
+  if name == "orders" then some [.scalar .text, .number] else some [.number]
 
 private def data : DB := fun name =>
   if name == "orders" then

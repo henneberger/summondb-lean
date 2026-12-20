@@ -77,10 +77,10 @@ theorem sound :
     refine ⟨r.typed, r.execute_correct db backend, ?_⟩
     exact r.execute_typed hd backend
 
+set_option maxRecDepth 16384 in
 /-- Independent concrete regression: the exact pass reproduces the pruned multi-root
 plan, both plans validate to the same three output schemas, and the pruned plan computes
 the independently specified output rows for every root. -/
-set_option maxRecDepth 16384 in
 theorem regression :
     MultiRoot.step (joinWidthPruneExpansion.toPass topicId) input = pruned ∧
     pruned.validate sources = some mainSchemas ∧

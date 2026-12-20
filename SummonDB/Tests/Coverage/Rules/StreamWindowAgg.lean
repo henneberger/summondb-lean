@@ -1,3 +1,4 @@
+import SummonDB.Rules.Schedule
 import SummonDB.Stream.EventTime
 
 /-!
@@ -22,7 +23,7 @@ Confirmed production facts (all checked below, none assumed):
   when no window state is installed (the negative control).
 
 -- GAP: the topic `stream.window-agg` is not a registered optimizer rule
--- (`"stream.window-agg" ∉ standardRegistry.rules.map (·.id)`, no window TUMBLE/HOP/
+-- (`"stream.window-agg" ∉ DAG.standardRegistry.rules.map (·.id)`, no window TUMBLE/HOP/
 -- CUMULATE/SESSION TVF node constructor exists in the IR), so no `Optimizer.optimize`
 -- selection, cost comparison or root plan table can be asserted. Per the rule for
 -- unsupported scope, the assertion below is restricted to the closest REAL production
@@ -62,7 +63,7 @@ private def expectedWindows : Table := [[.num 5, .num 5]]
 /-- The topic `stream.window-agg` is **not** a production optimizer rule id: no window
 aggregate rule is registered, hence the optimizer-selection scope of the topic is
 unsupported and no `Evidence` is emitted. -/
-theorem notRegistered : ("stream.window-agg" ∈ standardRegistry.rules.map (·.id)) = false := by
+theorem notRegistered : ("stream.window-agg" ∈ DAG.standardRegistry.rules.map (·.id)) = false := by
   decide
 
 set_option maxRecDepth 8192 in
@@ -71,7 +72,7 @@ set_option maxHeartbeats 2000000 in
 the expected windows, and the sliced operator agrees with the regular `Grouping` over
 the overlapping window predicates; `Config.aggregate` is `none` without window state. -/
 theorem sliced_eq_grouping :
-    ("stream.window-agg" ∈ standardRegistry.rules.map (·.id)) = false ∧
+    ("stream.window-agg" ∈ DAG.standardRegistry.rules.map (·.id)) = false ∧
     /- one range per row: each row of the batch hits exactly one slice -/
     (∀ r ∈ batch,
       ((test hop.first r).toNat + (test hop.middle r).toNat + (test hop.last r).toNat) ≤ 1) ∧

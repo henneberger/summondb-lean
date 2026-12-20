@@ -1,3 +1,4 @@
+import SummonDB.Rules.Schedule
 import SummonDB.Rules.Access.TopFetch
 import SummonDB.Semantics.Laws.Order
 import SummonDB.Tests.Fixtures
@@ -31,7 +32,7 @@ open DAG Verification
 
 /-- The registered rule this test exercises. -/
 private def rules : List Rule :=
-  standardRegistry.rules.filter (·.id == "access.topn-pushdown")
+  DAG.standardRegistry.rules.filter (·.id == "access.topn-pushdown")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -68,7 +69,7 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "access.topn-pushdown" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : "access.topn-pushdown" ∈ DAG.standardRegistry.rules.map (·.id) := by decide
 
 /-- The registered rule's acceptance predicate: the topic's `LIMIT` shape is accepted while
 the neighbouring shapes without a fetch, without sort keys, or without a sort are real
@@ -82,7 +83,7 @@ theorem accepts_topn_shape :
 /-- Every point of the registered expansion preserves all root results of a `MultiRoot` for
 every database, including the repeated root `0` and the shared consumer of root `2`. -/
 theorem sound :
-    "access.topn-pushdown" ∈ standardRegistry.rules.map (·.id) ∧
+    "access.topn-pushdown" ∈ DAG.standardRegistry.rules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB), (MultiRoot.rebuild topFetchExpansion none m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
@@ -191,7 +192,7 @@ theorem regression :
 #guard Id.run do
   let m : MultiRoot := ⟨[.sort keys 0 none 1, .scan "grp"], [0, 6]⟩
   let req : OptimizationRequest := { plan := m, sources := fun _ => some srcSchema,
-    disabled := (standardRegistry.rules.map (·.id)).erase "access.topn-pushdown" }
+    disabled := (DAG.standardRegistry.rules.map (·.id)).erase "access.topn-pushdown" }
   let some r := opt.optimize req | return false
   let db := dbOf allRows
   return r.plan == m && r.execute db {} == m.eval db
@@ -199,7 +200,7 @@ theorem regression :
 #guard Id.run do
   let m : MultiRoot := ⟨[.sort [] 0 (some 3) 1, .scan "grp"], [0, 6]⟩
   let req : OptimizationRequest := { plan := m, sources := fun _ => some srcSchema,
-    disabled := (standardRegistry.rules.map (·.id)).erase "access.topn-pushdown" }
+    disabled := (DAG.standardRegistry.rules.map (·.id)).erase "access.topn-pushdown" }
   let some r := opt.optimize req | return false
   let db := dbOf allRows
   return r.plan == m && r.execute db {} == m.eval db

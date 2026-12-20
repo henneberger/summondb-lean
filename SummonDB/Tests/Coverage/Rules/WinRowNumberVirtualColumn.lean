@@ -85,9 +85,9 @@ theorem regression :
 
 private def allIds : List String := standardRegistry.rules.map (·.id)
 
+set_option maxHeartbeats 2000000 in
 /-- The catalog topic has no registered rule under any spelling, and the window family
 registers exactly the rules listed in `SummonDB.Rules.Window.Registry`. -/
-set_option maxHeartbeats 2000000 in
 theorem unregistered :
     "win.row-number-virtual-column" ∉ allIds ∧
     "win.virtual-column" ∉ allIds ∧

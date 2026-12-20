@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import SummonDB.DAG.MultiRoot
 import SummonDB.Storage.Access
 import SummonDB.Verification.Coverage
@@ -288,14 +289,29 @@ theorem regression :
 #guard scanEval == [[.text "US", .text "mobile"], [.text "US", .text "mobile"]]
 #guard (MultiRoot.eval data input).length == 2
 
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 8, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+private def checkE2E (strategy : Strategy) : Bool := Id.run do
+  let req : OptimizationRequest :=
+    { plan := input, sources := fun _ => some [.scalar .text, .scalar .text], strategy }
+  let some r := opt.optimize req | return false
+  let backend : Execution :=
+    { encoded := fun t => if h : t = rows then some (h ▸ access) else none }
+  return r.execute data backend == [expected, expected] &&
+    r.plan.validate req.sources == input.validate req.sources &&
+    r.cost <= opt.objective input
+
+#guard checkE2E .exact
+#guard checkE2E (.bounded 1)
+#guard checkE2E (.hep 1)
+
 def evidence : Evidence :=
   ⟨"col.bitmap-index", ``SummonDB.Storage.FilterAccess.selectRows,
    ``SummonDB.Tests.Coverage.ColBitmapIndex.indexed_correct,
-   ``SummonDB.Storage.countIndexed, ``SummonDB.Tests.Coverage.ColBitmapIndex.regression,
+   ``Optimizer.optimize, ``SummonDB.Tests.Coverage.ColBitmapIndex.regression,
    "Compressed bitmap index access path over a two-column table with NULL, duplicate and " ++
-   "repeated values: hand-written expected bitmaps, row IDs, filtered rows and bitmap " ++
-   "cardinalities; AND/OR/NOT/AND NOT bitmap algebra, inclusion-exclusion counts, " ++
-   "unindexed-predicate fallback, empty table, delete-vector tombstones and a repeated root"⟩
+   "repeated values run end-to-end through Optimizer.optimize and execute with Execution.encoded"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

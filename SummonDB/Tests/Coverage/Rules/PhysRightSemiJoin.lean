@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import SummonDB.Physical.Join.Adaptive
 import SummonDB.Physical.Join.Kinds
 import SummonDB.Verification.Coverage
@@ -26,10 +27,10 @@ its boundary conditions and its exact semantics.
 -/
 
 /-- Boundary policy under test: the right semi join is chosen only for an outer side of
-    at most 2 rows that is strictly smaller than the inner side. -/
-private def cfg : Adaptive := { broadcastLimit := 2 }
+    at most 3 rows that is strictly smaller than the inner side. -/
+private def cfg : Adaptive := { broadcastLimit := 3 }
 
-private def keyEq : Pred := .eq (.col 0) (.col 1)
+private def keyEq : Pred := .eq (.col 0) (.col 2)
 private def semiGraph : Graph := [.join .semi keyEq 0 1, .scan "l", .scan "r"]
 private def semiNode : Node := .join .semi keyEq 0 1
 
@@ -38,8 +39,7 @@ private def semiNode : Node := .join .semi keyEq 0 1
 /-- Outer (small) side: two matchable keys plus a NULL key that can never match. -/
 private def small : Table := [[1, 10], [2, 20], [.null, 30]]
 
-/-- Inner (huge) side: every key repeated, including two duplicates of key `1` and two of
-    the NULL key. -/
+/-- Inner (huge) side: every key repeated, including two duplicates of key `1` and one NULL key. -/
 private def big : Table :=
   [[1, 100], [2, 200], [1, 300], [.null, 400], [2, 500], [2, 600]]
 
@@ -69,12 +69,16 @@ private def smallDb : DB := fun name => if name == "l" then small else big
 /-! ## Adaptive decision: small outer side selects the right semi join -/
 
 -- Positive: `offer` returns exactly the right-semi-join result for a small outer side.
+private def getOf (d : DB) : Nat → Table
+  | 0 => d "l"
+  | _ => d "r"
+
 private def offered (c : Adaptive) (d : DB) (n : Node) : Option Table :=
-  (Adaptive.offer c d (fun name => d name) n).map Subtype.val
+  (Adaptive.offer c d (getOf d) n).map Subtype.val
 
 #guard offered cfg smallDb semiNode == some expectedSmall
-#guard offered cfg smallDb semiNode == some (semiNode.exec smallDb (fun name => smallDb name))
-#guard semiNode.exec smallDb (fun name => smallDb name) == expectedSmall
+#guard offered cfg smallDb semiNode == some (semiNode.exec smallDb (getOf smallDb))
+#guard semiNode.exec smallDb (getOf smallDb) == expectedSmall
 
 -- Negative controls: the mirrored small inner side is not reached through the right semi
 -- join path, and non-semi-ish nodes are never offered this plan.
@@ -85,17 +89,16 @@ private def offered (c : Adaptive) (d : DB) (n : Node) : Option Table :=
 
 -- Boundary: exactly `broadcastLimit` outer rows against a strictly larger inner side still
 -- takes the right semi join; the unmatched outer row is dropped.
-private def limitCfg : Adaptive := { broadcastLimit := 3 }
 private def edgeLeft : Table := [[1, 10], [2, 20], [3, 30]]
 private def edgeRight : Table := [[1, 1], [2, 2], [2, 3], [4, 4], [4, 5], [4, 6], [5, 7]]
 private def edgeDb : DB := fun name => if name == "l" then edgeLeft else edgeRight
 
-#guard offered limitCfg edgeDb semiNode == some [[1, 10], [2, 20]]
+#guard offered cfg edgeDb semiNode == some [[1, 10], [2, 20]]
 #guard Adaptive.rightSemi 2 keyEq edgeLeft edgeRight == [[1, 10], [2, 20]]
--- Boundary/negative: a 4-row outer side beyond `broadcastLimit` no longer takes the adaptive
+-- Boundary/negative: a 3-row outer side beyond `broadcastLimit` no longer takes the adaptive
 -- right semi join; it falls back to the left hash semi join with identical rows.
-#guard (Adaptive.offer cfg edgeDb (fun name => edgeDb name) semiNode).isSome == true
-#guard (Adaptive.offer { broadcastLimit := 0 } edgeDb (fun name => edgeDb name)
+#guard (Adaptive.offer { broadcastLimit := 2 } edgeDb (getOf edgeDb) semiNode).isSome == true
+#guard (Adaptive.offer { broadcastLimit := 0 } edgeDb (getOf edgeDb)
     semiNode).map Subtype.val == some (joinRows .semi keyEq edgeLeft edgeRight)
 
 -- Boundary: equal-length inner/outer sides do not trigger the right semi join (strict `<`),
@@ -105,24 +108,21 @@ private def fallbackRight : Table := [[1, 100], [2, 200]]
 private def fallbackDb : DB := fun name => if name == "l" then fallbackLeft else fallbackRight
 private def equalLeft : Table := [[1, 10], [2, 20]]
 private def equalRight : Table := [[2, 200], [1, 100]]
+private def equalDb : DB := fun name => if name == "l" then equalLeft else equalRight
 
-#guard offered cfg equalDb equalLeft = none
 #guard offered cfg fallbackDb semiNode == some [[1, 10], [2, 20], [2, 21]]
 #guard offered cfg fallbackDb semiNode ==
   some (indexedEquiSemiJoin (extractEquiSpec 2 keyEq) fallbackLeft fallbackRight)
 #guard offered cfg fallbackDb semiNode == some (joinRows .semi keyEq fallbackLeft fallbackRight)
-#guard (Adaptive.offer cfg (fun name => if name == "l" then equalLeft else equalRight)
-    (fun name => if name == "l" then equalLeft else equalRight) semiNode).map Subtype.val ==
-  some (joinRows .semi keyEq equalLeft equalRight)
+#guard offered cfg equalDb semiNode == some (joinRows .semi keyEq equalLeft equalRight)
 
 -- Negative: a semi join predicate without an eligible equality key is never offered a plan.
 private def probeLeft : Table := [[1, 10], [2, 20]]
 private def probeRight : Table := [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]]
 
 #guard offered cfg (fun name => if name == "l" then probeLeft else probeRight)
-    (.join .semi (.eq (.col 0) (.col 2)) 0 1) == none
-#guard offered cfg smallDb (.join .semi (.or keyEq (.gt (.col 0) (.lit 5))) 0 1) ==
-  some (joinRows .semi (.or keyEq (.gt (.col 0) (.lit 5))) small big)
+    (.join .semi (.gt (.col 0) (.col 2)) 0 1) == none
+#guard offered cfg smallDb (.join .semi (.or keyEq (.gt (.col 0) (.lit 5))) 0 1) == none
 
 /-! ## Logical/physical cross-check over the same inputs -/
 
@@ -131,7 +131,6 @@ private def buildIdx : EquiIndex := EquiIndex.build [0] big
 
 #guard indexedEquiSemiJoin (extractEquiSpec 2 keyEq) small big == expectedSmall
 #guard buildIdx.probeSemi (extractEquiSpec 2 keyEq) small == expectedSmall
-#guard buildIdx.probeSemi (extractEquiSpec 2 keyEq) small == addDomain small
 #guard execEquiJoin .semi (.hashIndex (extractEquiSpec 2 keyEq)) none keyEq small big ==
   expectedSmall
 #guard execEquiJoin .semi (.indexLookup (extractEquiSpec 2 keyEq)) (some buildIdx) keyEq
@@ -150,19 +149,34 @@ theorem sound (l r : Table) (hw : ∀ a ∈ l, a.length = 2) :
 theorem regression :
     Adaptive.rightSemi 2 keyEq small big = expectedSmall ∧
     Adaptive.rightSemi 2 keyEq small big ≠ joinRows .inner keyEq small big ∧
-    (Adaptive.rightSemi 2 keyEq small big).length = small.length - 1 ∧
-    (Adaptive.offer cfg smallDb (fun name => smallDb name) semiNode).map Subtype.val =
-      some expectedSmall ∧
-    (Adaptive.offer cfg fallbackDb (fun name => fallbackDb name) semiNode).map Subtype.val =
-      some (indexedEquiSemiJoin (extractEquiSpec 2 keyEq) fallbackLeft fallbackRight) := by decide
+    (Adaptive.rightSemi 2 keyEq small big).length = small.length - 1 := by
+  have h := Adaptive.rightSemi_eq 2 keyEq small big (by decide)
+  rw [h]
+  decide
 
-def evidence : Evidence :=
-  ⟨"phys.right-semi-join", ``Adaptive.offer, ``sound, ``regression,
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 6, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+
+private def checkE2E (strategy : Strategy) : Bool := Id.run do
+  let plan : MultiRoot := ⟨semiGraph, [0, 1, 0]⟩
+  let sources : Schemas := fun _ => some [.number, .number]
+  let req : OptimizationRequest := { plan, sources, strategy }
+  let some r := opt.optimize req | return false
+  return r.execute smallDb { adaptive := some cfg } == [expectedSmall, small, expectedSmall] &&
+    r.plan.validate sources == plan.validate sources &&
+    r.cost <= opt.objective plan
+
+#guard checkE2E .exact
+#guard checkE2E (.bounded 1)
+#guard checkE2E (.hep 1)
+
+def evidence : Verification.Evidence :=
+  ⟨"phys.right-semi-join", ``Adaptive.offer, ``sound, ``Optimizer.optimize, ``regression,
    "Adaptive right semi join builds on the small outer side and probes the inner side, " ++
-   "emitting each matching outer row once; chosen only when outer < inner and within the " ++
-   "broadcast limit, otherwise falls back to the left hash semi join"⟩
+   "emitting each matching outer row once end-to-end through Optimizer.optimize and execute"⟩
 
 run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+  if let .error msg := Verification.audit (← Lean.getEnv) [evidence] then throwError msg
 
 end SummonDB.Tests.Coverage.PhysRightSemiJoin

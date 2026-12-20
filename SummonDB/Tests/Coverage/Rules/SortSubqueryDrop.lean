@@ -35,7 +35,7 @@ private def data : DB := fun _ =>
   [[4, .null], [2, 2], [.null, 4], [2, 2], [1, .null], [2, 2]]
 
 private def expectedRows : List Table :=
-  [[.number 1], [.number 6], [.number 1]]
+  [[.num 1], [.num 6], [.num 1]]
 
 private def request (strategy : Strategy) (enabled : Bool) :
     OptimizationRequest :=
@@ -108,7 +108,7 @@ theorem regression :
   let dag : Dag := .sort [⟨0, true⟩] none (some (.lit 1)) (.scan "orders")
   let alts := rule.offer ⟨[.aggregate counted 0, dag], [0, 1, 0]⟩
   return alts.any fun a =>
-    a.output.dag.eval data == [[.number 6]] && a.output.dag != .sort [] none none (.scan "orders")
+    a.output.dag.eval data == [[.num 6]] && a.output.dag != .sort [] none none (.scan "orders")
 
 def evidence : Evidence :=
   ⟨"sort.subquery-drop", ``aggregateReduceRule.isGlobal, ``sound, ``Optimizer.optimize,

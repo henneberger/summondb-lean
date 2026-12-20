@@ -41,9 +41,9 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
   { plan := inputMR, sources := sources, strategy,
     disabled := if enabled then [] else [ruleId] }
 
-/-- Registration witness for the production aggregate rewrite rule. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- Registration witness for the production aggregate rewrite rule. -/
 theorem registered :
     ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
@@ -98,9 +98,9 @@ theorem nearMiss_scan :
     aggCallSimplifyRule.apply data 0 [.scan "items"] = [.scan "items"] := by
   rfl
 
-/-- Concrete regression: pinned expected rewrite shape and schemas for the aggregate root. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- Concrete regression: pinned expected rewrite shape and schemas for the aggregate root. -/
 theorem regression :
     MultiRoot.step aggCallSimplifyRule inputMR = expectedMR ∧
     expectedMR.validate sources = some [[.number]] ∧

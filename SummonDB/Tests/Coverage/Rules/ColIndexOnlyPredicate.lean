@@ -154,7 +154,7 @@ private def searchGraph : Graph :=
 private def searchMultiRoot : MultiRoot := ⟨searchGraph, [0, 2, 0]⟩
 
 private def data : DB := fun name =>
-  if name == "items" then [[.number 7], [.number 7], [.null]] else []
+  if name == "items" then [[.num 7], [.num 7], [.null]] else []
 
 private def sources : Schemas := fun _ => some [.number]
 
@@ -168,7 +168,7 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
 /-- An independent, explicitly computed expected output table list for the multi-root plan
     with repeated root `0`: ranked ids as `[id]` rows, then the shared `items` rows. -/
 private def want : List Table :=
-  [[[.number 0], [.number 1]], data "items", data "items"]
+  [[[.num 0], [.num 1]], data "items", data "items"]
 
 theorem regression :
     MultiRoot.eval data searchMultiRoot = want ∧

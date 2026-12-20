@@ -74,10 +74,10 @@ theorem sound :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
-/-- The state machine removes the ordering keys only when the required ordering is
-already satisfied, and leaves the sort untouched otherwise. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
+/-- The state machine removes the ordering keys only when the required ordering is
+already satisfied, and leaves the sort untouched otherwise. -/
 theorem fsm_contract :
     followsOrder [key0] (MultiRoot.step? satisfiedInput) 0 0 = true ∧
     (MultiRoot.step interestingOrder satisfiedInput).validate sources =

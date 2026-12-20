@@ -27,7 +27,7 @@ private def opt : Optimizer :=
 private def sources : Schemas := fun name =>
   match name with
   | "orders" => some [.number]
-  | "dict" => some [.string]
+  | "dict" => some [.scalar .text]
   | _ => some [.number]
 
 /-- Rows of the orders column: dictionary code 0, NULL (code 1), 2, 2, 0, 1, 3. -/
@@ -41,7 +41,7 @@ private def column : Column := ⟨"country", ordersCells⟩
 private def data : DB := fun name =>
   match name with
   | "orders" => ordersCells.map (fun c => [c])
-  | "dict" => [[.str "DE", .str "US", .str "FR", .str "JP"]]
+  | "dict" => [[.text "DE", .text "US", .text "FR", .text "JP"]]
   | _ => []
 
 /-- Raw input plan: a scan feeding the direct-address dictionary grouper. -/
@@ -80,10 +80,10 @@ private def grouper (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let rows := r.execute data (.native)
   return shape && costOK && r.plan.validate sources == some [[.number], [.number]] &&
     rows == [[
-      [.str "DE", ⟨2, .number⟩],
+      [.text "DE", ⟨2, .number⟩],
       [.null, ⟨1, .number⟩],
-      [.str "US", ⟨2, .number⟩],
-      [.str "JP", ⟨1, .number⟩]
+      [.text "US", ⟨2, .number⟩],
+      [.text "JP", ⟨1, .number⟩]
     ]]
 
 set_option maxHeartbeats 800000 in

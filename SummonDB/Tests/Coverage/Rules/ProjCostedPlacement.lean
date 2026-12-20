@@ -177,7 +177,7 @@ set_option maxHeartbeats 4000000 in
 theorem sound :
     "proj.costed-placement" ∈ standardRegistry.rules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB),
-      (placeBeforeSpool.toPass "proj.costed-placement").run m |>.eval db = m.eval db) ∧
+      ((placeBeforeSpool.toPass "proj.costed-placement").run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
@@ -213,14 +213,14 @@ private def checkCalc (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
     (if enabled then r.cost == 950 && baseline == 1000 && r.cost < baseline
      else r.cost == baseline && baseline == 1000)
 
-/-- Actual selection: with the production rule enabled, the `.calc` rewrite is strictly
+/- Actual selection: with the production rule enabled, the `.calc` rewrite is strictly
 cheaper (950 < 1000) and `Optimizer.optimize` returns it. -/
 #guard checkCalc .exact true
 #guard checkCalc (.bounded 1) true
 #guard checkCalc (.hep 1) true
 #guard checkCalc .exact false
 
-/-- The optimizer enumerates the rewrite and `selected` is that candidate. -/
+/- The optimizer enumerates the rewrite and `selected` is that candidate. -/
 #guard Id.run do
   let q := request .exact true
   let some r := opt.optimize q | return false
@@ -233,7 +233,7 @@ cheaper (950 < 1000) and `Optimizer.optimize` returns it. -/
     offered.all fun x => x.price == 950 &&
     r.plan == stepCalc && r.cost == 950
 
-/-- Empty input table (same graph): the plan is still selected, output empty. -/
+/- Empty input table (same graph): the plan is still selected, output empty. -/
 #guard Id.run do
   let some r := opt.optimize (request .exact true) | return false
   return r.plan == stepCalc && r.execute (fun _ => []) == [[], [], []] && r.cost == 950
@@ -254,7 +254,7 @@ private def checkProj (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard checkProj (.hep 1) true
 #guard checkProj .exact false
 
-/-- Pin the exact offered plan and the actual winner for the tie case: the strict-narrowing
+/- Pin the exact offered plan and the actual winner for the tie case: the strict-narrowing
 `.project` rewrite is offered (in the enumeration) at equal price, and the input wins. -/
 #guard Id.run do
   let q := req inputProj .exact true

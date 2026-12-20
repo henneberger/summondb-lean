@@ -18,7 +18,7 @@ private def sortKeys : List SortKey := List.replicate 8 { col := 0 }
 
 private def outerPred : Pred := .gt (.col 0) (.lit 2)
 
-private def rules := decorrelationRules.filter (·.id == "subq.exists-limit")
+private def rules := Rules.Decorrelation.decorrelationRules.filter (·.id == "subq.exists-limit")
 
 private def opt : Optimizer :=
   { stats := { rows := fun name => if name == "lhs" then 5 else 100,

@@ -8,9 +8,9 @@ namespace SummonDB.Tests.Coverage.GraphMatrixTraverse
 open DAG Verification
 
 /-- The real production rule carrying the `graph.matrix-traverse` identifier. -/
-private def prodRule : Rule := (graphRules.find? fun r => r.id == "graph.matrix-traverse").get (by decide)
+private def prodRule : Rule := (Rules.Graph.graphRules.find? fun r => r.id == "graph.matrix-traverse").get (by decide)
 
-private def rules := graphRules.filter (·.id == "graph.matrix-traverse")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.matrix-traverse")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 10 },

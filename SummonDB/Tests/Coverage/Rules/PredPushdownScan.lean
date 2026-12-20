@@ -133,11 +133,11 @@ an identity. -/
 
 /-! ## 3. `Connector.offload` / `.localOffer` / `.offer` with abilities -/
 
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 400000 in
 /-- **Positive**: the site is named and the source advertises the `filter` ability, so
 `offload` hands the filter to the remote site, and the rows handed back are the filter
 result. -/
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 400000 in
 theorem offload_accepts :
     (connector.offload db (fun _ => table) (.filter p 0)).isSome = true ∧
     (connector.offload db (fun _ => table) (.filter p 0)).map (fun out => out.val) =
@@ -165,11 +165,11 @@ theorem offload_refuses_scan :
   unfold Connector.offload
   simp [Node.refs]
 
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 600000 in
 /-- **Local fallback**: the local offer filters the certified blocks exactly when the
 source advertises the `filter` ability, a site with no remote still filters the blocks,
 and the ability gate is not bypassed. -/
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 600000 in
 theorem offer_uses_source_blocks :
     (connector.offer db (fun _ => table) (.filter p 0)).map (fun out => out.val) =
       some expectedRows ∧
@@ -178,11 +178,11 @@ theorem offer_uses_source_blocks :
     (localOnly.offer db (fun _ => noFilter) (.filter p 0)).isNone = true := by
   decide
 
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 600000 in
 /-- **Near miss**: a predicate the remote site does not accept is not offloaded, yet the
 local block path still returns the correct filtered table; the unpushed table is visibly
 different from the pushed one, so the pushdown saves scanned rows. -/
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 600000 in
 theorem near_miss_predicate :
     (connector.offload db (fun _ => table) (.filter q 0)).isNone = true ∧
     (connector.offer db (fun _ => table) (.filter q 0)).map (fun out => out.val) =
@@ -202,10 +202,10 @@ theorem runNode_agrees (x : Execution) (pol : Policy) (offset : Nat) (d : DB)
     x.runNode pol offset d get n = n.exec d get :=
   Execution.runNode_correct x pol offset d get n
 
-/-- Concrete instantiation of the dispatcher on the pushed filter: with the connector,
-through the local block path, and with no connector at all. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
+/-- Concrete instantiation of the dispatcher on the pushed filter: with the connector,
+through the local block path, and with no connector at all. -/
 theorem runNode_concrete :
     evConnector.runNode {} 0 db (fun _ => table) (.filter p 0) = expectedRows ∧
     evLocalOnly.runNode {} 0 db (fun _ => table) (.filter p 0) = expectedRows ∧
@@ -213,10 +213,10 @@ theorem runNode_concrete :
     expectedRows = table.filter (test p) := by
   decide
 
-/-- **Negative**: a connector whose `source` is `none` offers nothing, so the dispatcher
-falls back to the batch path and still returns the same rows. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 400000 in
+/-- **Negative**: a connector whose `source` is `none` offers nothing, so the dispatcher
+falls back to the batch path and still returns the same rows. -/
 theorem blind_connector_falls_back :
     (blind.offer db (fun _ => table) (.filter p 0)).isNone = true ∧
     evBlind.runNode {} 0 db (fun _ => table) (.filter p 0) = expectedRows ∧

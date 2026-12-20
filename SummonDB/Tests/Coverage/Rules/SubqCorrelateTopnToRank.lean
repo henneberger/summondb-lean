@@ -93,7 +93,7 @@ private def db : DB := fun name =>
   if name == "states" then states else cities
 
 private def sources : Schemas :=
-  fun name => if name == "states" then some [.string] else some [.string, .number, .string]
+  fun name => if name == "states" then some [.text] else some [.text, .number, .text]
 
 /-! ### Explicit expected rows
 

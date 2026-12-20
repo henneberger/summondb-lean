@@ -86,7 +86,8 @@ private def choose (feedback : FeedbackSnapshot) :=
 theorem adjustedResult (o : Optimizer) (q : OptimizationRequest)
     (r : OptimizationResult o q) (s : FeedbackSnapshot) (h : o.feedback = some s) :
     r.resources = s.applyGuarded (Optimizer.planSignature r.plan r.policy)
-      (Physical.resources o.stats o.weights o.sizing r.plan r.policy) := by
+      (o.withUpdates r.plan r.policy r.selected.estimates
+        (Physical.resources o.stats o.weights o.sizing r.plan r.policy)) := by
   rw [OptimizationResult.resources, r.selected.resources_eq, Physical.Estimates.resources_eq,
     Optimizer.adjustResources, h]
   rfl

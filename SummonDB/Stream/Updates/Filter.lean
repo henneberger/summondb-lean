@@ -19,7 +19,7 @@ end Delta
 
 namespace Snapshot
 
-private theorem count_filter_eq (p : Row → Bool) (t : Table) (r : Row) :
+theorem count_filter_eq (p : Row → Bool) (t : Table) (r : Row) :
     ((t.filter p).count r : Int) = if p r then (t.count r : Int) else 0 := by
   induction t with
   | nil => simp

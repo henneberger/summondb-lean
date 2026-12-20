@@ -105,12 +105,12 @@ private def check (strategy : Strategy) (enabled : Bool) (db : DB) : Bool := Id.
     r.plan.roots.length == input.roots.length && r.plan.roots == input.roots &&
     (!enabled → names == 2)
 
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 8192 in
 /-- The concrete rewrite: both duplicated pre-filter masks collapse onto the spooled
     filtered segment; root order and repeated-root multiplicity are preserved, and the
     evaluated result is byte-identical on rows with NULLs/duplicates and on an empty
     segment. -/
-set_option maxHeartbeats 4000000 in
-set_option maxRecDepth 8192 in
 theorem regression :
     let out := MultiRoot.step (Rules.Materialization.resultCache.toPass "mat.result-cache") input
     out.eval data = input.eval data ∧

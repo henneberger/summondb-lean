@@ -65,10 +65,10 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- Independent concrete regression: the rewrite pins the exact output shape
-    (join carries the predicate, the filter node is gone) and output schemas. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent concrete regression: the rewrite pins the exact output shape
+    (join carries the predicate, the filter node is gone) and output schemas. -/
 theorem regression :
     (input pred).valid = true ∧
     (expected pred).valid = true ∧

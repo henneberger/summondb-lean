@@ -1,3 +1,4 @@
+import SummonDB.Rules.Schedule
 import SummonDB.Storage.Packed
 import SummonDB.Verification.Coverage
 
@@ -6,7 +7,7 @@ import SummonDB.Verification.Coverage
 
 Per-position bit-packed template string dictionary with layout-level pattern pruning.
 
-There is no logical rewrite rule registered for this topic: `standardRegistry.rules`
+There is no logical rewrite rule registered for this topic: `DAG.standardRegistry.rules`
 carries no such ID (see `absent` below, and `registry_shape` for the non-vacuity
 witness).  The production primitive is the columnar search index in
 `SummonDB.Storage.PackedIndex`:
@@ -53,8 +54,8 @@ theorem absent :
 /-- The registry is a real, non-empty registry that still contains the storage
 family rule, so the negative above is not vacuous. -/
 theorem registry_shape :
-    "storage.prewhere-order" ∈ standardRegistry.rules.map (·.id) ∧
-    standardRegistry.rules.length = standardRules.length := by decide
+    "storage.prewhere-order" ∈ DAG.standardRegistry.rules.map (·.id) ∧
+    DAG.standardRegistry.rules.length = standardRules.length := by decide
 
 /-! ## Fixtures: structured identifiers, NULLs and duplicates -/
 
@@ -151,40 +152,40 @@ set_option maxHeartbeats 800000 in
 set_option maxHeartbeats 800000 in
 #guard checkIndex ["45c48cce"] [2] true
 
+set_option maxHeartbeats 800000 in
 /-- Repeated roots and duplicated rows: both occurrences of a duplicated identifier
 survive, and the constant `'-'` separator positions of a UUID are matched literally. -/
-set_option maxHeartbeats 800000 in
 #guard checkIndex ["8f14e45f-ceea"] [0, 3] true
 set_option maxHeartbeats 800000 in
 #guard checkIndex ["8f14e45f-ceea-467f"] [0, 3] true
 
-/-- Two alternatives: both compatible prefixes contribute their rows. -/
 set_option maxHeartbeats 1200000 in
+/-- Two alternatives: both compatible prefixes contribute their rows. -/
 #guard checkIndex ["8f14e45f", "45c48cce"] [0, 2, 3] true
 
 /-! ### Layout-level pruning: patterns impossible for every position -/
 
+set_option maxHeartbeats 800000 in
 /-- No dictionary entry can start with these, so the dictionary rejects the whole
 block: the admitted id list is empty, and the residual row set is empty too. -/
-set_option maxHeartbeats 800000 in
 #guard checkIndex ["zzzzzzzz"] [] false
 set_option maxHeartbeats 800000 in
 #guard checkIndex ["8f14e45g"] [] false
 
+set_option maxHeartbeats 800000 in
 /-- A near miss: the required length exceeds every stored identifier, and a prefix one
 character too long rejects an otherwise present identifier. -/
-set_option maxHeartbeats 800000 in
 #guard checkIndex ["8f14e45f-ceea-467f-a6ff-1234567890abcd"] [] false
 set_option maxHeartbeats 800000 in
 #guard checkIndex ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] [] false
 
-/-- A pattern that is a strict *extension* of a stored identifier is also pruned. -/
 set_option maxHeartbeats 800000 in
+/-- A pattern that is a strict *extension* of a stored identifier is also pruned. -/
 #guard checkIndex ["45c48cce-2e2d-4fbd-aa1d-0c8f8f1d9f2a00"] [] false
 
+set_option maxHeartbeats 1200000 in
 /-- One compatible and one incompatible alternative: the block still yields the
 compatible rows only, so rejection is per pattern and not per block. -/
-set_option maxHeartbeats 1200000 in
 #guard checkIndex ["zzzzzzzz", "c9f0f895"] [1, 5] true
 
 /-! ### Layout path: one page per tablet, shared dictionary across segments -/
@@ -218,37 +219,37 @@ set_option maxHeartbeats 800000 in
 private def buried : Tablet :=
   ⟨"trace-a", 2, 0, #[ [id1], [id2], [id3] ], [0, 1, 2], (Std.HashMap.emptyWithCapacity.insert 0 1)⟩
 
+set_option maxHeartbeats 800000 in
 /-- A tombstone invalidates one occurrence in one segment only: the surviving rows of
 the layout are exactly the visible rows, and the dictionary still prunes nothing. -/
-set_option maxHeartbeats 800000 in
 #guard visibleRows 0 [buried] = [[id2], [id3]] &&
   (SearchQuery.asRows ((prefixQuery ["8f14e45f"]).ids (visibleRows 0 [buried])) ==
     explicitTable [])
 
 /-! ## Explicit sub-cases through the public dictionary entry point -/
 
-/-- `textHits` keeps every surviving row and never invents a hit for the NULL cell. -/
 set_option maxHeartbeats 800000 in
+/-- `textHits` keeps every surviving row and never invents a hit for the NULL cell. -/
 theorem null_never_matches :
     ((prefixQuery ["8f14e45f"]).count rows = 2) ∧
     ((prefixQuery [""]).count rows = 5) ∧
     (Pred.eval (.eq (.col 0) (.lit (Cell.text id1))) [idNull]).isNone := by decide
 
+set_option maxHeartbeats 800000 in
 /-- A residual filter restricts the admitted rows without disturbing the dictionary
 pruning decision. -/
-set_option maxHeartbeats 800000 in
 #guard (( { prefixQuery ["8f14e45f"] with residual := .eq (.col 0) (.lit (Cell.text id1)) } ).ids rows) =
   (prefixQuery ["8f14e45f"]).ids rows
 
+set_option maxHeartbeats 800000 in
 /-- The dictionary dimension scales with the block: a single-row block still admits and
 rejects correctly, and a block of one identifier yields exactly one hit. -/
-set_option maxHeartbeats 800000 in
 #guard (SearchQuery.asRows ((prefixQuery ["dead04"]).ids [[hexId]]) == explicitTable [0]) &&
   (SearchQuery.asRows ((prefixQuery ["dead05"]).ids [[hexId]]) == explicitTable [])
 
+set_option maxHeartbeats 800000 in
 /-- `Page.prepare` refuses a residual that contradicts the admitted stream, so the
 packed dictionary cannot be used to bypass the exactness certificate. -/
-set_option maxHeartbeats 800000 in
 #guard (Page.prepare .templates
     { prefixQuery ["8f14e45f"] with residual := .const false } rows 0).isNone
 
@@ -256,11 +257,11 @@ set_option maxHeartbeats 800000 in
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 6, selectivity := fun _ => 1000 },
-    registry := standardRegistry }
+    registry := DAG.standardRegistry }
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := plan (prefixQuery ["8f14e45f"]), sources, strategy,
-    disabled := if enabled then [] else standardRegistry.rules.map (·.id) }
+    disabled := if enabled then [] else DAG.standardRegistry.rules.map (·.id) }
 
 /-- `col.packed-template-dict` is not a logical rule, so enabling or disabling every
 registered rule leaves this plan untouched; the index is a physical offer. -/

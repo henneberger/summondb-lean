@@ -208,19 +208,19 @@ theorem regression_repeated_roots :
 private def tail : Graph :=
   [.union true 0 1, .values s1 [[2021]], .values s1 [[2020]]]
 
-/-- The rule prunes branch A and keeps the surviving branch B: the offered replacement
-is the single filter node `.filter p2021 1` (ref 1 = branch B, 2nd node of the tail). -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
+/-- The rule prunes branch A and keeps the surviving branch B: the offered replacement
+is the single filter node `.filter p2021 1` (ref 1 = branch B, 2nd node of the tail). -/
 theorem regression_offered :
     constraintExclusionRule.apply tail (.filter p2021 0) = ⟨[.filter p2021 1], 0⟩ := by
   decide
 
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 4096 in
 /-- Full plan after the pass: top filter becomes `.filter p2021 1`; the union and the
 unpruned branch A become unreachable from the root and `prune` replaces them with
 `.values [] []` (indices are preserved).  Root is `0`. -/
-set_option maxHeartbeats 4000000 in
-set_option maxRecDepth 4096 in
 theorem regression_step :
     MultiRoot.step pass input =
       ⟨[.filter p2021 1, .values [] [], .values s1 [[2021]], .values [] []], [0]⟩ := by

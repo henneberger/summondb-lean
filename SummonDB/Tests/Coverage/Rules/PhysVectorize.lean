@@ -175,9 +175,9 @@ theorem no_vectorize_rule :
     (standardRegistry.rules.map (·.id)).filter
       (fun id => id.contains "vector" || id.contains "compile") = [] := by decide
 
-/-- Explicit expected tables for the fixture plan, both backends. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 8192 in
+/-- Explicit expected tables for the fixture plan, both backends. -/
 theorem expected_tables :
     plan.eval data = expected
       ∧ onBackend.runNode default 0 data (fun _ => []) (.calc pred [double] 0)

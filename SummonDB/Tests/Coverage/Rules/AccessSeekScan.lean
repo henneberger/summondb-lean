@@ -309,11 +309,11 @@ theorem selectAccessPath_contract :
   score := estimateAccessCost {} 400 4 (inPred (.num 10) (.num 11)) .fullScan
   := (selectAccessPath_optimal {} caps 400 4 (inPred (.num 10) (.num 11))).1
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 /-- `access.seek-scan` is **not** a registered rule id: the standard registry, the whole
     `accessFamily`, and the certified `accessRules` fragment all lack it, while the two
     adjacent access rules are present. This is what justifies the missing `Evidence`. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
 theorem not_a_registered_rule :
     !(standardRegistry.rules.map (·.id)).contains "access.seek-scan" ∧
     !(accessFamily.map (·.id)).contains "access.seek-scan" ∧

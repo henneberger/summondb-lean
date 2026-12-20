@@ -85,9 +85,9 @@ theorem sound :
     refine ⟨r.typed, ?_, r.execute_typed hd backend⟩
     rw [r.execute_correct db backend, ← r.original]
 
-/-- Concrete regression pinning the rewritten DAG shape and validated schemas. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Concrete regression pinning the rewritten DAG shape and validated schemas. -/
 theorem regression :
     MultiRoot.step pass input = expected ∧
     (MultiRoot.step pass input).validate sources =

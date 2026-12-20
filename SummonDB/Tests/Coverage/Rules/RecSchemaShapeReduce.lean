@@ -1,11 +1,12 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.RecSchemaShapeReduce
-open DAG Verification
+open DAG Verification Rules.Graph
 
-private def rules := graphRules.filter (·.id == "rec.schema-shape-reduce")
+private def pass := Boundary.schemaReduce.toPass "rec.schema-shape-reduce"
+
+private def rules := Rules.Graph.graphRules.filter (·.id == "rec.schema-shape-reduce")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -20,8 +21,8 @@ private def edgeRows : Table := [[1, 2], [2, 3], [3, 1], [.null, 4], [4, .null]]
 private def seedRows : Table := [[1], [.null], [2], [2]]
 private def data : DB := fun name => if name == "edge" then edgeRows else seedRows
 
-private def spec (limit : Nat) : RepeatSpec :=
-  ⟨.eq (.col 0) (.col 1), [.col 1], false, limit⟩
+private def spec (limit : Nat) : Iteration :=
+  ⟨.eq (.col 0) (.lit 1), [.lit 3], false, limit⟩
 
 private def input (limit : Nat) : MultiRoot :=
   ⟨[.repeatUnion (spec limit) 0 1, .values seedSchema seedRows, .scan "edge"],
@@ -44,45 +45,40 @@ theorem registeredOnce : (standardRegistry.rules.filter (·.id == "rec.schema-sh
 
 theorem sound :
     "rec.schema-shape-reduce" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (Boundary.schemaReduce.run m).eval db = m.eval db) ∧
+    (∀ (m : MultiRoot) (db : DB), (pass.run m).eval db = m.eval db) ∧
     ∀ (limit : Nat) (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request limit strategy true)),
       db.Conforms sources →
       r.plan.validate sources = (request limit strategy true).plan.validate sources ∧
       r.execute db backend = (request limit strategy true).plan.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => Boundary.schemaReduce.preserves db m, ?_⟩
+  refine ⟨registered, fun m db => pass.preserves db m, ?_⟩
   intro limit strategy db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+  exact ⟨r.typed, r.execute_correct db backend, r.execute_typed hd backend⟩
 
 private def rewrites (limit : Nat) : Bool :=
-  let out := MultiRoot.step Boundary.schemaReduce (input limit)
+  let out := MultiRoot.step pass (input limit)
   out == reduced limit &&
-    out.validate sources == some [[.number], [.number], [.number]]
+    out.validate sources == some [seedSchema, edgeSchema, seedSchema]
 
 private def stays (limit : Nat) : Bool :=
-  let out := MultiRoot.step Boundary.schemaReduce (input limit)
+  let out := MultiRoot.step pass (input limit)
   out == untouched limit &&
-    out.validate sources == some [[.number], [.number], [.number]]
+    out.validate sources == some [seedSchema, edgeSchema, seedSchema]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem regression :
     rewrites 2 ∧ rewrites 3 ∧ rewrites 7 ∧
     stays 0 ∧ stays 1 ∧
-    (MultiRoot.step Boundary.schemaReduce (input 2)).validate sources =
-      some [[.number], [.number], [.number]] := by
+    (MultiRoot.step pass (input 2)).validate sources =
+      some [seedSchema, edgeSchema, seedSchema] := by
   decide
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem rewriteSchemaPinned :
-    let out := MultiRoot.step Boundary.schemaReduce (input 2)
-    out = reduced 2 ∧ out.tables = input 2 |>.tables ∧
-    out.roots = [0, 2, 0] ∧
-    (out.mul 0).limit = 1 := by
+    let out := MultiRoot.step pass (input 2)
+    out = reduced 2 ∧ out.graph.tail = (input 2).graph.tail ∧
+    out.roots = [0, 2, 0] ∧ out.graph.head? = some (.repeatUnion (spec 1) 0 1) := by
   decide
 
 private def check (limit : Nat) (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
@@ -91,8 +87,8 @@ private def check (limit : Nat) (strategy : Strategy) (enabled : Bool) : Bool :=
   let baseline := opt.objective (input limit)
   let costOK := if enabled && 1 < limit then r.cost < baseline else r.cost == baseline
   let expected := (input limit).eval data
-  return r.plan == plan && costOK && r.plan.validate sources == some [[.number], [.number], [.number]] &&
-    r.execute data (Execution.seq) == expected
+  return r.plan == plan && costOK && r.plan.validate sources == some [seedSchema, edgeSchema, seedSchema] &&
+    r.execute data == expected
 
 #guard check 2 .exact true
 #guard check 3 .exact true
@@ -106,23 +102,24 @@ private def check (limit : Nat) (strategy : Strategy) (enabled : Bool) : Bool :=
 #guard check 1 .exact true
 #guard check 0 .exact true
 
-#guard Boundary.schemaReduce.match? (.repeatUnion (spec 2) 0 1) = true
-#guard Boundary.schemaReduce.match? (.repeatUnion (spec 1) 0 1) = false
-#guard Boundary.schemaReduce.match? (.repeatUnion (spec 0) 0 1) = false
-#guard Boundary.schemaReduce.match? (.scan "edge") = false
+#guard pass.run (MultiRoot.single [.scan "edge"]) == MultiRoot.single [.scan "edge"]
 
-private def expectedRows : List Table := [input 2 |>.eval data |>.length] |> fun _ =>
-  (input 2).eval data
+private def expectedRows : List Table :=
+  let rows : Table := [[1], [.null], [2], [3]]
+  [rows, edgeRows, rows]
 
 #guard (input 2).eval data = (reduced 2).eval data
 #guard (input 3).eval data = (reduced 3).eval data
 #guard (input 1).eval data = (untouched 1).eval data
 #guard (input 0).eval data = (untouched 0).eval data
 #guard (input 2).eval data = expectedRows
-#guard data.Conforms sources
+theorem dataConforms : data.Conforms sources := by
+  intro name schema h
+  by_cases hn : name == "edge" <;> simp [sources, hn] at h <;> subst schema <;>
+    unfold Table.Conforms <;> simp [data, hn] <;> decide
 
 def evidence : Evidence :=
-  ⟨"rec.schema-shape-reduce", ``Boundary.schemaReduceRule, ``sound, ``Optimizer.optimize,
+  ⟨"rec.schema-shape-reduce", ``Boundary.schemaReduce, ``sound, ``Optimizer.optimize,
    ``regression,
    "Schema-shape recursion reduction pinning repeatUnion limit above one to the limit-one form on a shared scan with repeated roots, NULLs, duplicates and an unchained edge relation"⟩
 

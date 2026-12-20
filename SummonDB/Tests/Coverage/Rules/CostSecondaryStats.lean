@@ -156,10 +156,29 @@ theorem regression :
 #guard emptyProvider.effectiveProvenance "orders" primaryProv == primaryProv
 #guard provider.isUsable "orders" && !staleProvider.isUsable "orders" && !emptyProvider.isUsable "orders"
 
+private def checkE2E (strategy : Strategy) (prov : SecondaryStatsProvider) (expectRows : Nat) : Bool := Id.run do
+  let m : DAG.MultiRoot := ⟨[.scan "orders"], [0, 0]⟩
+  let opt : Optimizer :=
+    { stats := prov.applyToStats base, registry := (Registry.create []).get (by decide) }
+  let req : OptimizationRequest :=
+    { plan := m, sources := fun _ => some [.number], strategy }
+  let some r := opt.optimize req | return false
+  let d : DB := fun _ => [[1], [2], [.null], [2]]
+  return opt.stats.rows "orders" == expectRows &&
+    r.execute d == [d "orders", d "orders"] &&
+    r.plan.validate req.sources == m.validate req.sources &&
+    r.cost <= opt.objective m
+
+#guard checkE2E .exact provider 42000
+#guard checkE2E (.bounded 1) provider 42000
+#guard checkE2E (.hep 1) provider 42000
+#guard checkE2E .exact staleProvider 1000000
+#guard checkE2E .exact emptyProvider 1000000
+
 def evidence : Evidence :=
-  ⟨"cost.secondary-stats", ``SecondaryStatsProvider.effectiveRows, ``sound, ``SecondaryStatsProvider.applyToStats,
+  ⟨"cost.secondary-stats", ``SecondaryStatsProvider.effectiveRows, ``sound, ``Optimizer.optimize,
    ``regression,
-   "Secondary-engine NDV and rows overrides drive costing with stale and empty fallback to primary statistics"⟩
+   "Secondary-engine NDV and rows overrides drive Optimizer.optimize costing and execute with stale and empty fallback to primary statistics"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

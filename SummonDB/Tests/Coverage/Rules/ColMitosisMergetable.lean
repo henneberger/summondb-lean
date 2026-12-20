@@ -108,10 +108,10 @@ private def mergedRows : Table :=
 
 private def globalRows : Table := spec.run (part0 ++ part1)
 
-/-- Registered Mergetable pushdown really applies: the two-phase shape and the
-    globally-grouped shape agree on rows for the partitioned input. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- Registered Mergetable pushdown really applies: the two-phase shape and the
+    globally-grouped shape agree on rows for the partitioned input. -/
 theorem pushdown_agrees :
     spec.finalRollup.run (spec.run part0 ++ spec.run part1) =
       spec.run (part0 ++ part1) ∧
@@ -157,10 +157,10 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 private def emptyPart : DB := fun name =>
   if name == "part0" then [] else if name == "part1" then part1 else []
 
-/-- One empty slice must not change the merged result: the rollup over the
-    concatenation is the same as the global aggregate over the non-empty slice. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- One empty slice must not change the merged result: the rollup over the
+    concatenation is the same as the global aggregate over the non-empty slice. -/
 theorem empty_partition :
     spec.finalRollup.run (spec.run [] ++ spec.run part1) = spec.run part1 ∧
     globalShape.eval emptyPart = [spec.run part1] ∧
@@ -190,10 +190,10 @@ private def checkShared : Bool := Id.run do
 private def distPlan : MultiRoot :=
   ⟨[.exchange .single 0, .union true 0 1, .exchange .single 0, .scan "part0"], [0, 1, 0]⟩
 
-/-- Positive and negative boundaries for `hasCompatibleDistribution`: only a matching
-    distribution `d` on the union branch is compatible, and `sortExchange` matches too. -/
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 2048 in
+/-- Positive and negative boundaries for `hasCompatibleDistribution`: only a matching
+    distribution `d` on the union branch is compatible, and `sortExchange` matches too. -/
 theorem distribution_boundary :
     hasCompatibleDistribution .single (.exchange .single 0) = true ∧
     hasCompatibleDistribution .single (.sortExchange .single [] 0) = true ∧
@@ -217,9 +217,9 @@ private def checkDist (enabled : Bool) : Bool := Id.run do
 #guard checkDist true
 #guard checkDist false
 
-/-- Explicit regression of the distribution guard, independently computed. -/
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 2048 in
+/-- Explicit regression of the distribution guard, independently computed. -/
 theorem regression :
     hasCompatibleDistribution .single (.exchange .single 0) = true ∧
     hasCompatibleDistribution .single (.exchange .broadcast 0) = false ∧

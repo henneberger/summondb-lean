@@ -75,9 +75,9 @@ set_option maxHeartbeats 4000000 in
 theorem registered :
     "graph.limit-before-count" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- The pinned rewritten graph and the repeated-root output schema. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- The pinned rewritten graph and the repeated-root output schema. -/
 theorem regression_shape :
     calcRewritten gtPred 3 = [.calc gtPred [constExpr] 0, .aggregate countSpec 0,
         .sort [] 0 (some 3) 1, .values [] [], .scan "edge"] ∧
@@ -88,10 +88,10 @@ theorem regression_shape :
     (projOut gtPred 3).validate sources = some [countSchema, countSchema] := by
   decide
 
-/-- Independent expected rows from the pinned input (`COUNT(*) = 4`): `COUNT(*) > 2`
-    holds, `COUNT(*) < 3` fails; results repeat once per root. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent expected rows from the pinned input (`COUNT(*) = 4`): `COUNT(*) > 2`
+    holds, `COUNT(*) < 3` fails; results repeat once per root. -/
 theorem rows_pinned :
     (calcIn gtPred).eval data = [[Cell.num 1], [Cell.num 1]] ∧
     (calcOut gtPred 3).eval data = [[Cell.num 1], [Cell.num 1]] ∧

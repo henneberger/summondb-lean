@@ -17,6 +17,7 @@ import SummonDB.Verification.Coverage
 -- real primitive: a lexical-dictionary lookup join whose accepted key domain is the
 -- closed type `Cell.scalar (.text "")`, whose postings come from an index directory with
 -- duplicate keys, and whose unmatched, non-text and `NULL` probes must not produce rows.
+-/
 
 open SummonDB DAG Storage.AdvancedIndex Storage.AdvancedJoin
 
@@ -47,11 +48,11 @@ theorem acceptedKey_iff_scalar_text (k : Cell) :
 /-- Reference `users` table (`user_id` in column `0`, `tier` in column `1`).
 Keys repeat and a `NULL` key is present, as a terms dictionary must tolerate. -/
 def usersRows : Table :=
-  [ [.scalar (.text "amy"), .scalar (.int 1)]
-  , [.scalar (.text "bo"), .scalar (.int 2)]
-  , [.scalar (.text "amy"), .scalar (.int 3)]
-  , [.null, .scalar (.int 4)]
-  , [.scalar (.text "cy"), .scalar (.int 5)] ]
+  [ [.scalar (.text "amy"), .scalar (.num 1)]
+  , [.scalar (.text "bo"), .scalar (.num 2)]
+  , [.scalar (.text "amy"), .scalar (.num 3)]
+  , [.null, .scalar (.num 4)]
+  , [.scalar (.text "cy"), .scalar (.num 5)] ]
 
 /-- The index directory: term dictionary (`keys`/`offsets`) plus posting lists (`hits`). -/
 def users : Directory := Directory.build 0 usersRows
@@ -60,12 +61,12 @@ def users : Directory := Directory.build 0 usersRows
 unmatched text key. `e.user_id` is column `0`; the batch also carries `e.event_id` in
 column `1`. -/
 def eventsRows : Table :=
-  [ [.scalar (.text "bo"), .scalar (.int 100)]
-  , [.scalar (.text "amy"), .scalar (.int 101)]
-  , [.scalar (.text "zed"), .scalar (.int 102)]
-  , [.null, .scalar (.int 103)]
-  , [.scalar (.int 7), .scalar (.int 104)]
-  , [.scalar (.text "amy"), .scalar (.int 105)] ]
+  [ [.scalar (.text "bo"), .scalar (.num 100)]
+  , [.scalar (.text "amy"), .scalar (.num 101)]
+  , [.scalar (.text "zed"), .scalar (.num 102)]
+  , [.null, .scalar (.num 103)]
+  , [.scalar (.num 7), .scalar (.num 104)]
+  , [.scalar (.text "amy"), .scalar (.num 105)] ]
 
 /-- The predicate of the bulk terms-dictionary lookup: batch column `0` (`e.user_id`)
 against reference column `0` (`u.user_id`), which is column `width + directory.col`
@@ -80,11 +81,11 @@ probes match, and every matching reference row (including both `"amy"` rows) is 
 in probe order then posting order. The unmatched `"zed"`, the `NULL` probe and the numeric
 probe contribute nothing, and no outer row is null-padded. -/
 def expected : Table :=
-  [ [.scalar (.text "bo"), .scalar (.int 100), .scalar (.text "bo"), .scalar (.int 2)]
-  , [.scalar (.text "amy"), .scalar (.int 101), .scalar (.text "amy"), .scalar (.int 1)]
-  , [.scalar (.text "amy"), .scalar (.int 101), .scalar (.text "amy"), .scalar (.int 3)]
-  , [.scalar (.text "amy"), .scalar (.int 105), .scalar (.text "amy"), .scalar (.int 1)]
-  , [.scalar (.text "amy"), .scalar (.int 105), .scalar (.text "amy"), .scalar (.int 3)] ]
+  [ [.scalar (.text "bo"), .scalar (.num 100), .scalar (.text "bo"), .scalar (.num 2)]
+  , [.scalar (.text "amy"), .scalar (.num 101), .scalar (.text "amy"), .scalar (.num 1)]
+  , [.scalar (.text "amy"), .scalar (.num 101), .scalar (.text "amy"), .scalar (.num 3)]
+  , [.scalar (.text "amy"), .scalar (.num 105), .scalar (.text "amy"), .scalar (.num 1)]
+  , [.scalar (.text "amy"), .scalar (.num 105), .scalar (.text "amy"), .scalar (.num 3)] ]
 
 /-- The plan the topic describes: a `LEFT JOIN` of the streaming batch against the
 indexed reference table on a single-column equality. -/
@@ -108,15 +109,15 @@ theorem terms_lookup_eq_join :
 form: the terms dictionary deduplicates the probe keys before seeking. -/
 theorem terms_lookup_dedup_probe :
     Lookup.terms 0 2
-      [ [.scalar (.text "amy"), .scalar (.int 1)]
-      , [.scalar (.text "amy"), .scalar (.int 2)] ]
+      [ [.scalar (.text "amy"), .scalar (.num 1)]
+      , [.scalar (.text "amy"), .scalar (.num 2)] ]
       (Directory.build 0 usersRows) =
     Lookup.terms 0 2
-      [[.scalar (.text "amy"), .scalar (.int 1)]]
+      [[.scalar (.text "amy"), .scalar (.num 1)]]
       (Directory.build 0 usersRows) ∧
     (Lookup.terms 0 2
-      [ [.scalar (.text "amy"), .scalar (.int 1)]
-      , [.scalar (.text "amy"), .scalar (.int 2)] ]
+      [ [.scalar (.text "amy"), .scalar (.num 1)]
+      , [.scalar (.text "amy"), .scalar (.num 2)] ]
       (Directory.build 0 usersRows)).isSome := by
   decide
 
@@ -129,9 +130,9 @@ theorem terms_lookup_empty_batch :
 yields no rows: the lookup does not fail and does not emit outer null-padding. -/
 theorem terms_lookup_no_accepted_keys :
     (Lookup.terms 0 2
-      [ [.null, .scalar (.int 1)]
-      , [.scalar (.int 7), .scalar (.int 2)] ] users).map (fun l => l.result) = some [] ∧
-    (acceptedKey (.null) = false ∧ acceptedKey (.scalar (.int 7)) = false) := by
+      [ [.null, .scalar (.num 1)]
+      , [.scalar (.num 7), .scalar (.num 2)] ] users).map (fun l => l.result) = some [] ∧
+    (acceptedKey (.null) = false ∧ acceptedKey (.scalar (.num 7)) = false) := by
   decide
 
 /-- An empty reference table: the dictionary has no terms, so every probe misses. -/

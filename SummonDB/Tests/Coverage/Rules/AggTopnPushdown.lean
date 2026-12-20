@@ -80,10 +80,10 @@ theorem regression :
     (MultiRoot.step (groupTopKey.toPass "agg.groupby-top-key") input).validate sources =
       some expectedSchemas := by decide
 
-/-- The rule's own guard: the accepted witness carries a `LIMIT`, an off-by-one (no
-`LIMIT`) and a sort that does not target the grouping key are near misses. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- The rule's own guard: the accepted witness carries a `LIMIT`, an off-by-one (no
+`LIMIT`) and a sort that does not target the grouping key are near misses. -/
 theorem not_applicable :
     ¬ (MultiRoot.step (groupTopKey.toPass "agg.groupby-top-key")
         ⟨[.sort key 0 none 0, .aggregate aggSpec 0, .scan "orders"], [0, 2, 0]⟩ =

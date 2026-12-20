@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.GraphLabelScanJoin
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "graph.label-scan-join")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.label-scan-join")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

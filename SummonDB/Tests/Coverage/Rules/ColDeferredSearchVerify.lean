@@ -91,11 +91,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem registered : "access.prewhere-split" ∈ standardRegistry.rules.map (·.id) := by decide
 
+set_option maxHeartbeats 2000000 in
 /-- The staged plan is exactly the prewhere split: cheap stage fed by the scan, residual
     stage fed by the cheap stage, roots unchanged. No rule in the registry produces a
     candidate-filter plus deferred-verification pair, so this is the real production
     behaviour being certified here. -/
-set_option maxHeartbeats 2000000 in
 theorem split_substitution :
     DAG.prewhereSplitRule.apply
       [Node.scan "t", Node.filter cond 1, Node.filter p 0] (.filter cond 2) = ⟨[], 0⟩ ∨
@@ -109,10 +109,10 @@ set_option maxHeartbeats 2000000 in
 theorem isLead_and_staged : DAG.isPrewhereLead p = true ∧ staged.roots = input.roots ∧
     staged.graph.length = input.graph.length + 1 := by decide
 
+set_option maxHeartbeats 2000000 in
 /-- The residual stage runs only on the rows surviving the cheap stage: the fixture has
     seven rows, the cheap `col 0 = 5` candidate filter keeps exactly four, and the deferred
     residual stage is the only part that ever inspects `col 1`. -/
-set_option maxHeartbeats 2000000 in
 theorem candidates : (data "t").length = 7 ∧ candidateCount = 4 ∧
     residualOnlyOnSurvivors = true ∧
     wantRow0 = (data "t").filter (fun r => test cond r) := by decide

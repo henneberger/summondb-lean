@@ -25,7 +25,7 @@ registry; no substitute registry entries are introduced.
 /-! ## Production registry slice -/
 
 private def rules : List Rule :=
-  decorrelationRules.filter (·.id == "subq.in-to-exists")
+  Rules.Decorrelation.decorrelationRules.filter (·.id == "subq.in-to-exists")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -76,7 +76,7 @@ private def data : DB := fun name =>
 private def params : List Nat :=
   data "emp" |>.filterMap fun row =>
     match row[1]? with
-    | some (.number n) => some n
+    | some (.num n) => some n
     | _ => none
 
 /-- Independent concrete expectation of the outer scan read for the two shared roots,
@@ -84,18 +84,18 @@ and of the inner table for a single parameter value `d`. -/
 private def innerRowsFor (d : Nat) : Table :=
   data "emp" |>.filter fun row =>
     match row[1]? with
-    | some (.number n) => n == d
+    | some (.num n) => n == d
     | _ => false
 
 private def probeResult (d : Nat) : Table :=
-  if (innerRowsFor d).isEmpty then [] else [[.number 0]]
+  if (innerRowsFor d).isEmpty then [] else [[.num 0]]
 
 /-- Independent concrete expectation for the whole plan: root 0 answers the probe per
 outer row's department, roots 1 and 2 are the identical shared outer scan. -/
 private def expectedRoots : List Table :=
   [data "emp" |>.flatMap fun row =>
      match row[1]? with
-     | some (.number n) => probeResult n
+     | some (.num n) => probeResult n
      | _ => [],
    data "emp",
    data "emp"]
@@ -204,7 +204,7 @@ private def nearMiss (db : DB) (enabled : Bool) : Bool := Id.run do
     r.execute_typed db (by intro name _; simp [sources]) .model ==
       if enabled then [data "emp" |>.flatMap fun row =>
                         match row[1]? with
-                        | some (.number n) => probeResult n
+                        | some (.num n) => probeResult n
                         | _ => [], data "emp", data "emp"]
       else expectedRoots
 
@@ -228,7 +228,7 @@ scan roots retain the full table. -/
   (expectedRoots[0]?.map (fun t => t.length)) == some
     ((data "emp" |>.flatMap fun row =>
        match row[1]? with
-       | some (.number n) => probeResult n
+       | some (.num n) => probeResult n
        | _ => []).length)
 
 def evidence : Evidence :=

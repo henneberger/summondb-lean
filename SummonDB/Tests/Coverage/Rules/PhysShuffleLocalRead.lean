@@ -74,10 +74,10 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- Independent regression: rule selection on concrete shapes, including the near misses
-    that must be refused by the `physical.exchange` descriptor. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent regression: rule selection on concrete shapes, including the near misses
+    that must be refused by the `physical.exchange` descriptor. -/
 theorem regression :
     exchangeElimRule.apply input.graph (.exchange (.hash [0]) 0) =
       .keep (.exchange (.hash [0]) 1) ∧

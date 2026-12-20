@@ -71,11 +71,11 @@ theorem shared_state_sound :
 
 /-! ## 2. Every distinct aggregate over that argument agrees on the state -/
 
+set_option maxHeartbeats 1000000 in
 /-- Inside one grouping the calls over the shared argument apply different
     aggregate functions to the same deduplicated state: `COUNT(DISTINCT u)` is 2
     (values 2 and 3, NULL dropped), the filtered count is 1, and
     `SUM(DISTINCT u)` is 2 + 3 = 5. -/
-set_option maxHeartbeats 1000000 in
 theorem one_shared_state :
     Grouping.run { keys := [.col 0], calls := calls }
       [[1, 2, 1], [1, 2, 0], [1, 3, 1], [1, .null, 1], [1, .null, 0]] =
@@ -133,10 +133,10 @@ private def expectedPlan : MultiRoot :=
     .aggregate { keys := [], calls := [{ fn := .count }] } 1,
     .scan "items"], [0, 1]⟩
 
+set_option maxHeartbeats 1000000 in
 /-- The registered rule extracts the DISTINCT call into its own grouping over the
     same input — one distinct-state operator — and reads it back through a cross
     join instead of alternating state per call. -/
-set_option maxHeartbeats 1000000 in
 theorem distinct_split_extracts_state :
     MultiRoot.step distinctSplit input = expectedPlan := by decide
 

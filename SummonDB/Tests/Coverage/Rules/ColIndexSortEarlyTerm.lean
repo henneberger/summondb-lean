@@ -173,9 +173,9 @@ private def checkDup (strategy : Strategy) : Bool := Id.run do
     r.plan.validate (request strategy true).sources ==
       some [[.number, .number, .number]]
 
-/-- Regression pins the exact rewrite shape for the production rule. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Regression pins the exact rewrite shape for the production rule. -/
 theorem regression :
     (MultiRoot.step (indexSortEarlyTerm sortOrder limit filterPred) input).plan ==
       expected.plan ∧

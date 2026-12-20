@@ -57,10 +57,10 @@ set_option maxHeartbeats 4000000 in
 theorem registered_isolated :
     (rules.map (·.id)).contains "proj.literal-lifting" = true ∧ rules.length = 1 := by decide
 
-/-- The production expansion on the single spool node pointed at the wide projection
-    yields the restore/spool/narrow triple with output offset 0. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The production expansion on the single spool node pointed at the wide projection
+    yields the restore/spool/narrow triple with output offset 0. -/
 theorem offered :
     (literalLiftingExpansion.apply [.project [.lit 7, .col 0, .lit 8, .col 0] 0, .scan "items"]
         (.tableSpool 0)).nodes =
@@ -76,10 +76,10 @@ theorem offered :
          narrow.length == 2 && restore.length == 4 && narrow.length < 4
      | none => false) = true := by decide
 
-/-- `Optimizer.optimize` only runs registered rules; assert the rule is actually present
-    in the isolated production registry used by the optimizer above. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- `Optimizer.optimize` only runs registered rules; assert the rule is actually present
+    in the isolated production registry used by the optimizer above. -/
 theorem optimizer_registry :
     (opt.registry.rules.map (·.id)) = ["proj.literal-lifting"] := by decide
 

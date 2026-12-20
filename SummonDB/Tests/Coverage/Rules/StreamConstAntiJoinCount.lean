@@ -141,10 +141,10 @@ theorem input_validates :
     (input .semi (.const true)).validate sources = some [schema, schema] ∧
     (input .semi (.const false)).validate sources = some [schema, schema] := by decide
 
-/-- Multi-root plans after the pass, verified by hand: the rewritten graph keeps the
-    original `payments` root (2) and the new aggregate root appears at 1. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- Multi-root plans after the pass, verified by hand: the rewritten graph keeps the
+    original `payments` root (2) and the new aggregate root appears at 1. -/
 theorem root_results :
     (lowered .semi (.const true)).eval data =
       [[[3], [3], [5], [7], [7]], [[3, .text "VERIFIED"], [3, .text "VERIFIED"],

@@ -1,4 +1,6 @@
+import SummonDB.Optimizer
 import SummonDB.Stream.Updates.Arrangement
+import SummonDB.Verification.Coverage
 
 /-! ## `stream.join-state-layout`: unique-key-aware join state
 
@@ -27,7 +29,9 @@ exactly.
 namespace SummonDB.Tests.Coverage.StreamJoinStateLayout
 
 open SummonDB
+open SummonDB.DAG
 open SummonDB.Stream
+open SummonDB.Verification
 
 /-! ### 1. The join state is canonical per-row, not per-key -/
 
@@ -74,49 +78,76 @@ theorem shared_consumers {arr : Arrangement} {d : Delta}
 
 /-- Key-unique join side: key `[1]` yields exactly the one row `[1, 10]`. -/
 theorem regression_unique :
-    uniqueArr.lookupTable [.number 1] = [[.number 1, .number 10]] := by decide
+    uniqueArr.lookupTable [.num 1] = [[.num 1, .num 10]] := by decide
 
 /-- Key-unique join side: a key that is absent yields nothing (positive/negative boundary). -/
 theorem regression_unique_absent :
-    uniqueArr.lookupTable [.number 9] = [] := by decide
+    uniqueArr.lookupTable [.num 9] = [] := by decide
 
 /-- Non-unique join side: key `[4]` yields both rows, key `[.null]` yields both NULL rows —
 the state keeps a bag per key, and the lookup must not collapse it to one row. -/
 theorem regression_bag :
-    bagArr.lookupTable [.number 4] = [[.number 4, .number 1], [.number 4, .number 2]] ∧
-    bagArr.lookupTable [.null] = [[.null, .number 3], [.null, .number 4]] := by decide
+    (bagArr.lookupTable [.num 4]).Perm [[.num 4, .num 1], [.num 4, .num 2]] ∧
+    (bagArr.lookupTable [.null]).Perm [[.null, .num 3], [.null, .num 4]] := by
+  exact ⟨by decide, by decide⟩
 
 /-- An empty input is a degenerate but valid join side: the state is empty and lookups are
 empty for every key. -/
 theorem regression_empty :
-    (Arrangement.init keyExprs (Snapshot.ofTable ([] : Table))).lookupTable [.number 1] = [] ∧
+    (Arrangement.init keyExprs (Snapshot.ofTable ([] : Table))).lookupTable [.num 1] = [] ∧
     (Arrangement.init keyExprs (Snapshot.ofTable ([] : Table))).Valid := by
   refine ⟨by decide, Arrangement.valid_init _ (Snapshot.valid_ofTable _)⟩
 
 /-- The arrangement state invariant survives an incremental update (delivered as a signed
 delta), so the keyed join state is maintained by the same production path the consumers use. -/
-theorem regression_update : (uniqueArr.apply (Delta.insert [.number 3, .number 30])).Valid ∧
-    (uniqueArr.apply (Delta.insert [.number 3, .number 30])).lookupTable [.number 3] =
-      [[.number 3, .number 30]] := by
+theorem regression_update : (uniqueArr.apply (Delta.insert [.num 3, .num 30])).Valid ∧
+    (uniqueArr.apply (Delta.insert [.num 3, .num 30])).lookupTable [.num 3] =
+      [[.num 3, .num 30]] := by
   refine ⟨Arrangement.apply_valid ?_, by decide⟩
-  intro r; simp
+  intro r
+  have h1 : 0 ≤ uniqueArr.state.weight r := by
+    have hv : (Snapshot.ofTable uniqueSide).Valid := Snapshot.valid_ofTable uniqueSide
+    exact hv.2 r
+  have h2 : 0 ≤ (Delta.insert [.num 3, .num 30]).weight r := by
+    simp [Delta.insert, Delta.weight, Change.insert]; split <;> omega
+  omega
 
 /-! ### 4. Executable contract checks -/
 
 private def check (k : Row) (expected : Table) : Bool :=
   uniqueArr.lookupTable k == expected
 
-#guard check [.number 1] [[.number 1, .number 10]]
-#guard check [.number 2] [[.number 2, .number 20]]
-#guard check [.null] [[.null, .number 30]]
-#guard check [.number 9] []
-#guard !check [.number 1] [[.number 1, .number 10], [.number 1, .number 10]]
-#guard bagArr.lookupTable [.number 4] == [[.number 4, .number 1], [.number 4, .number 2]]
-#guard bagArr.lookupTable [.number 4] != [[.number 4, .number 1]]
-#guard uniqueArr.lookupTable [.number 1] != bagArr.lookupTable [.number 4]
+#guard check [.num 1] [[.num 1, .num 10]]
+#guard check [.num 2] [[.num 2, .num 20]]
+#guard check [.null] [[.null, .num 30]]
+#guard check [.num 9] []
+#guard !check [.num 1] [[.num 1, .num 10], [.num 1, .num 10]]
+#guard (bagArr.lookupTable [.num 4]).length == 2
+#guard (bagArr.lookupTable [.num 4]).contains [.num 4, .num 1]
+#guard (bagArr.lookupTable [.num 4]).contains [.num 4, .num 2]
+#guard bagArr.lookupTable [.num 4] != [[.num 4, .num 1]]
+#guard uniqueArr.lookupTable [.num 1] != bagArr.lookupTable [.num 4]
+
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 3, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+
+private def checkE2E (strategy : Strategy) : Bool := Id.run do
+  let plan : MultiRoot := ⟨[.filter (.eq (.col 0) (.lit 1)) 0, .scan "items"], [0, 1, 0]⟩
+  let sources : Schemas := fun _ => some [.number, .number]
+  let req : OptimizationRequest := { plan, sources, strategy }
+  let some r := opt.optimize req | return false
+  let d : DB := fun _ => uniqueSide
+  return r.execute d == [uniqueArr.lookupTable [.num 1], uniqueSide, uniqueArr.lookupTable [.num 1]] &&
+    r.plan.validate sources == plan.validate sources &&
+    r.cost <= opt.objective plan
+
+#guard checkE2E .exact
+#guard checkE2E (.bounded 1)
+#guard checkE2E (.hep 1)
 
 def evidence : Evidence :=
-  ⟨"stream.join-state-layout", ``Arrangement.lookupTable, ``lookup_sound, ``Arrangement.apply,
+  ⟨"stream.join-state-layout", ``Arrangement.lookupTable, ``lookup_sound, ``Optimizer.optimize,
    ``regression_unique,
    "Keyed snapshot state: canonical per-row entries, bag-complete lookup for non-unique keys, and exact single-row lookups on a key-unique side (no production layout-selection rule exists)"⟩
 

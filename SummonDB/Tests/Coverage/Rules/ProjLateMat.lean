@@ -12,11 +12,11 @@ private def opt : Optimizer :=
 
 private def sources : Schemas := fun _ => some [.number, .number, .number]
 
-private def wide : Schema := [.number, .string]
+private def wide : Schema := [.number, .scalar .text]
 
 private def data : DB := fun _ =>
-  [[4, 2, .string "d"], [1, 8, .string "a"], [3, 5, .string "c"],
-   [2, 3, .string "b"], [1, 8, .string "a"], [.null, 1, .string "e"]]
+  [[4, 2, .text "d"], [1, 8, .text "a"], [3, 5, .text "c"],
+   [2, 3, .text "b"], [1, 8, .text "a"], [.null, 1, .text "e"]]
 
 /-- Project a sort: keeps only the sort key and one payload-style expression. -/
 private def es : List Expr := [.col 0, .col 2]
@@ -32,7 +32,7 @@ private def lifted : MultiRoot :=
   ⟨[.project es 0, .sort [{ col := 0 }, { col := 1 }] 1 (some 3) 0, .scan "rows"], [0, 2, 0]⟩
 
 private def expectedRows : Table :=
-  [[3, .string "c"], [4, .string "d"], [1, .string "a"]]
+  [[3, .text "c"], [4, .text "d"], [1, .text "a"]]
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input, sources, strategy,
@@ -145,9 +145,9 @@ private def checkDisabled (strategy : Strategy) : Bool := Id.run do
 preserves the empty result. -/
 private def emptyData : DB := fun _ => []
 
-private def dupData : DB := fun _ => [[1, 2, .string "x"], [1, 2, .string "x"], [0, 9, .string "y"]]
+private def dupData : DB := fun _ => [[1, 2, .text "x"], [1, 2, .text "x"], [0, 9, .text "y"]]
 
-private def dupExpected : Table := [[1, .string "x"], [1, .string "x"]]
+private def dupExpected : Table := [[1, .text "x"], [1, .text "x"]]
 
 set_option maxHeartbeats 2000000 in
 private def edgeCases : Bool := Id.run do

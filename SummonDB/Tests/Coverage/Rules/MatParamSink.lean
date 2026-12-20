@@ -6,7 +6,7 @@ namespace SummonDB.Tests.Coverage.MatParamSink
 open DAG Verification
 
 private def rules :=
-  materializationRules.filter (·.id == "mat.param-sink") ++
+  materializationFamily.filter (·.id == "mat.param-sink") ++
     normalizationRules.filter (·.id == "predicate.empty")
 
 private def opt : Optimizer :=
@@ -31,9 +31,9 @@ private def expectedPlan (v : Value) : MultiRoot :=
 
 private def expectedRows (v : Value) : List Table :=
   let rows := (data "sales").filter (fun r => r.all (fun
-    | .number n => n == v.1
+    | .num n => n == v.1
     | .null => false))
-  if rows.isEmpty then [[.null]] else [[.number (rows.foldl (· + ·) 0)]]
+  if rows.isEmpty then [[.null]] else [[.num (rows.foldl (· + ·) 0)]]
 
 private def request (v : Value) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input v, sources, strategy,
@@ -63,7 +63,7 @@ theorem sound :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
-private def witness : Value := .number 4
+private def witness : Value := .num 4
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
@@ -82,7 +82,7 @@ private def check (strategy : Strategy) (enabled : Bool) (v : Value) : Bool := I
     r.execute data == expectedRows v ++ [expectedRows v] ++ ([data "sales"] : List Table) &&
     r.plan.validate sources == some [[.number], [.number], [.number]]
 
-private def values : List Value := [.number 4, .number 9, .number 1, .null]
+private def values : List Value := [.num 4, .num 9, .num 1, .null]
 
 #guard values.all fun v => check .exact true v
 #guard values.all fun v => check (.bounded 1) true v

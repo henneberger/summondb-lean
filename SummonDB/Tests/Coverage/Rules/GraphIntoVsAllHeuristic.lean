@@ -63,10 +63,10 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- The production rewrite selects the semi probe only when the edge relation
-certifies at most one match and the right input is estimated smaller. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- The production rewrite selects the semi probe only when the edge relation
+certifies at most one match and the right input is estimated smaller. -/
 theorem regression :
     MultiRoot.step SummonDB.Rules.Graph.Sparse.chooseInto input = rewritten ∧
     rewritten.validate sources = some [[.number, .number], [.number], [.number], [.number]] := by

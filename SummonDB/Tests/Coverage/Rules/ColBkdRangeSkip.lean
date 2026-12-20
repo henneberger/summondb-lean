@@ -60,10 +60,10 @@ theorem numeric_blocks_threshold :
     numeric .blocks 0 (.num 0) rows = numeric .blocks 0 (.num 0) rows ∧
     (numeric .blocks 0 (.null) rows) = none := by decide
 
-/-- The block-tree path agrees with the block-local bitmap path on every row
-of this input: both restore source order and agree on the selected rows. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- The block-tree path agrees with the block-local bitmap path on every row
+of this input: both restore source order and agree on the selected rows. -/
 theorem numeric_blocks_agrees_with_lanes :
     numeric .blocks 0 (.num 4) rows = numeric .lanes 0 (.num 4) rows ∧
     numeric .blocks 0 (.num 4) rows = numeric .sliced 0 (.num 4) rows ∧
@@ -111,37 +111,37 @@ theorem empty_and_boundary :
 
 /-! ## Consumers of the range path -/
 
-/-- `selectRows` routes a strict numeric comparison to the block path and
-declines a predicate of another shape. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
+/-- `selectRows` routes a strict numeric comparison to the block path and
+declines a predicate of another shape. -/
 theorem selectRows_routes_range :
     selectRows .blocks [] (.gt (.col 0) (.lit 4)) rows = numeric .blocks 0 (.num 4) rows ∧
     selectRows .blocks [] (.eq (.col 0) (.lit 4)) rows = none ∧
     selectRows .blocks [] (.and (.gt (.col 0) (.lit 4)) (.gt (.col 0) (.lit 1))) rows = none := by
   decide
 
-/-- The certified filter path admits the block-tree answer only after checking
-it equals a plain scan. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 3000000 in
+/-- The certified filter path admits the block-tree answer only after checking
+it equals a plain scan. -/
 theorem packed_filter_admits :
     (Selection.prepare .blocks [] (.gt (.col 0) (.lit 4)) rows).isSome = true ∧
     (Selection.prepare .blocks [] (.gt (.col 0) (.lit 4)) rows).map (fun s => s.output) =
       some (rows.filter fun r => test (.gt (.col 0) (.lit 4)) r) ∧
     (Packed.filter {numeric := .blocks} (.gt (.col 0) (.lit 4)) rows).isSome = true := by decide
 
-/-- The cracking index and the block index select the same rows for a strict
-lower bound, so the choice of range structure is unobservable. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- The cracking index and the block index select the same rows for a strict
+lower bound, so the choice of range structure is unobservable. -/
 theorem blocks_agrees_with_cracking :
     numeric .blocks 0 (.num 4) rows = crack [] 0 (.num 4) rows := by decide
 
-/-- Every mode the engine can select for a range predicate returns the same
-rows on this input, so the pruning structure never changes the answer. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Every mode the engine can select for a range predicate returns the same
+rows on this input, so the pruning structure never changes the answer. -/
 theorem all_modes_agree :
     [RangeMode.blocks, .lanes, .sliced, .folded, .cracking, .auto].all (fun m =>
       (if m == .cracking then crack [] 0 (.num 4) rows else numeric m 0 (.num 4) rows).map

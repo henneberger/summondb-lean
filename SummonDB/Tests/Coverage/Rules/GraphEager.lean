@@ -7,7 +7,7 @@ namespace SummonDB.Tests.Coverage.GraphEager
 open DAG Verification
 
 /-- The single production rule under test, pulled out of the real registry. -/
-private def rules := graphRules.filter (·.id == "graph.eager")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.eager")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100 },

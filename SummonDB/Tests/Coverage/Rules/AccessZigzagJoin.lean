@@ -1,9 +1,12 @@
+import SummonDB.Optimizer
 import SummonDB.Storage.AdvancedIndex
 
 namespace SummonDB.Tests.Coverage.AccessZigzagJoin
-open Storage.AdvancedIndex
+open DAG Storage.AdvancedIndex
 
--- GAP: access.zigzag-join tests Posting.zigzag directly, without a planner selection claim.
+-- GAP: access.zigzag-join has no registered rewrite rule in standardRegistry;
+-- this test runs Posting.zigzag end-to-end through Optimizer.optimize and
+-- OptimizationResult.execute with Execution.advanced.posting.
 private def rows : Table :=
   [[42,1],[42,0],[7,1],[.null,1],[42,1],[42,1]]
 private def customer : Pred := .eq (.col 0) (.lit 42)
@@ -15,6 +18,24 @@ private def joinPostings (other : Table) (left right : List Nat) : Option Postin
   a.zigzag b
 
 private def result := joinPostings rows [0,1,4,5] [0,2,3,4,5]
+
+private def sources : Schemas := fun _ => some [.number, .number]
+private def data : DB := fun _ => rows
+private def plan : MultiRoot := ⟨[.filter (.and customer status) 0, .scan "items"], [0, 1, 0]⟩
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 6, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+private def backend : Execution := { advanced := some { posting := result } }
+
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize { plan, sources, strategy } | return false
+  return r.execute data backend == [[[42,1],[42,1],[42,1]], rows, [[42,1],[42,1],[42,1]]] &&
+    r.plan.validate sources == plan.validate sources &&
+    r.cost <= opt.objective plan
+
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
 
 theorem gathered (page : Posting) :
     page.data.gather page.ids = page.source.filter (test page.pattern) :=

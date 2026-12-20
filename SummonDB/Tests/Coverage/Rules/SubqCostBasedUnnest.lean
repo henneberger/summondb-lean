@@ -4,7 +4,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.SubqCostBasedUnnest
 open DAG Verification
 
-private def rules := decorrelationRules.filter (·.id == "decorrelate.unnest")
+private def rules := Rules.Decorrelation.decorrelationRules.filter (·.id == "decorrelate.unnest")
 
 private def opt : Optimizer :=
   { stats := { rows := fun name => if name == "orders" then 1000 else 100,

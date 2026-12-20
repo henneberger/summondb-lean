@@ -23,7 +23,7 @@ private def rewritten : Graph := [.project [.col 0] 1, .tableSpool 0, summary, i
 private def output : MultiRoot := ⟨rewritten, [0, 0, 2]⟩
 
 private def data : DB := fun name =>
-  if name == "items" then [[.number 1], [.null], [.number 4], [.number 4]] else []
+  if name == "items" then [[.num 1], [.null], [.num 4], [.num 4]] else []
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input, sources := fun _ => some [.number], strategy,
@@ -50,7 +50,7 @@ theorem sound :
 
 theorem rewrite : summaryView.run graph 0 = rewrittenRoots graph := by decide
 
-private def expectedTable : Table := [[.number 8], [.number 8]]
+private def expectedTable : Table := [[.num 8], [.num 8]]
 private def expectedAll : List Table := [expectedTable, data "items", data "items"]
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do

@@ -1,3 +1,4 @@
+import SummonDB.Verification.Coverage
 import SummonDB.Optimizer
 
 /-!
@@ -202,10 +203,10 @@ theorem registered_physical_rule_exists :
     registeredPhysicalRuleFires = true ∧
     "phys.shuffle-union-pushdown" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- Independent regression pinning the concrete production outcomes and the DML
-operator contract, with explicit expected tables at every root. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Independent regression pinning the concrete production outcomes and the DML
+operator contract, with explicit expected tables at every root. -/
 theorem dml_regression :
     eval data deletePlan = [[1], [.null]] ∧
     Modification.delete.run stock [] = [[1], [2], [2], [.null], [4]] ∧

@@ -213,10 +213,10 @@ private def check (spec : Grouping) (strategy : Strategy) (expect : Table) : Boo
 #guard check (byCode true) (.hep 1) expectedCodeCounts
 #guard check (byCode false) .exact expectedCodeKeys
 
-/-- Plan-shape regression: on the disabled registry the optimizer returns the
-    input plan unchanged, with the code-grouped table coming from the backend. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Plan-shape regression: on the disabled registry the optimizer returns the
+    input plan unchanged, with the code-grouped table coming from the backend. -/
 theorem regression :
     (byCode true).run rows = expectedCodeCounts ∧
     (byCode false).run rows = expectedCodeKeys ∧

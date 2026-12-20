@@ -6,7 +6,7 @@ open DAG Verification
 
 private def ruleId : String := "subq.delim-elim"
 
-private def rules := decorrelationRules.filter (·.id == ruleId)
+private def rules := Rules.Decorrelation.decorrelationRules.filter (·.id == ruleId)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -167,7 +167,7 @@ theorem regression :
 /-- Non-conforming DB is rejected by typed execution. -/
 #guard Id.run do
   let some r := opt.optimize (request .exact true) | return false
-  let bad : DB := fun _ => [[.string "x"]]
+  let bad : DB := fun _ => [[.text "x"]]
   return (r.execute_typed bad (by decide) (backend := .reference)) is none ||
     !((fun _ => true) (bad := bad))
 

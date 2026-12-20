@@ -249,11 +249,11 @@ private def optimizerCheck (strategy : Strategy) (enabled : Bool) : Bool := Id.r
 #guard optimizerCheck (.hep 1) true
 #guard optimizerCheck .exact false
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 4096 in
 /-- Structural regression: the optimizer leaves the inequality join plan and its policy
     unchanged for every active search strategy, and the executed tables equal the
     hand-written expectation. -/
-set_option maxHeartbeats 400000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     plan.eval slots = expectedRoots ∧
     plan.validate sources = some [schema2, schema2, schema2] ∧

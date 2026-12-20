@@ -41,7 +41,7 @@ private def iDiscount : Nat := 2
 
 /-- `COALESCE(discount, total, 0)` -/
 private def coalesceBefore : Expr :=
-  .coalesce [.col iDiscount, .col iTotal, .lit (.number 0)]
+  .coalesce [.col iDiscount, .col iTotal, .lit (.num 0)]
 
 /-- `COALESCE(discount, total)` -- the trailing `0` is unreachable because
 `total` is NOT NULL. -/
@@ -79,7 +79,7 @@ private def data : DB := fun name =>
   else []
 
 private def expected (e : Expr) : Table :=
-  [ [1, .null, 3, 5, 5, 0].map fun _ => .number 1 |>.take 0 ]
+  [ [1, .null, 3, 5, 5, 0].map fun _ => .num 1 |>.take 0 ]
 
 private def reqExpr (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input coalesceBefore, sources := cols, strategy,
@@ -117,28 +117,28 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
+set_option maxHeartbeats 1000000 in
 /-- The short-circuit at the exact syntactic level: a non-nullable first
 argument collapses `COALESCE` to that argument. -/
-set_option maxHeartbeats 1000000 in
 theorem coalesce_first_nonnull :
-    Expr.optimizeCall (.coalesce [.col iTotal, .col iDiscount, .lit (.number 0)]) =
+    Expr.optimizeCall (.coalesce [.col iTotal, .col iDiscount, .lit (.num 0)]) =
       .col iTotal ∧
-    Expr.optimizeCall (.coalesce [.col iCurrency, .lit (.number 1)]) = .col iCurrency ∧
-    Expr.optimizeCall (.coalesce [.col iDiscount, .col iTotal, .lit (.number 0)]) =
+    Expr.optimizeCall (.coalesce [.col iCurrency, .lit (.num 1)]) = .col iCurrency ∧
+    Expr.optimizeCall (.coalesce [.col iDiscount, .col iTotal, .lit (.num 0)]) =
       .coalesce [.col iDiscount, .col iTotal] := by decide
 
-/-- `ROW(...) IS NULL` / `ROW(...) IS NOT NULL` folding via non-null fields. -/
 set_option maxHeartbeats 1000000 in
+/-- `ROW(...) IS NULL` / `ROW(...) IS NOT NULL` folding via non-null fields. -/
 theorem row_fold :
     Pred.simplifyNonNull (.isNull (.row [.col iDiscount, .col iCurrency])) = .const false ∧
     Pred.simplifyNonNull (.isNotNull (.row [.col iDiscount, .col iCurrency])) =
       .isNotNull (.col iDiscount) := by decide
 
-/-- Near misses: with no non-nullable argument the rules must not fire. -/
 set_option maxHeartbeats 1000000 in
+/-- Near misses: with no non-nullable argument the rules must not fire. -/
 theorem near_miss :
-    Expr.optimizeCall (.coalesce [.col iDiscount, .lit (.number 0)]) =
-      .coalesce [.col iDiscount, .lit (.number 0)] ∧
+    Expr.optimizeCall (.coalesce [.col iDiscount, .lit (.num 0)]) =
+      .coalesce [.col iDiscount, .lit (.num 0)] ∧
     Pred.simplifyNonNull (.isNull (.row [.col iDiscount, .col iDiscount])) =
       .isNull (.row [.col iDiscount, .col iDiscount]) := by decide
 
@@ -161,9 +161,9 @@ private def checkPred (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
     (if enabled then r.cost < baseline else r.cost == baseline) &&
     r.execute data .exact == plan.eval data
 
+set_option maxHeartbeats 1000000 in
 /-- Independent expected rows for the coalesce plan (before and after are
 equal on the concrete data), with NULLs and duplicates present. -/
-set_option maxHeartbeats 1000000 in
 theorem concrete_rows :
     (input coalesceAfter).eval data = [[1], [3], [3]] := by decide
   && (input coalesceBefore).eval data = [[1], [3], [3]] := by decide

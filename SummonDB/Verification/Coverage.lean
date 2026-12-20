@@ -1,7 +1,14 @@
-import Lean
+import SummonDB.Verification.AxiomAudit
+import SummonDB.Optimizer.Pipeline.Optimize
+import SummonDB.Optimizer.Execution.Run
 
 namespace SummonDB.Verification
 open Lean
+
+-- These production declarations occur in hundreds of independent evidence
+-- proofs. Lake rebuilds this closure when any of their dependencies changes.
+run_cmd auditDependencies [``DAG.standardRegistry, ``Optimizer.optimize,
+  ``OptimizationResult.execute_correct, ``OptimizationResult.execute_typed]
 
 def topics : List String :=
   ((include_str "../../handoffs/coverage.md").splitOn "\n").filterMap fun line =>
@@ -21,7 +28,7 @@ def audit (env : Environment) (entries : List Evidence) : Except String Unit := 
     throw "Invalid topic inventory"
   let ids := entries.map Evidence.topic
   if ids.eraseDups.length != ids.length then throw "Duplicate evidence"
-  let mut checked : CollectAxioms.State := {}
+  let mut checked := auditState env
   for e in entries do
     if !topics.contains e.topic || e.scope.trim.isEmpty then throw s!"Invalid scope for {e.topic}"
     for n in [e.implementation, e.integration] do
@@ -34,10 +41,9 @@ def audit (env : Environment) (entries : List Evidence) : Except String Unit := 
     for n in [e.proof, e.regression] do
       unless (env.find? n).any (fun info => info matches .thmInfo _) do
         throw s!"Expected a theorem at {n} for {e.topic}"
-      checked := ((CollectAxioms.collect n).run env).run checked |>.2
-      for ax in checked.axioms do
-        unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
-          throw s!"Unexpected axiom {ax} in {n} for {e.topic}"
+      match checkAxioms env checked n with
+      | .error msg => throw s!"{msg} for {e.topic}"
+      | .ok next => checked := next
 
 structure CoverageReport where
   entries : List Evidence

@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.GraphCountStore
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "graph.count-store")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.count-store")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100 }, registry := (Registry.create rules).get (by decide) }
@@ -54,10 +54,10 @@ private def check (strategy : Strategy) (enabled : Bool) (factory : (Nat → Cel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "graph.count-store" ∈ graphRules.map (·.id) := by decide
+theorem registered : "graph.count-store" ∈ Rules.Graph.graphRules.map (·.id) := by decide
 
 theorem sound :
-    "graph.count-store" ∈ graphRules.map (·.id) ∧
+    "graph.count-store" ∈ Rules.Graph.graphRules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB), (Postings.countStore.run m).eval db = m.eval db) ∧
     ∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB) (backend : Execution),
       db.Conforms q.sources →

@@ -101,11 +101,11 @@ private def expectedRows : Table :=
   , [.null, .null, .null]
   , [.num 7, .text "eu", .num 200] ]
 
+set_option maxHeartbeats 1200000 in
+set_option maxRecDepth 4096 in
 /-- The coalescing compilation agrees with naive per-column evaluation on every
 boundary: repeated names, missing fields, a `NULL` column value, duplicate
 rows, a truncated slot list, an all-missing field list and empty data. -/
-set_option maxHeartbeats 1200000 in
-set_option maxRecDepth 4096 in
 theorem coalesce_matches_per_column :
     expectedExtract 0 cols docs = expectedRows ∧
     docs.map (project exprList) = expectedRows ∧
@@ -127,11 +127,11 @@ theorem coalesce_matches_per_column :
 
 /-! ## 2. Positive and negative boundaries of the accepted shape -/
 
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
 /-- A same-column `.field` group is accepted; a group over a *different* source
 column, a non-`.field` first entry, an arithmetic sibling, and a mixed-column
 group are all rejected. -/
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem accepted_shape_boundary :
     -- accepted: two `.field` reads on the same column 0
     (List.mapM (fun e => match e with
@@ -184,12 +184,12 @@ theorem pinned_schema :
     input.validate sources = some expectedSchemas := by
   decide
 
+set_option maxHeartbeats 1000000 in
+set_option maxRecDepth 4096 in
 /-- Production `Packed.offer` at the `.project` node yields exactly the naive
 `Node.exec` table — that equality is the certified obligation
 `{out = rows.map (project es)}` that the coalesced loop discharges before it is
 allowed to answer. -/
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
 theorem fused_entry_point :
     (Packed.offer { chains := [] } db (fun _ => []) (.project exprList 0)) =
       some ⟨docs.map (project exprList), rfl⟩ ∧
@@ -209,11 +209,11 @@ theorem execute_contract
   rw [r.execute_correct d backend, ← r.original]
   exact r.input.eval_sound hd
 
+set_option maxHeartbeats 1200000 in
+set_option maxRecDepth 4096 in
 /-- Independent concrete expectation for the multi-root plan: the fused
 projection table at the two referencing roots and the shared scan row at the
 middle root, with the pinned schemas at every root. -/
-set_option maxHeartbeats 1200000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     input.eval db = [expectedRows, docs, expectedRows] ∧
     input.validate sources = some expectedSchemas ∧
@@ -234,12 +234,12 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
   { plan := input, sources := sources, strategy,
     disabled := if enabled then [] else ["col.json-regex-coalesce"] }
 
+set_option maxHeartbeats 1200000 in
+set_option maxRecDepth 4096 in
 /-- The multi-root plan round-trips unchanged and executes to the independent
 expected tables at every root, at the pinned schemas, under every strategy —
 the topic has no registered rule, so the enabled and disabled settings agree
 and the plan is never silently rewritten. -/
-set_option maxHeartbeats 1200000 in
-set_option maxRecDepth 4096 in
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
   let rows := r.execute db {}

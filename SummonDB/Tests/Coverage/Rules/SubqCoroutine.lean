@@ -117,17 +117,17 @@ theorem sound :
 
 /-! ## The concrete consumer contract -/
 
-/-- The empty left branch is dropped and the dependent root offsets follow it. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- The empty left branch is dropped and the dependent root offsets follow it. -/
 theorem regression :
     (MultiRoot.step (setOpReuseRule.toPass "merge.setop-reuse") input) = rewritten ∧
     rewritten.roots = [0, 2, 0, 1] := by decide
 
-/-- The rewritten plan streams the same root outputs as the materialized input, in root
-order and with the repeated root preserved, and is typed against the same schemas. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- The rewritten plan streams the same root outputs as the materialized input, in root
+order and with the repeated root preserved, and is typed against the same schemas. -/
 theorem expected_contract :
     input.eval data = expectedRows ∧
     rewritten.eval data = expectedRows ∧
@@ -135,10 +135,10 @@ theorem expected_contract :
     rewritten.validate compoundSources = some expectedSchemas ∧
     (input.eval data).length = 4 := by decide
 
-/-- The `UNION ALL` branch bound is preserved while the outer bounded pull is untouched:
-the outer `LIMIT 3` still caps the surviving branch output. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- The `UNION ALL` branch bound is preserved while the outer bounded pull is untouched:
+the outer `LIMIT 3` still caps the surviving branch output. -/
 theorem bounded_pull_untouched :
     (MultiRoot.step (setOpReuseRule.toPass "merge.setop-reuse") input).roots.head? =
         some 0 ∧
@@ -186,9 +186,9 @@ private def intersectSelf : Graph :=
 private def execOf (g : Graph) (d : DB) : List Table := ([⟨g, [0]⟩] : List MultiRoot).map
   (fun m => m.eval d).headD []
 
-/-- Explicitly checked near misses over concrete data, plus the empty-table boundary. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- Explicitly checked near misses over concrete data, plus the empty-table boundary. -/
 theorem near_misses :
     -- `UNION ALL` of two non-empty branches is not touched by the typed set-op pass.
     (setOpReuseRule.toPass "merge.setop-reuse").apply twoNonEmpty = twoNonEmpty ∧

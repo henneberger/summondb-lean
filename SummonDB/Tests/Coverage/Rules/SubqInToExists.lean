@@ -6,7 +6,7 @@ namespace SummonDB.Tests.Coverage.SubqInToExists
 open DAG Verification
 
 private def rules : List Rule :=
-  decorrelationRules.filter (·.id == "subq.in-to-exists")
+  Rules.Decorrelation.decorrelationRules.filter (·.id == "subq.in-to-exists")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

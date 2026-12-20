@@ -238,7 +238,7 @@ theorem optimize_selects_tuned_grant :
           MemoryPressure.none, ctrlSnap]
   · intro r
     rw [r.priced]
-    simp [optOf, Optimizer.objective, Optimizer.adjustResources]
+    simp [optOf, Optimizer.objective, Optimizer.adjustResources, Optimizer.withUpdates]
 
 def evidence : Evidence :=
   ⟨"cost.memory-grant-feedback", ``MemoryGrantFeedback.adjustPercentile, ``grant_spill_costs_more,

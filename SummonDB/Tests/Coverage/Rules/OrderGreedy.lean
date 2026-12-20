@@ -168,4 +168,13 @@ theorem sound :
   greedyRule.id == "order.greedy" && greedyRule.family == "join-order" &&
   greedyRule.phases == [Phase.explore] && greedyRule.priority == 33
 
+/-! ## Audited evidence -/
+
+def evidence : Evidence :=
+  ⟨"order.greedy", ``orderStrategyRules, ``sound, ``Optimizer.optimize, ``accepts_contract,
+   "Greedy join ordering rule registered in standardRegistry preserves multi-root evaluation, schema validation, and cost bound through Optimizer.optimize across exact/bounded/hep strategies and disabled control"⟩
+
+run_cmd do
+  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+
 end SummonDB.Tests.Coverage.OrderGreedy

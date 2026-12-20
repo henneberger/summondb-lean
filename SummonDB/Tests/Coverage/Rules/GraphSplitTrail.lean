@@ -96,10 +96,10 @@ private def expectedDepartments : Table :=
 
 private def planCost (m : MultiRoot) : Nat := opt.objective m
 
-/-- Non-vacuous concrete regression: the rewrite fires on the pinned shape and
-the four strategies all agree with the pinned expected rows. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Non-vacuous concrete regression: the rewrite fires on the pinned shape and
+the four strategies all agree with the pinned expected rows. -/
 theorem regression :
     MultiRoot.step SummonDB.Rules.Graph.Sparse.splitTrail input = expected ∧
     expected.validate sources = some [[.number, .scalar .num, .scalar .text],

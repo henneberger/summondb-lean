@@ -4,7 +4,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.RecKeyStateJoin
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "rec.key-state-join")
+private def rules := Rules.Graph.graphRules.filter (·.id == "rec.key-state-join")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 4 },

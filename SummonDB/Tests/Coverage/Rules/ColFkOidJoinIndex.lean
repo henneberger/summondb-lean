@@ -84,9 +84,9 @@ set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
 theorem fkKeyBound : uniqueKeyBound input.graph 1 2 fkPk = true := by decide
 
-/-- The elimination is real: `.project` over an FK→PK inner join collapses to `.project`. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- The elimination is real: `.project` over an FK→PK inner join collapses to `.project`. -/
 theorem eliminationShape :
     MultiRoot.step uniqueJoinElimPass input = ⟨rewritten, input.roots⟩ := by decide
 
@@ -148,10 +148,10 @@ theorem sound :
 
 /-! ## Independent semantic expectations, including the un-rewritten join -/
 
-/-- The hash-build path must agree with the eliminated path on this relationship: the existing
-`indexedEquiInnerJoin` operator reproduces `joinRows` exactly. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- The hash-build path must agree with the eliminated path on this relationship: the existing
+`indexedEquiInnerJoin` operator reproduces `joinRows` exactly. -/
 theorem hashJoinAgrees :
     joinRows .inner fkPk [[1, 2], [2, .null], [.null, 3], [1, 2]] [[1], [2], [.null]]
       = [[1, 1, 2], [2, 2, .null], [1, 1, 2]] ∧

@@ -11,7 +11,7 @@ private def opt : Optimizer :=
     registry := (Registry.create rules).get (by decide) }
 
 private def sources : Schemas := fun name =>
-  if name == "customer" then some [.number, .string] else some [.number]
+  if name == "customer" then some [.number, .scalar .text] else some [.number]
 
 private def data : DB := fun name =>
   if name == "customer" then
@@ -75,8 +75,8 @@ private def expectedRows (keys : List (Table → List Value)) : List Row :=
   if keys.isEmpty then
     [[.num 6]]
   else
-    [[.num 1, .str "north", .num 2], [.num 1, .null, .num 1],
-     [.num 2, .str "south", .num 1], [.null, .str "north", .num 1],
+    [[.num 1, .text "north", .num 2], [.num 1, .null, .num 1],
+     [.num 2, .text "south", .num 1], [.null, .text "north", .num 1],
      [.num 3, .null, .num 1]].map fun r => r.take keys.length
 
 private def check (strategy : Strategy) (enabled : Bool) (m : MultiRoot) : Bool := Id.run do
@@ -101,7 +101,7 @@ theorem regression :
     let out := MultiRoot.step (rekeyRule false) m
     out == ⟨[.aggregate { groupSpec with keys := [.col 0, .col 1] } 0, .scan "customer"], [0, 1]⟩ ∧
     -- the reference column count is preserved: one count column per root
-    out.validate sources = some [[.number, .string, .number], [.number, .string]] ∧
+    out.validate sources = some [[.number, .scalar .text, .number], [.number, .scalar .text]] ∧
     -- the rewrite is schema-faithful against the unrewritten plan
     out.validate sources = m.validate sources := by decide
 

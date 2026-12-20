@@ -6,7 +6,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.MergeCteReuse
 open DAG Verification
 
-private def rules := materializationRules.filter (·.id == "materialize.share")
+private def rules := materializationFamily.filter (·.id == "materialize.share")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

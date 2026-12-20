@@ -180,10 +180,10 @@ theorem regression :
     Lookup.shards 1 0 false joinPred leftRows rightRows = none := by
   decide
 
-/-- The per-key aggregation matches the explicit expected table; global scalar
-    aggregates, empty input and a NULL-free sum behave as stated. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- The per-key aggregation matches the explicit expected table; global scalar
+    aggregates, empty input and a NULL-free sum behave as stated. -/
 theorem aggregate_expected :
     Grouping.run {keys := [.col 0], calls := [{fn := .count}]} leftRows = shardedAgg ∧
     Grouping.run {keys := [], calls := [{fn := .count}]} leftRows = [[.num 6]] ∧

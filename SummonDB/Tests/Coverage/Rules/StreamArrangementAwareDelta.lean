@@ -179,11 +179,11 @@ streaming tests, and the scan relation it indexes is the one supplied. -/
 
 /-! ## Registration reality check (no rewrite claimed) -/
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
 /-- `stream.arrangement-aware-delta` names no registered rule: the identifier is absent from the
 standard registry, unlike a genuinely registered stream rule. Registration is therefore never
 claimed in this file. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 theorem notRegistered :
     ("stream.arrangement-aware-delta" ∈ standardRegistry.rules.map (·.id)) = false ∧
     ("stream.join-state-prune" ∈ standardRegistry.rules.map (·.id)) = true := by

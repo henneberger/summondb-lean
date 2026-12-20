@@ -32,10 +32,10 @@ private def opt : Optimizer :=
 
 /-- Source graph: two relationship types plus a self-loop, NULL rows and duplicates. -/
 private def data : DB := fun _ =>
-  [[1, 2, .str "KNOWS"], [2, 3, .str "KNOWS"], [1, 4, .str "WORKS_AT"], [4, 4, .str "KNOWS"],
-   [.null, 2, .str "WORKS_AT"], [1, 2, .str "KNOWS"]]
+  [[1, 2, .text "KNOWS"], [2, 3, .text "KNOWS"], [1, 4, .text "WORKS_AT"], [4, 4, .text "KNOWS"],
+   [.null, 2, .text "WORKS_AT"], [1, 2, .text "KNOWS"]]
 
-private def sources : Schemas := fun _ => some [.number, .number, .string]
+private def sources : Schemas := fun _ => some [.number, .number, .scalar .text]
 
 private def input (label : Label) : MultiRoot :=
   ⟨[pattern label, .scan "edge"], [0, 1, 0]⟩
@@ -88,7 +88,7 @@ set_option maxRecDepth 4096 in
 theorem regression :
     Sparse.uniqueRel.ext.apply (input knowWorks) = pruned knowWorks ∧
     Sparse.uniqueRel.ext.apply (input knowPerson) = input knowPerson ∧
-    (pruned knowWorks).validate sources = some [[.number, .number, .string], [.number, .number, .string], [.number, .number, .string]] := by decide
+    (pruned knowWorks).validate sources = some [[.number, .number, .scalar .text], [.number, .number, .scalar .text], [.number, .number, .scalar .text]] := by decide
 
 private def check (strategy : Strategy) (enabled : Bool) (label : Label) : Bool :=
   Id.run do

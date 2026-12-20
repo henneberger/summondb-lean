@@ -189,14 +189,14 @@ theorem runA :
     rewrittenA.validate sources3 = some [[.number]] ∧
     inputA.validate sources3 = some [[.number]] := by decide
 
-/-- Fixture C: non-narrow project → `.keep`. -/
 set_option maxHeartbeats 800000 in
+/-- Fixture C: non-narrow project → `.keep`. -/
 theorem narrow_guard_C :
     (pruneUnionExpansion sources2).apply graphC (.project [.col 0, .col 1] 0) =
       .keep (.project [.col 0, .col 1] 0) := by decide
 
-/-- Fixture D: missing schema source → `isNarrowFor` false → `.keep`. -/
 set_option maxHeartbeats 800000 in
+/-- Fixture D: missing schema source → `isNarrowFor` false → `.keep`. -/
 theorem missing_schema_D :
     (pruneUnionExpansion (fun _ => none)).apply graphD (.project projCols 0) =
       .keep (.project projCols 0) := by decide

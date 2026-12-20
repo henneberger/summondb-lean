@@ -16,7 +16,7 @@ private def bindOne : Graph :=
    .project [.col 0] 0, item, .values [.number] [[4]]]
 
 private def pushed : Node :=
-  .filter ((Lineage.projection (identityExprs 1 ++ [.lit (.number 4)]))
+  .filter ((Lineage.projection (identityExprs 1 ++ [.lit (.num 4)]))
     |>.predicate (.eq (.col 0) (.col 1))) 0
 
 private def expectedPlan : Graph :=

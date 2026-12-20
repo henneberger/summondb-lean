@@ -252,9 +252,9 @@ private def offInput : MultiRoot :=
 private def offPushed : MultiRoot :=
   ⟨[.tableSpool 0, .sort [key] 1 (some 2) 0, .scan "t"], [0, 1, 2]⟩
 
-/-- Independent regression on the `OFFSET 1 LIMIT 2` boundary. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent regression on the `OFFSET 1 LIMIT 2` boundary. -/
 theorem regression_offset :
     MultiRoot.rebuild topFetchExpansion none offInput = offPushed ∧
     offPushed.eval data = [top2Offset1, data, data] ∧
@@ -264,9 +264,9 @@ theorem regression_offset :
 private def offInput3 : MultiRoot :=
   ⟨[.sort [key] 3 (some 1) 0, .tableSpool 0, .scan "t"], [0, 1]⟩
 
-/-- Independent `ORDER BY col 0 DESC NULLS LAST OFFSET 3 LIMIT 1`: the last row is NULL. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent `ORDER BY col 0 DESC NULLS LAST OFFSET 3 LIMIT 1`: the last row is NULL. -/
 theorem regression_offset3 :
     (MultiRoot.rebuild topFetchExpansion none offInput3).eval data = [[[.null]], data] ∧
     offInput3.eval data = [[[.null]], data] := by decide
@@ -310,10 +310,10 @@ theorem regression_values_offset :
 private def vTieInput : MultiRoot :=
   ⟨[.sort [key] 0 (some 2) 0, .values [.number] [[1], [.null], [1]]], [0, 1]⟩
 
-/-- Independent `ORDER BY col 0 DESC NULLS LAST LIMIT 2` of `[[1], [null], [1]]`:
-both `1` rows, no NULL. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent `ORDER BY col 0 DESC NULLS LAST LIMIT 2` of `[[1], [null], [1]]`:
+both `1` rows, no NULL. -/
 theorem regression_values_tie :
     MultiRoot.rebuild topFetchExpansion none vTieInput =
       ⟨[.values [.number] [[1], [1]], .values [.number] [[1], [.null], [1]]], [0, 1]⟩ ∧
@@ -354,9 +354,9 @@ the repeated root results are listed in root order. -/
 private def repeated : MultiRoot :=
   ⟨[.sort [key] 0 (some 2) 0, .tableSpool 0, .scan "t"], [0, 0, 2]⟩
 
-/-- Independent regression on repeated roots: the repeated root repeats in order. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent regression on repeated roots: the repeated root repeats in order. -/
 theorem regression_repeated :
     (MultiRoot.rebuild topFetchExpansion none repeated).eval data =
       [top2, top2, data] ∧
@@ -380,9 +380,9 @@ private def twoSortsPushed : MultiRoot :=
   ⟨[.tableSpool 0, .sort [key] 0 (some 2) 0, .scan "t",
     .sort [key] 0 (some 3) 0, .tableSpool 0, .scan "t"], [0, 4, 2]⟩
 
-/-- Independent regression on the two-sort shared scan. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- Independent regression on the two-sort shared scan. -/
 theorem regression_shared :
     (MultiRoot.rebuild topFetchExpansion none twoSorts).eval data =
       [top2, data, data] ∧

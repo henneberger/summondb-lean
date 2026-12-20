@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.GraphVarlengthPrune
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "graph.varlength-prune")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.varlength-prune")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

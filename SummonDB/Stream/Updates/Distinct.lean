@@ -175,7 +175,7 @@ private theorem count_nodup_one {xs : Table} (hnd : xs.Nodup) {r : Row} (hm : r 
       have hbeq : (x == r) = false := beq_false_of_ne hne
       simp [hbeq, ih hnd.2 hm']
 
-private theorem count_eraseDups_eq (t : Table) (r : Row) :
+theorem count_eraseDups_eq (t : Table) (r : Row) :
     (t.eraseDups.count r : Int) = if 0 < t.count r then 1 else 0 := by
   have hnd : t.eraseDups.Nodup := SetEq.nodup_eraseDups t
   have hmem : r ∈ t.eraseDups ↔ r ∈ t := SetEq.mem_eraseDups

@@ -84,19 +84,19 @@ set_option maxHeartbeats 4000000 in
 theorem swapPolicy :
     (opt.optimize rqSwap).map (fun r => r.policy.hashJoins) = some [(0, 1)] := by decide
 
-/-- Explicit expected plans: no logical rewrite happens in any of the four cases. -/
 set_option maxHeartbeats 4000000 in
+/-- Explicit expected plans: no logical rewrite happens in any of the four cases. -/
 theorem plans :
     (opt.optimize rqExact).map (fun r => r.plan == plan) = some true ∧
     (opt.optimize rqCap).map (fun r => r.plan == plan) = some true ∧
     (opt.optimize rqNoPhys).map (fun r => r.plan == plan) = some true ∧
     (opt.optimize rqSwap).map (fun r => r.plan == swap) = some true := by decide
 
+set_option maxHeartbeats 4000000 in
 /-- Build-side cost: hashing the `20`-row side is strictly cheaper than the nested-loop
     default, and the swapped plan (build on the small side) is level with it. `plan` puts the
     large side on the right, so the topic's rule would be the *only* way to reach the cheap
     build — production instead never swaps and still cannot beat `swap`. -/
-set_option maxHeartbeats 4000000 in
 theorem cost :
     (opt.optimize rqExact).map (fun r => r.cost < opt.objective plan) = some true ∧
     (opt.optimize rqNoPhys).map (fun r => r.cost == opt.objective plan) = some true ∧
@@ -111,9 +111,9 @@ private def planData : DB := fun _ => [[1], [.null], [4], [4]]
 private def rows :=
   (plan.eval planData, swap.eval planData)
 
+set_option maxHeartbeats 4000000 in
 /-- The swapped plan evaluates to the same rows (with the columns swapped per row) on data
     with NULLs and duplicates, so a build-side swap is row-preserving up to layout. -/
-set_option maxHeartbeats 4000000 in
 theorem swap_rows :
     (plan.eval planData).map List.length = (swap.eval planData).map List.length ∧
     (opt.optimize rqExact).map (fun r => r.execute planData == plan.eval planData) = some true ∧

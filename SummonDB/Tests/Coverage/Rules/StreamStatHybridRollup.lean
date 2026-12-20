@@ -83,9 +83,9 @@ set_option maxHeartbeats 1000000 in
 /-- Concrete regression: the hybrid probe plan rolls up to exactly `rolled`. -/
 theorem hybrid_plan_rows : hybridPlan = rolled := by decide
 
-/-- `mixedProbes_eq` is an independent explicit `decide` match, not a restatement. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
+/-- `mixedProbes_eq` is an independent explicit `decide` match, not a restatement. -/
 theorem mixedProbes_eq_decides : decide (mixedProbes
     (EquiIndex.build (extractEquiSpec schema.length skewPred).rightCols childRows)
     (extractEquiSpec schema.length skewPred) [[1]] skewPred parentRows childRows

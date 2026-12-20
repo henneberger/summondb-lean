@@ -276,11 +276,11 @@ theorem exact_cost_is_minimum (r : OptimizationResult opt (request .exact true))
     r.selected ∈ xs ∧ ∀ y ∈ xs, r.cost ≤ y.price :=
   exact_matches_enumeration r rfl
 
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 8192 in
 /-- No production rule is registered for this topic: the routing behaviour cannot
 be obtained from the registry, which is why this file pins the contract of the
 storage primitive instead. -/
-set_option maxHeartbeats 2000000 in
-set_option maxRecDepth 8192 in
 theorem no_registered_rule :
     (standardRegistry.rules.map (·.id)).all
       (fun id => !((id.splitOn "projection").length > 1 &&

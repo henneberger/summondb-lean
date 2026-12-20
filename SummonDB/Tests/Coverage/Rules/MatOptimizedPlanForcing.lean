@@ -54,19 +54,19 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered : "filter.trivial" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- Registering the replayed rule really removes it: the filtered registry holds
-    exactly one rule with that id, so offers are restricted to `filter.trivial` alone. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Registering the replayed rule really removes it: the filtered registry holds
+    exactly one rule with that id, so offers are restricted to `filter.trivial` alone. -/
 theorem localized :
     rules.map (·.id) = ["filter.trivial"] ∧
     rules.length = 1 ∧
     (Registry.create rules).isSome = true := by decide
 
-/-- A replay step resolves to the production rule and yields exactly one offer,
-    which is what makes `(ruleId, 0)` a well-formed script step. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- A replay step resolves to the production rule and yields exactly one offer,
+    which is what makes `(ruleId, 0)` a well-formed script step. -/
 theorem stepResolves :
     (standardRegistry.rules.find? (·.id == "filter.trivial")).map (·.id) = some "filter.trivial" ∧
     (standardRegistry.rules.find? (·.id == "filter.trivial")).bind
@@ -76,10 +76,10 @@ theorem stepResolves :
   -- We only need the rule to be findable by id; the offer shape is exercised by the guards.
   exact ⟨by decide, fun _ => trivial⟩
 
-/-- `filter.trivial` turns the head filter into an empty `values` node while preserving the
-    shared-scan root list (count and order) and every root's schema. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- `filter.trivial` turns the head filter into an empty `values` node while preserving the
+    shared-scan root list (count and order) and every root's schema. -/
 theorem replayApplies :
     MultiRoot.step trivial plan = rewrote ∧
     rewrote.roots = plan.roots ∧
@@ -175,11 +175,11 @@ private def check (strategy : Strategy) : Bool := Id.run do
 #guard check (.hep 1)
 #guard check (.replay script)
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 /-- Independent regression on the replayed state: the rewrite target is the explicit
     hand-written multi-root plan, and its validation is the explicit hand-written schema list
     for both roots (root order and duplicate roots preserved). -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
 theorem regression :
     MultiRoot.step trivial plan = ⟨[.values [] [], .scan "items"], [0, 1]⟩ ∧
     MultiRoot.step trivial plan |=⟩ [.number] := by

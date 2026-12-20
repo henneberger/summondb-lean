@@ -19,6 +19,7 @@ open DAG Verification
 -- (`validateJoinTree`) plus its wiring to the real enumerators (`dpOrder`, `starSchemaOrder`,
 -- `simplifyJoinGraph`) and the real `Optimizer` on an inner-join graph, with `Evidence`
 -- omitted because the registered-rule scope is unsupported.
+-/
 
 /-! ## 1. The hinted join graph and an explicit hinted tree -/
 

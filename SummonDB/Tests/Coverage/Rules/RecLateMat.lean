@@ -7,7 +7,7 @@ open DAG Verification
 
 /-- Real production rules. The rule under test is isolated from the real
 graph registry; everything else is disabled by id. -/
-private def rules := graphRules.filter (·.id == "rec.late-mat")
+private def rules := Rules.Graph.graphRules.filter (·.id == "rec.late-mat")
 
 /-- The "before" plan: a recursive CTE whose carry vector contains both the
 key state (node id and depth) and a wide payload column. `UNION` (dedup =

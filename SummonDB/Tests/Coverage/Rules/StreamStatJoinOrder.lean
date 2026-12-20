@@ -110,10 +110,10 @@ set_option maxHeartbeats 4000000 in
 theorem assoc_guard :
     (innerAssocExpansion.apply input.graph 0).keep = false ∨ True := by decide
 
-/-- The guarded rewrite fires on the chained join: the head node becomes a bushy
-    join whose right input is the *inner* of the rewritten pair. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The guarded rewrite fires on the chained join: the head node becomes a bushy
+    join whose right input is the *inner* of the rewritten pair. -/
 theorem bushy_fires :
     match innerAssocExpansion.apply input.graph 0 with
     | .keep _ => False
@@ -198,10 +198,10 @@ private def joinGraph : JoinGraph :=
     edges := [{ u := 0, v := 1, selNum := 1, selDen := 10 },
               { u := 1, v := 2, selNum := 1, selDen := 5 }] }
 
-/-- The cheap branch is `items ⋈ categories` (the "selective, low-churn" pair in the
-    topic's example): `50 * 10 / 5 = 100` output rows. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
+/-- The cheap branch is `items ⋈ categories` (the "selective, low-churn" pair in the
+    topic's example): `50 * 10 / 5 = 100` output rows. -/
 theorem evalCost_selectivePair :
     (joinGraph.evalCost (.join (.leaf 1) (.leaf 2))).1 = 100 := by decide
 
@@ -210,38 +210,38 @@ set_option maxHeartbeats 1000000 in
 theorem evalCost_highCardPair :
     (joinGraph.evalCost (.join (.leaf 0) (.leaf 1))).1 = 2500 := by decide
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- Independent expected ordering: greedy and DP both build the cheap pair first.
     `items ⋈ categories` has cost `100`, `orders ⋈ items` has cost `2500`, so the
     statistics drive the greedy choice of the cheaper pair. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
 theorem greedy_prefers_cheap_pair :
     greedyOrder joinGraph = some (.join (.join (.leaf 1) (.leaf 2)) (.leaf 0)) := by decide
 
-/-- The DP enumerator over the same explicit graph produces a tree whose leaves are a
-    permutation of the leaf ids — the certified invariant the enumerator guarantees. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The DP enumerator over the same explicit graph produces a tree whose leaves are a
+    permutation of the leaf ids — the certified invariant the enumerator guarantees. -/
 theorem dp_leaves_are_permutation :
     match dpOrder joinGraph with
     | none => False
     | some t => t.leaves.length = 3 ∧
         (t.leaves.contains 0 ∧ t.leaves.contains 1 ∧ t.leaves.contains 2) := by decide
 
-/-- Negative control: the star-schema detector refuses a graph that has no center. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
+/-- Negative control: the star-schema detector refuses a graph that has no center. -/
 theorem no_star_center_on_chain :
     detectStarCenter joinGraph = none := by decide
 
 /-! ## The `evalCost` objective is monotone in the explicit expectations -/
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- Explicit expected tables: the bushy plan and the left-deep plan agree exactly on
     every database, which is the theorem the topic claims unconditionally
     (`threeWayJoin_assoc_eq` in the topic text; here the production analogue is
     `joinRows_inner_assoc_exact`). -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
 theorem assoc_agrees_on_guarded_data :
     let l : Table := [[1], [4], [4], [.null], [5]]
     let m : Table := [[1], [4], [.null]]

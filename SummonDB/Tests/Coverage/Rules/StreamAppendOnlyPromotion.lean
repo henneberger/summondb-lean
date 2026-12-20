@@ -1,7 +1,5 @@
-import SummonDB.Stream.Maintenance
+import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
-import SummonDB.Rules.Schedule
-import SummonDB.Optimizer.Request.Core
 
 /-! ## `stream.append-only-promotion` — append-only promotion from CDC
 
@@ -311,9 +309,23 @@ theorem promotion_shapes :
         (c.mode byKey == .append) == c.changes.all (·.weight > 0)) = true := by
   decide
 
-/-! ### Guards: same expected tables at every strategy and for disabled/positive inputs -/
+/-! ### Guards: real Optimizer.optimize + Execution.stream across every strategy -/
 
-private def check (_strategy : Strategy) : Bool :=
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 4, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+
+private def checkCommit (strategy : Strategy) (c : Commit) (expected : Table) : Bool := Id.run do
+  let req : OptimizationRequest :=
+    { plan := scanPlan c, sources := fun _ => some [.number], strategy }
+  let some r := opt.optimize req | return false
+  let backend : Execution :=
+    { stream := some { commit := some c, source := "src", keys := byKey } }
+  return r.execute (sourceDB c) backend == [expected, expected, expected] &&
+    r.plan.validate req.sources == some [[.number], [.number], [.number]] &&
+    r.cost <= opt.objective req.plan
+
+private def check (strategy : Strategy) : Bool :=
   insertOnly.mode byKey == .append &&
     insertOnly.sink byKey == [[2], [1], [4], [3]] &&
     (insertOnly.sink byKey).drop insertOnly.base.toTable.length == [[4], [3]] &&
@@ -328,10 +340,10 @@ private def check (_strategy : Strategy) : Bool :=
     nullKeyUpdate.mode byKey == .retract &&
     dupKeyBase.mode byKey == .retract &&
     mixed.mode [] == .retract &&
-    (scanPlan insertOnly).eval (sourceDB insertOnly) ==
-      [[[2], [1], [4], [3]], [[2], [1], [4], [3]], [[2], [1], [4], [3]]] &&
-    (scanPlan mixed).eval (sourceDB mixed) ==
-      [[[5], [3], [2]], [[5], [3], [2]], [[5], [3], [2]]]
+    checkCommit strategy insertOnly [[2], [1], [4], [3]] &&
+    checkCommit strategy mixed [[5], [3], [2]] &&
+    checkCommit strategy cancel [[2], [1]] &&
+    checkCommit strategy nullKeyUpdate [[7], [1]]
 
 #guard check .exact
 #guard check (.bounded 1)

@@ -173,11 +173,11 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
     r.plan.validate (request strategy enabled).sources ==
       input.validate (request strategy enabled).sources
 
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
 /-- Independent concrete regression on this exact rewrite: the step produces the
 narrowed plan, its exact schema assignment, and the independently pinned rows for all
 roots (the repeated root `[0, 3, 0]` yields the same narrowed table twice). -/
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     MultiRoot.step edgeBindElide input = expected ∧
     (MultiRoot.step edgeBindElide input).validate sources = some outSchemas ∧

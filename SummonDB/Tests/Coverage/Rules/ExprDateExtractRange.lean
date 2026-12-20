@@ -58,10 +58,10 @@ theorem sound :
 near-miss (a `month` extraction with a `year` comparison) must not trigger it, and an
 unrelated predicate is a strict negative. -/
 private def nearMiss : Pred :=
-  .eq (.extract .month (.col 0)) (.lit (.number 4))
+  .eq (.extract .month (.col 0)) (.lit (.num 4))
 
 private def unrelated : Pred :=
-  .gt (.col 0) (.lit (.number 4))
+  .gt (.col 0) (.lit (.num 4))
 
 /-- A concrete regression pinning the expected rewrite shape and schemas for the registered
 range rule: the 1997 April–June example shape must be reproducible from the pinned input

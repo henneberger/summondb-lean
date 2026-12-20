@@ -102,9 +102,9 @@ theorem rule_set_exact : rules.map (·.id) = rulesExpected ∧
     (standardRegistry.rules.map (·.id)).contains "expr.gc-substitute" = true := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- The rule's own contract: it substitutes a repeated computed property through certified
     value substitution, and leaves a non-occurring property and plain column reads alone. -/
-set_option maxHeartbeats 2000000 in
 theorem substitution_boundary :
     Generated.reuse [deep] deep = .col 0 ∧
     Generated.reuse [deep] other = other ∧
@@ -138,11 +138,11 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- Independent regression on the exact rewrite: the registered rule fires once, rewrites
     the plan to the explicit `expected` plan, preserves the root list including the repeat,
     and both plans validate to the explicit schema table. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
 theorem regression :
     (MultiRoot.step (Generated.rule.toPass "expr.gc-substitute") input) = expected ∧
     input.roots = [0, 1, 2, 1] ∧
@@ -151,10 +151,10 @@ theorem regression :
     expected.validate (fun _ => some [.number]) = some expectedSchemas := by
   decide
 
-/-- Independent evaluation regression, computed without the optimizer: the input and the
-    rewritten plan produce exactly the explicit ordered root tables on the fixture data. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Independent evaluation regression, computed without the optimizer: the input and the
+    rewritten plan produce exactly the explicit ordered root tables on the fixture data. -/
 theorem evaluation_agrees :
     input.eval data = expectedTables ∧ expected.eval data = expectedTables := by decide
 

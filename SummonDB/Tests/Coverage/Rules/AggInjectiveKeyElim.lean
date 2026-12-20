@@ -9,7 +9,7 @@ open DAG Verification Rule Node Aggregate AggregateSpec
 private def ruleId : String := "agg.injective-key-elim"
 
 private def prodRule : Option Rule :=
-  standardRegistry.rules.find? (fun r => r.id == ruleId)
+  DAG.standardRegistry.rules.find? (fun r => r.id == ruleId)
 
 private def rules : List Rule :=
   aggregateCandidateRules.filter (·.id == ruleId)
@@ -39,7 +39,7 @@ private def request (k : Expr) (strategy : Strategy) (enabled : Bool) : Optimiza
   { plan := input k, sources, strategy,
     disabled := if enabled then [] else [ruleId] }
 
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : ruleId ∈ DAG.standardRegistry.rules.map (·.id) := by decide
 
 theorem candidate_membership : ruleId ∈ aggregateCandidateRules.map (·.id) := by decide
 
@@ -103,7 +103,7 @@ theorem preserves : ∀ (m : MultiRoot) (db : DB),
     rfl
 
 theorem sound :
-    ruleId ∈ standardRegistry.rules.map (·.id) ∧
+    ruleId ∈ DAG.standardRegistry.rules.map (·.id) ∧
     ruleId ∈ aggregateCandidateRules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB), (MultiRoot.step injectiveKey m).eval db = m.eval db ∨
       ∃ (r : Table), m eval db = r.map? (fun t => t)) ∧

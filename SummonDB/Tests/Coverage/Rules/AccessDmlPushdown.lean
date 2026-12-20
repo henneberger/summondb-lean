@@ -168,9 +168,9 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
   { plan := modifyPlan, sources, strategy,
     disabled := if enabled then [] else standardRegistry.rules.map (·.id) }
 
+set_option maxHeartbeats 800000 in
 /-- No registered rule touches a `TableModify` node: the optimization result is the input
 plan itself for every strategy, disabled or not. -/
-set_option maxHeartbeats 800000 in
 theorem no_registered_dml_rule :
     (standardRegistry.rules.filter fun r =>
       [.tableModify "orders" .delete 0].any r.accepts).length = 0 := by decide
@@ -202,9 +202,9 @@ theorem shared_consumer_exec (backend : Execution := modifyBackend) :
     sharedPlan.eval ordersDB = [pushedDelete, writeSel.input] ∧
     (ordersDB "orders").length = 8 := by decide
 
+set_option maxHeartbeats 800000 in
 /-- Independent regression: the pushed-down write path, the generic plan, and the
 negative table guard, in one decided statement. -/
-set_option maxHeartbeats 800000 in
 theorem regression :
     pushedDelete = genericDelete ∧
     pushedUpdate = genericUpdate ∧

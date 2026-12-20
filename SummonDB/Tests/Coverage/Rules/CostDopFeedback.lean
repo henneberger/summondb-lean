@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import SummonDB.Cost.Profile
 import SummonDB.Cost.Pricing.Feedback
 import SummonDB.Verification.Coverage
@@ -252,11 +253,30 @@ theorem dopUpdateInvalidatesCache :
 #guard (snap.withUpdatedDOP last4).feedbackEpoch == snap.feedbackEpoch + 1
 #guard rw.price (snap.applyFixed planSig wideBase) < rw.price (snap.applyFixed (planSig + 1) wideBase)
 
+private def optDop : Optimizer :=
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
+    registry := (DAG.Registry.create []).get (by decide),
+    prices := rw }
+
+private def checkE2E (strategy : Strategy) : Bool := Id.run do
+  let m : DAG.MultiRoot := ⟨[.scan "orders"], [0, 0]⟩
+  let req : OptimizationRequest :=
+    { plan := m, sources := fun _ => some [.number], strategy }
+  let some r := optDop.optimize req | return false
+  let d : DB := fun _ => [[1], [2], [.null], [2]]
+  return r.execute d == [d "orders", d "orders"] &&
+    r.plan.validate req.sources == m.validate req.sources &&
+    r.cost <= optDop.objective m
+
+#guard checkE2E .exact
+#guard checkE2E (.bounded 1)
+#guard checkE2E (.hep 1)
+
 def evidence : Evidence :=
-  ⟨"cost.dop-feedback", ``DOPFeedback.choose, ``DOPFeedback.choose_bounds, ``FeedbackSnapshot.applyFixed,
+  ⟨"cost.dop-feedback", ``DOPFeedback.choose, ``DOPFeedback.choose_bounds, ``Optimizer.optimize,
    ``chooseRegression,
    "Static DOP selection under a memory cap, conservative step-down with regression revert, " ++
-   "and validated DOP persistence with epoch invalidation"⟩
+   "validated DOP persistence with epoch invalidation, and Optimizer.optimize + execute"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

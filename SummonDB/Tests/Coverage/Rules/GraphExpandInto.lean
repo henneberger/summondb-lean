@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.GraphExpandInto
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "graph.expand-into")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.expand-into")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

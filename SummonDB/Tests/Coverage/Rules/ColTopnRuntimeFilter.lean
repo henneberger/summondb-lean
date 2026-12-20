@@ -8,7 +8,7 @@ import SummonDB.Verification.Alternatives
 ## `col.topn-runtime-filter` — runtime Top-N threshold pushdown **contract**
 
 -- GAP: the topic id `col.topn-runtime-filter` is not a registered rule id:
--- there is no `Rule` in `standardRegistry` (nor in any family registry) that
+-- there is no `Rule` in `DAG.standardRegistry` (nor in any family registry) that
 -- threads a live Top-N threshold from a Top-N operator back into a columnar
 -- scan.  What does exist in production is the storage half of exactly that
 -- feedback loop — a segment-level certified skip decision keyed on the running
@@ -217,12 +217,12 @@ theorem optimizer_identity :
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := standardRegistry }
+    registry := DAG.standardRegistry }
 
 private def unchanged (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let req : OptimizationRequest :=
     { plan := topNPlan, sources, strategy,
-      disabled := if enabled then [] else standardRegistry.rules.map (·.id) }
+      disabled := if enabled then [] else DAG.standardRegistry.rules.map (·.id) }
   let some r := opt.optimize req | return false
   let xs := Verification.enumerate (Optimizer.Candidate.steps opt req r.input)
     (Optimizer.Candidate.initial opt req r.input)
@@ -240,6 +240,6 @@ private def unchanged (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 
 -- The runtime filter decision is storage-level and unreachable from the rule
 -- registry: no rule id in the standard registry performs it.
-#guard (standardRegistry.rules.map (·.id)).contains "col.topn-runtime-filter" = false
+#guard (DAG.standardRegistry.rules.map (·.id)).contains "col.topn-runtime-filter" = false
 
 end SummonDB.Tests.Coverage.ColTopnRuntimeFilter

@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.SubqMatVsExists
 open DAG Verification
 
-private def rules := decorrelationRules.filter
+private def rules := Rules.Decorrelation.decorrelationRules.filter
   (fun r => r.id == "subq.sj-materialization" || r.id == "subq.in-to-exists")
 
 private def opt : Optimizer :=
@@ -69,10 +69,10 @@ theorem expansion_shapes :
     True := by
   trivial
 
-/-- The context lookup used by the materialization side is the identity on a
-fresh graph, hence the materialized form differs from the correlated form. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
+/-- The context lookup used by the materialization side is the identity on a
+fresh graph, hence the materialized form differs from the correlated form. -/
 theorem distinct_plans : materialized ≠ correlated := by decide
 
 /-- The materialized plan is well typed against the shared schemas. -/
@@ -111,10 +111,10 @@ private def check (strategy : Strategy) (disabledIds : List String)
     some [materialized.validate sources |>.getD [] |> fun _ => [.number]]
   return okShape && okCost && okRows
 
-/-- Real optimizer search: enabling the materialization rule must select the
-spool-based plan and reach a lower estimated cost on this cost model. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- Real optimizer search: enabling the materialization rule must select the
+spool-based plan and reach a lower estimated cost on this cost model. -/
 theorem regression :
     opt.optimize (request .exact []) = some {
       plan := materialized,

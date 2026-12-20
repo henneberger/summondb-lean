@@ -8,7 +8,7 @@ open DAG Verification
 private def ruleId : String := "subq.notexists-antijoin"
 
 private def rules :=
-  (explorationRules ++ normalizationRules ++ joinRules ++ decorrelationRules).filter
+  (explorationRules ++ normalizationRules ++ joinRules ++ Rules.Decorrelation.decorrelationRules).filter
     (·.id == ruleId)
 
 private def opt : Optimizer :=
@@ -62,25 +62,25 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- `NOT EXISTS` is unconditional: EXISTS is two-valued, so the anti-join rewrite is
-semantics preserving regardless of NULLs on either side. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- `NOT EXISTS` is unconditional: EXISTS is two-valued, so the anti-join rewrite is
+semantics preserving regardless of NULLs on either side. -/
 theorem notExists_unconditional :
     (decorrelate.unnest (decoration := .anti) notExistsInput).eval data =
       (correlateDecorrelate.run notExistsInput).eval data := by decide
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- `NOT IN` is *not* plain anti-join: with a NULL inner value no outer row qualifies, while
 a non-null inner match only drops the matching outer rows.  Null-aware anti-join keeps these
 rows distinct, so a plain anti-join would be unsound here. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
 theorem notIn_null_aware_distinct :
     notInInput.eval data ≠ notExistsInput.eval data := by decide
 
-/-- Near misses for the anti-join pattern, exercised on the production decoder. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- Near misses for the anti-join pattern, exercised on the production decoder. -/
 theorem nearMisses :
     (decorrelate.unnest (decoration := .anti) (.correlate .anti Pred.true (some 1) 0 1 0 1)).validate
         sources = some [.number] ∧

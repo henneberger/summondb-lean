@@ -129,7 +129,7 @@ private def checkForeign : Bool :=
 /-! ### Theorems -/
 
 theorem registeredAbsent : (standardRegistry.rules.map (·.id)).contains "col.dict-join" = false := by
-  native_decide
+  decide
 
 /-- Code-level equi-join semantics: the shared-codec fast path is the null-safe
     inner `.notDistinct` join on the decoded cell values. -/

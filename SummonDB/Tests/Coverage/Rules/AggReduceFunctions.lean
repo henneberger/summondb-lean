@@ -118,11 +118,11 @@ theorem regression :
     input.validate sources = some expectedSchema := by
   decide
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
 /-- The rule fires only on aggregates that actually change; an already-simplified call, a
 `COUNT(lit)` under `DISTINCT` (count of distinct non-null literals is one per group, not the
 group size), and an `AVG` call are fixed points. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 theorem no_rewrite_near_misses :
     AggCall.simplify { fn := .min (.col 0), order := [{ col := 0 }] } = { fn := .min (.col 0) } ∧
     AggCall.simplify { fn := .countExpr (.lit (.num 1)), distinct := true } =
@@ -132,10 +132,10 @@ theorem no_rewrite_near_misses :
     AggCall.simplify { fn := .avg (.col 0), order := [{ col := 0 }] } = { fn := .avg (.col 0) } := by
   decide
 
-/-- The reduced call keeps the filter: it must still discard the NULL row, so the aggregate over
-the whole table is the minimum of `{1, -4, -4, 2, 4}`, not the NULL-poisoned one. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
+/-- The reduced call keeps the filter: it must still discard the NULL row, so the aggregate over
+the whole table is the minimum of `{1, -4, -4, 2, 4}`, not the NULL-poisoned one. -/
 theorem filter_kept :
     reduced.run data "sal" = composite.run data "sal" := by
   rfl

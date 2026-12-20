@@ -43,9 +43,9 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
   { plan := uniqueInput, sources, strategy,
     disabled := if enabled then [] else ["agg.groupby-elim"] }
 
-/-- The production id under study is registered in the real registry. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The production id under study is registered in the real registry. -/
 theorem registered : "agg.groupby-elim" ∈ standardRegistry.rules.map (·.id) := by decide
 
 /-- General semantics: whenever the input of a full-row `distinctGroup w` is certified

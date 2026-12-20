@@ -1,3 +1,4 @@
+import SummonDB.Rules.Schedule
 import SummonDB.Stream.Maintenance
 import SummonDB.Rules.Stream.Registry
 
@@ -12,7 +13,7 @@ The handoff topic `stream.stat-mat-cut` describes comparing Flink write amplific
 -- GAP: No such feature exists in production. There is no `splitCut_sound`, no
 -- GAP: `writeRate`/`updateRatio`/`avgFanout`/`readQps` statistic, no
 -- GAP: `fullMaterialize`/`preAggAndResidual`/`keepInPg` boundary type, and no
--- GAP: `stream.stat-mat-cut` rule id in `standardRegistry.rules`. Consequently no
+-- GAP: `stream.stat-mat-cut` rule id in `DAG.standardRegistry.rules`. Consequently no
 -- GAP: production Evidence can be attached for this topic.
 
 The closest REAL production primitive for "place a materialization boundary from
@@ -141,12 +142,12 @@ private def opt : Optimizer := { stats := { rows := fun _ => 100, selectivity :=
 
 private def sharedRequest (enabled : Bool) : OptimizationRequest :=
   { plan := sharedPlan, sources := fun _ => some [.number], strategy := .exact,
-    disabled := if enabled then [] else standardRegistry.rules.map (·.id) }
+    disabled := if enabled then [] else DAG.standardRegistry.rules.map (·.id) }
 
 /-- The standard registry must not contain a `stream.stat-mat-cut` rule id: the topic
 is a documented gap, not a registered rewrite. -/
 theorem not_registered :
-    !(standardRegistry.rules.map (·.id)).contains "stream.stat-mat-cut" := by decide
+    !(DAG.standardRegistry.rules.map (·.id)).contains "stream.stat-mat-cut" := by decide
 
 /-- Every registered stream rule preserves the exact result, so whatever boundary the
 optimizer picks, execution still matches `MultiRoot.eval`. -/

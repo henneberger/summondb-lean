@@ -68,10 +68,10 @@ theorem cubeServesBothResolutions :
     ((footers tsTable).read hourSpec).isSome = true ∧
     ((footers tsTable).read daySpec).isSome = true := by decide
 
-/-- Near misses: a repeated call, a different aggregate, a different key and a wider
-    key list are all rejected by the footer, so no unrelated summary is substituted. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Near misses: a repeated call, a different aggregate, a different key and a wider
+    key list are all rejected by the footer, so no unrelated summary is substituted. -/
 theorem cubeRejectsForeignGrouping :
     (footers tsTable).read ⟨[hourExpr], none, [{fn := .count}, {fn := .count}]⟩ = none ∧
     (footers tsTable).read ⟨[hourExpr], none, [{fn := .sum (.col 0)}]⟩ = none ∧
@@ -138,10 +138,10 @@ theorem bucketSelection :
     selected minute0 = some [[.num 30], [.num 30]] ∧
     selected (eqAtSpan 60 1) = none := by decide
 
-/-- A residual row-level predicate on the same column is never served by the bucket
-    tag, and a bucket tag with a negated shape falls back to the ordinary scan. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
+/-- A residual row-level predicate on the same column is never served by the bucket
+    tag, and a bucket tag with a negated shape falls back to the ordinary scan. -/
 theorem bucketSelectionNearMisses :
     Storage.PackedIndex.selectRows .strict [] (.gt (.col 0) (.lit (.num 3599))) tsTable = none ∧
     Storage.PackedIndex.selectRows .strict []

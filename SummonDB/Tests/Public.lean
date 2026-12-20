@@ -13,7 +13,7 @@ run_cmd do
             `SummonDB.DAG.Node.alias, `SummonDB.DAG.Node.empty, `SummonDB.DAG.Node.rowNumber,
             `SummonDB.DAG.Node.filterPair, `SummonDB.DAG.Node.filterUnion, `SummonDB.DAG.Node.filterProject,
             `SummonDB.DAG.perfect, `SummonDB.DAG.bounded,
-            `SummonDB.Catalog, `SummonDB.Expr.call, `SummonDB.Aggregate.call,
+            `SummonDB.Catalog, `SummonDB.Aggregate.call,
             `SummonDB.Plan, `SummonDB.Rule, `SummonDB.Optimizer.tree,
             `SummonDB.optimizeDP, `SummonDB.AggregatePlan, `SummonDB.Optimizer.aggregate,
             `SummonDB.DAG.Reference.Term, `SummonDB.perfect, `SummonDB.bounded] do

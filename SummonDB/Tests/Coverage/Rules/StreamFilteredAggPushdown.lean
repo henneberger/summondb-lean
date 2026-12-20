@@ -146,7 +146,7 @@ private def groupedWithVoidFilter : Table :=
 text matches the streaming filtered-aggregate contract. -/
 theorem catalogTopic :
     !(DAG.standardRegistry.rules.map (·.id)).contains "stream.filtered-agg-pushdown" := by
-  native_decide
+  decide
 
 /-- The maintained filtered count / distinct count path equals the batch
 `Grouping.run` for these filtered and distinct aggregates. -/

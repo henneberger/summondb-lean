@@ -96,11 +96,11 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 /-- Independent explicit regression: the concrete step the optimizer must take (narrowed
 right width `1`, roots preserved in count/order with the duplicated root), its schemas, and
 the concrete rows it produces versus the unpruned plan. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
 theorem regression :
     MultiRoot.step (JoinWidthTopicRule.toPass ruleId) input = pruned ∧
     pruned != input ∧

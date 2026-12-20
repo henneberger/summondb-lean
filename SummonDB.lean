@@ -8,6 +8,6 @@ import SummonDB.DAG.References
 import SummonDB.DAG.Reachability
 import SummonDB.Semantics.NullLaws
 import SummonDB.Semantics.Refinement
-import SummonDB.Stream.Updates
+import SummonDB.Stream.DBSP
 import SummonDB.Statistics.Frequency
 import SummonDB.Metadata.Cardinality

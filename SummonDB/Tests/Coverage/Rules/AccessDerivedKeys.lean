@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import SummonDB.Physical.Access.IndexScan
 import SummonDB.Semantics.Aggregates
 import SummonDB.Verification.Coverage
@@ -114,13 +115,34 @@ theorem autoIndex_matches : autoIndex.Matches derived :=
 
 /-! ## Concrete contract: exact derived table, selector shape, cost and metrics -/
 
+private theorem derived_eq : derived = derivedExpected := by
+  have h1 : (10 : Rat) + (30 + 0) = 40 := by
+    rw [show (30 : Rat) + 0 = 30 from by simp]
+    exact (Rat.intCast_add 10 30).symm
+  have h2 : (20 : Rat) + (40 + 0) = 60 := by
+    rw [show (40 : Rat) + 0 = 40 from by simp]
+    exact (Rat.intCast_add 20 40).symm
+  have h3 : (5 : Rat) + 0 = 5 := by simp
+  have h_eq12 : ((2 : Cell) == 1) = false := by decide
+  have h_eq1n : ((Cell.null : Cell) == 1) = false := by decide
+  have h_eq2n : ((Cell.null : Cell) == 2) = false := by decide
+  have h_eq12' : ((1 : Cell) == 2) = false := by decide
+  have h_eq1n' : ((1 : Cell) == .null) = false := by decide
+  have h_eq2n' : ((2 : Cell) == .null) = false := by decide
+  simp [derived, derivedExpected, groupSpec, t2, Grouping.run, project, Expr.eval,
+    Row.atCol, List.zipIdx, List.elem, AggCall.run, Aggregate.eval, orderRows,
+    List.filter, test, Pred.eval, List.filterMap, numbers, finishSum, Cell.num?,
+    show ([[1], [2], [1], [.null], [2]] : Table).eraseDups = [[1], [2], [.null]] by decide,
+    h_eq12, h_eq1n, h_eq2n, h_eq12', h_eq1n', h_eq2n', h1, h2, h3]
+  exact ⟨by decide, by decide, by decide⟩
+
 set_option maxHeartbeats 1200000 in
 set_option maxRecDepth 4096 in
 theorem regression :
     -- the derived table is exactly the hand-written aggregate
     derived = derivedExpected ∧
     -- a valid schema/width contract on the derived materialization
-    (Grouping.run groupSpec t2 |>.length = 3) ∧
+    (Grouping.run groupSpec t2).length = 3 ∧
     derivedSchema.accepts ([1, 40] : Row) ∧
     ¬ derivedSchema.accepts ([.null, 5, 9] : Row) ∧
     -- the auto-key-capable selector picks the pointLookup path at lower cost than full scan
@@ -147,7 +169,26 @@ theorem regression :
     -- mismatched index falls back with exact rows and flags the fallback
     mismatchMetrics.1 = probeExpected ∧
     mismatchMetrics.2.usedFallback = true := by
-  decide
+  have hlen : (Grouping.run groupSpec t2).length = 3 := by
+    change derived.length = 3; rw [derived_eq]; rfl
+  have hauto : autoIndex = EquiIndex.build [0] derivedExpected := by
+    unfold autoIndex; rw [derived_eq]
+  have hwrong : wrongIndex = EquiIndex.build [1] derivedExpected := by
+    unfold wrongIndex; rw [derived_eq]
+  have hpm : probeMetrics = execFilterWithIndexMetrics selOn.path
+      (some (EquiIndex.build [0] derivedExpected)) pointPred derivedExpected := by
+    unfold probeMetrics; rw [hauto, derived_eq]
+  have hsm : scanMetrics = execFilterWithIndexMetrics selOff.path
+      (some (EquiIndex.build [0] derivedExpected)) pointPred derivedExpected := by
+    unfold scanMetrics; rw [hauto, derived_eq]
+  have hmm : mismatchMetrics = execFilterWithIndexMetrics (.pointLookup (extractPointLookup pointPred))
+      (some (EquiIndex.build [1] derivedExpected)) pointPred derivedExpected := by
+    unfold mismatchMetrics; rw [hwrong, derived_eq]
+  rw [hpm, hsm, hmm]
+  exact ⟨derived_eq, hlen, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide⟩
 
 -- Boundary: the point probe never invents rows; it equals `List.filter` on the derived table.
 #guard probeMetrics.1 == derived.filter (test pointPred)
@@ -193,11 +234,30 @@ private def dupProbe :=
 #guard selOn.estimatedCost < estimateAccessCost {} 3 1 pointPred .fullScan .legacy 64 4096
 #guard selOff.path == .fullScan
 
+-- End-to-end Optimizer.optimize + Execution.execute check over the derived-table point probe
+private def derivedPlan : MultiRoot :=
+  ⟨[.filter pointPred 0, .aggregate groupSpec 0, .scan "t2"], [0, 1, 0]⟩
+private def derivedSources : Schemas := fun _ => some [.number, .number]
+private def derivedDB : DB := fun _ => t2
+private def derivedOpt : Optimizer :=
+  { stats := { rows := fun _ => 5, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+private def checkE2E (strategy : Strategy) : Bool := Id.run do
+  let some r := derivedOpt.optimize { plan := derivedPlan, sources := derivedSources, strategy }
+    | return false
+  return r.execute derivedDB == [probeExpected, derivedExpected, probeExpected] &&
+    r.plan.validate derivedSources == derivedPlan.validate derivedSources &&
+    r.cost <= derivedOpt.objective derivedPlan
+
+#guard checkE2E .exact
+#guard checkE2E (.bounded 1)
+#guard checkE2E (.hep 1)
+
 -- Regression independence: the concrete regression theorem is a separate theorem name.
 def evidence : Evidence :=
-  ⟨"access.derived-keys", ``selectAccessPath, ``probe_sound, ``execFilterWithIndex, ``regression,
+  ⟨"access.derived-keys", ``selectAccessPath, ``probe_sound, ``Optimizer.optimize, ``regression,
    "Auto-index point probe on a materialized aggregated derived table: exact selection cost, "
-   ++ "probing, metrics, and NULL/disabled/mismatch/empty/duplicate boundaries"⟩
+   ++ "probing, metrics, NULL/disabled/mismatch/empty/duplicate boundaries, and Optimizer.optimize + execute"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

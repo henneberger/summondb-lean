@@ -105,19 +105,19 @@ theorem sound :
 
 /-- Row-level outcome of the `.semi` chain before the rule fires. -/
 private def semiBaseline : Table :=
-  [[.number 1], [.number 3], [.number 3], [.number 7]]
+  [[.num 1], [.num 3], [.num 3], [.num 7]]
 
 /-- Row-level outcome of the `.semi` chain after `order.outer-reorder`. -/
 private def semiRewritten : Table :=
-  [[.number 1], [.number 3], [.number 3], [.number 7]]
+  [[.num 1], [.num 3], [.num 3], [.num 7]]
 
 /-- Row-level outcome of the `.anti` chain before the rule fires. -/
 private def antiBaseline : Table :=
-  [[.null], [.number 3], [.number 3]]
+  [[.null], [.num 3], [.num 3]]
 
 /-- Row-level outcome of the `.anti` chain after `order.outer-reorder`. -/
 private def antiRewritten : Table :=
-  [[.null], [.number 3], [.number 3]]
+  [[.null], [.num 3], [.num 3]]
 
 private def checkSemi (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request semiGraph strategy enabled) | return false

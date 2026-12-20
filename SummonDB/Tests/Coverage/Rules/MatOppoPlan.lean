@@ -56,16 +56,16 @@ private def rewriteShape (v : Lit) : MultiRoot :=
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
 theorem substitution :
-    optionalParam.apply (Graph.mk [item]) (.filter (optional (.number 4)) 0) =
+    optionalParam.apply (Graph.mk [item]) (.filter (optional (.num 4)) 0) =
       .bypass 0 ∧
     optionalParam.apply (Graph.mk [item]) (.filter (optional .null) 0) =
       .filter (.eq (.col 0) (.lit .null)) 0 ∧
-    optionalParam.match? (.or (.isNull (.lit (.number 4))) (.eq (.col 0) (.lit (.number 4)))) =
-      some (.number 4) ∧
+    optionalParam.match? (.or (.isNull (.lit (.num 4))) (.eq (.col 0) (.lit (.num 4)))) =
+      some (.num 4) ∧
     optionalParam.match? (.or (.isNull (.lit .null)) (.eq (.col 0) (.lit .null))) =
       some .null ∧
-    optionalParam.match? (.or (.isNull (.lit (.number 4))) (.eq (.col 1) (.lit (.number 4)))) = none ∧
-    optionalParam.match? (.or (.isNull (.lit (.number 4))) (.eq (.col 0) (.lit (.number 5)))) = none := by decide
+    optionalParam.match? (.or (.isNull (.lit (.num 4))) (.eq (.col 1) (.lit (.num 4)))) = none ∧
+    optionalParam.match? (.or (.isNull (.lit (.num 4))) (.eq (.col 0) (.lit (.num 5)))) = none := by decide
 
 private def expectedRows (v : Lit) : Table :=
   if v = .null then data "items" else [[4], [4]]
@@ -73,13 +73,13 @@ private def expectedRows (v : Lit) : Table :=
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
 theorem regression :
-    let out := MultiRoot.step optionalParam (input (.number 4))
+    let out := MultiRoot.step optionalParam (input (.num 4))
     out = filtered ∧
     (MultiRoot.step optionalParam (input .null)).roots = (input .null).roots ∧
     filtered.validate sources = some [[.number], [.number]] ∧
-    (input (.number 4)).validate sources = some [[.number], [.number]] ∧
-    (MultiRoot.step optionalParam (input (.number 4))).validate sources =
-      (input (.number 4)).validate sources := by decide
+    (input (.num 4)).validate sources = some [[.number], [.number]] ∧
+    (MultiRoot.step optionalParam (input (.num 4))).validate sources =
+      (input (.num 4)).validate sources := by decide
 
 private def check (strategy : Strategy) (enabled : Bool) (v : Lit) : Bool := Id.run do
   let some r := opt.optimize (request v strategy enabled) | return false
@@ -90,21 +90,21 @@ private def check (strategy : Strategy) (enabled : Bool) (v : Lit) : Bool := Id.
     r.plan.validate sources == some [[.number], [.number]] &&
     (if enabled then r.cost ≤ baseline else r.cost = baseline)
 
-#guard check .exact true (.number 4)
-#guard check (.bounded 1) true (.number 4)
-#guard check (.hep 1) true (.number 4)
-#guard check .exact false (.number 4)
+#guard check .exact true (.num 4)
+#guard check (.bounded 1) true (.num 4)
+#guard check (.hep 1) true (.num 4)
+#guard check .exact false (.num 4)
 #guard check .exact true .null
 #guard check (.bounded 1) true .null
 #guard check (.hep 1) true .null
 #guard check .exact false .null
 #guard Id.run do
-  let some r := opt.optimize (request (.number 5) .exact true) | return false
-  let bad := (⟨[.filter (.eq (.col 0) (.lit (.number 5))) 0, item], [0, 1]⟩ : MultiRoot)
-  return r.plan == input (.number 5) && r.plan != bad &&
-    r.execute data == [expectedRows (.number 5), data "items"]
+  let some r := opt.optimize (request (.num 5) .exact true) | return false
+  let bad := (⟨[.filter (.eq (.col 0) (.lit (.num 5))) 0, item], [0, 1]⟩ : MultiRoot)
+  return r.plan == input (.num 5) && r.plan != bad &&
+    r.execute data == [expectedRows (.num 5), data "items"]
 #guard Id.run do
-  let some r := opt.optimize (request (.number 4) .exact true) | return false
+  let some r := opt.optimize (request (.num 4) .exact true) | return false
   return r.execute data == [[4], [4], data "items"] && r.execute data != [data "items", [[4], [4]]]
 
 def evidence : Evidence :=

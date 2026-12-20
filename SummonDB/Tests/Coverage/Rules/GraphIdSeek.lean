@@ -12,21 +12,21 @@ private def opt : Optimizer :=
 
 /-- A projection over a node table, as produced by expanding `(n:Person)`. -/
 private def projected (rows : Table) : Node :=
-  .project (.col 0 :: [.col 1]) (.values [.number, .string] rows)
+  .project (.col 0 :: [.col 1]) (.values [.number, .text] rows)
 
 /-- The index-seekable id filter shape matched by `graph.id-seek`. -/
 private def filtered (v : Val) : Node :=
   .filter (.eq (.col 0) (.lit v)) 0
 
 private def input (v : Val) : MultiRoot :=
-  ⟨[projected [[10, .string "ten"], [11, .string "eleven"], [12, .string "twelve"]], filtered v],
+  ⟨[projected [[10, .text "ten"], [11, .text "eleven"], [12, .text "twelve"]], filtered v],
     [1, 0]⟩
 
-private def sources : Schemas := fun _ => some [.number, .string]
+private def sources : Schemas := fun _ => some [.number, .scalar .text]
 
-private def data : DB := fun _ => [[10, .string "ten"], [11, .string "eleven"], [12, .string "twelve"]]
+private def data : DB := fun _ => [[10, .text "ten"], [11, .text "eleven"], [12, .text "twelve"]]
 
-private def expectedSchema : Schema := [.number, .string]
+private def expectedSchema : Schema := [.number, .scalar .text]
 
 /-- After the rewrite the id filter sits directly below the projection's input, so the
 projection reads the filtered id column from the base scan. -/
@@ -82,7 +82,7 @@ private def check (strategy : Strategy) (enabled : Bool) (v : Val) : Bool := Id.
 #guard check (.hep 1) true 11
 #guard check .exact false 11
 #guard check .exact true .null
-#guard check .exact true (.number 999)
+#guard check .exact true (.num 999)
 
 def evidence : Evidence :=
   ⟨"graph.id-seek", ``Postings.idSeek, ``sound, ``Optimizer.optimize, ``seekShape,

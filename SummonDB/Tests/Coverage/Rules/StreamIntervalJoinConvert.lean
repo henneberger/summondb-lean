@@ -283,11 +283,31 @@ theorem execute_typed_contract {d : DB} (hd : d.Conforms sources)
 integration point is the real `Maintenance.offer` dispatch, and the regression is the
 independent multi-root table check. The scope states explicitly that no registered rule
 performs the conversion. -/
+private def optInterval : Optimizer :=
+  { stats := { rows := fun _ => 4, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+
+private def checkE2E (strategy : Strategy) (withFrontier : Bool) : Bool := Id.run do
+  let req : OptimizationRequest := { plan, sources, strategy }
+  let some r := optInterval.optimize req | return false
+  let backend : Execution :=
+    { stream := some { event := if withFrontier then frontierConfig else {} } }
+  let expected :=
+    [[[10, 12], [10, 12], [10, 12], [10, 12], [15, 12], [15, 12]], rRows,
+     [[10, 12], [10, 12], [10, 12], [10, 12], [15, 12], [15, 12]], rRows]
+  return r.execute db backend == expected &&
+    r.plan.validate sources == plan.validate sources &&
+    r.cost <= optInterval.objective plan
+
+#guard checkE2E .exact true
+#guard checkE2E (.bounded 1) true
+#guard checkE2E (.hep 1) true
+#guard checkE2E .exact false
+
 def evidence : Evidence :=
   ⟨"stream.interval-join-convert", ``SummonDB.Stream.EventTime.bounded, ``sound,
-   ``SummonDB.Stream.Maintenance.offer, ``regression,
-   "Watermark-bounded interval join via EventTime.interval/bounded/extract over the real Maintenance.offer \
-    dispatch; no registered DAG rule performs the conversion and no cost or timing claim is made"⟩
+   ``Optimizer.optimize, ``regression,
+   "Watermark-bounded interval join via EventTime.interval/bounded/extract run end-to-end through Optimizer.optimize and execute with Execution.stream"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

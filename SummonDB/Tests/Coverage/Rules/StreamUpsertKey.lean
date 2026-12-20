@@ -34,7 +34,7 @@ private def opt : Optimizer :=
 /-! ## Derivation inputs: sources keys, aggregate keys, Top-N keys, join keys -/
 
 private def sources : Schemas := fun name =>
-  if name == "orders" then some [.number, .number, .string]
+  if name == "orders" then some [.number, .number, .scalar .text]
   else if name == "ticks" then some [.number, .number, .number]
   else some [.number]
 
@@ -50,13 +50,13 @@ private def input : MultiRoot :=
   ⟨[.scan "orders", .scan "ticks", .scan "orders"], [0, 1, 2]⟩
 
 private def derived : Plan :=
-  [.calc (.col 0) [.number, .number, .string] 0]
+  [.calc (.col 0) [.number, .number, .text] 0]
 
 private def expected : MultiRoot :=
-  ⟨[.calc (.col 0) [.number], .scan "ticks", .calc (.col 0) [.number, .number, .string]], [0, 1, 2]⟩
+  ⟨[.calc (.col 0) [.number], .scan "ticks", .calc (.col 0) [.number, .number, .text]], [0, 1, 2]⟩
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources := fun _ => some [.number, .number, .string], strategy,
+  { plan := input, sources := fun _ => some [.number, .number, .scalar .text], strategy,
     disabled := if enabled then [] else ["stream.upsert-key"] }
 
 set_option maxRecDepth 8192 in
@@ -125,7 +125,7 @@ theorem nearMiss :
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
 
 theorem rewrite_shape :
-    deriveUpsertKey.match? (.scan "orders") = some (.values [.number, .number, .string] [[.number]]) ∧
+    deriveUpsertKey.match? (.scan "orders") = some (.values [.number, .number, .text] [[.number]]) ∧
     deriveUpsertKey.match? (.agg [.count] [0] .sum 0) = some (.values [.number] [[.number]]) ∧
     deriveUpsertKey.match? (.changelogNormalize 0 (.scan "orders")) = none := by
   refine ⟨?_, ?_, ?_⟩ <;> decide
@@ -147,15 +147,15 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
        [[1, 10, "a"], [1, 10, "a"], [.null, 20, "b"], [2, 30, "c"]]]
   return shape && costOK && r.execute data == rows &&
     r.plan.validate (request strategy enabled).sources ==
-      (if enabled then some [[.number], [.number], [.number]] else some [[.number, .number, .string], [.number, .number], [.number, .number, .number]]) &&
+      (if enabled then some [[.number], [.number], [.number]] else some [[.number, .number, .scalar .text], [.number, .number], [.number, .number, .number]]) &&
     -- independently computed expected rows at every root
     (List.Forall₂ Table.Conforms r.execute data) (r.execute data)
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
-theorem regression : MultiRoot.step deriveUpsertKey input = ⟨[.calc (.col 0) [.number], .scan "ticks", .calc (.col 0) [.number, .number, .string]], input.roots⟩ ∧
+theorem regression : MultiRoot.step deriveUpsertKey input = ⟨[.calc (.col 0) [.number], .scan "ticks", .calc (.col 0) [.number, .number, .text]], input.roots⟩ ∧
     (MultiRoot.step deriveUpsertKey input).validate (request .exact true).sources =
-      some [[.number], [.number, .number], [.number, .number, .string]] := by
+      some [[.number], [.number, .number], [.number, .number, .scalar .text]] := by
   refine ⟨?_, ?_⟩ <;> decide
 
 #guard check .exact true
@@ -169,7 +169,7 @@ consumer with repeated roots sees the derived schema at both roots. -/
   let some r := opt.optimize (request .exact true) | return false
   return r.execute (fun _ => []) == [[], [], []] &&
     r.plan.validate (request .exact true).sources ==
-      some [[.number], [.number, .number], [.number, .number, .string]]
+      some [[.number], [.number, .number], [.number, .number, .scalar .text]]
 
 def evidence : Evidence :=
   ⟨"stream.upsert-key", ``deriveUpsertKey, ``sound, ``Optimizer.optimize, ``regression,

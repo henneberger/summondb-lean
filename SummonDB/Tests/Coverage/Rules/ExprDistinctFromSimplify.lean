@@ -1,4 +1,4 @@
-import SummonDB.Rules.Predicate.Registry
+import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.ExprDistinctFromSimplify
@@ -118,6 +118,35 @@ theorem nonNullSimplifyLocal_sound :
 /-- The rule id registered for `nonNullSimplifyRule` is `scalar.nonnull-simplify`. -/
 theorem registered_id_is_nonnull_simplify :
     nonNullSimplifyRule.id = "scalar.nonnull-simplify" := rfl
+
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
+    registry := (Registry.create [nonNullSimplifyRule]).get (by decide) }
+
+private def nonNullMultiRoot : MultiRoot := ⟨nonNullGraph, [0, 1, 0]⟩
+
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let req : OptimizationRequest :=
+    { plan := nonNullMultiRoot, sources, strategy,
+      disabled := if enabled then [] else ["scalar.nonnull-simplify"] }
+  let some r := opt.optimize req | return false
+  return r.execute data == nonNullMultiRoot.eval data &&
+    r.plan.validate sources == nonNullMultiRoot.validate sources &&
+    (if enabled then r.cost <= opt.objective nonNullMultiRoot
+     else r.cost == opt.objective nonNullMultiRoot)
+
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
+
+def evidence : Verification.Evidence :=
+  ⟨"expr.distinct-from-simplify", ``Pred.simplifyNonNull, ``nonNullSimplify_preserves_eval,
+   ``Optimizer.optimize, ``nullSafe_comparison_simplification,
+   "IS [NOT] DISTINCT FROM simplification via Pred.simplifyNonNull and scalar.nonnull-simplify preserves 3VL evaluation, NULLs, duplicates, and schemas end-to-end through Optimizer.optimize and execute"⟩
+
+run_cmd do
+  if let .error msg := Verification.audit (← Lean.getEnv) [evidence] then throwError msg
 
 /-- The topic id `expr.distinct-from-simplify` is distinct from the rule id `scalar.nonnull-simplify`. -/
 theorem topic_id_differs_from_rule_id :

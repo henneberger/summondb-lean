@@ -252,7 +252,7 @@ optimizer must leave the self-join untouched. This is the concrete negative cont
 theorem not_a_registered_rule :
     ("stream.self-join-edge-pred-simplify" ∈ standardRegistry.rules.map (·.id)) = false ∧
     standardRegistry.rules.all (fun r => r.id != "stream.self-join-edge-pred-simplify") = true := by
-  constructor <;> native_decide
+  constructor <;> decide
 
 private def opt : Optimizer := {stats := {rows := fun _ => 100, selectivity := fun _ => 1000}}
 

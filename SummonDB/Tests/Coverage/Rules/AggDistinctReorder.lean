@@ -108,10 +108,10 @@ theorem substitution :
      keys ≠ distinctSpec.keys) ∧
     (alignedSpec.keys.getDupKeys.length = rekeyedKeys.length) := by decide
 
-/-- The exact rewrite shape produced by `MultiRoot.step`, obtainable by local
-optimization only. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- The exact rewrite shape produced by `MultiRoot.step`, obtainable by local
+optimization only. -/
 theorem regression :
     MultiRoot.step (rekeyRule true) input = rekeyed ∧
     rekeyed.validate sources = some [[.number, .number]] ∧

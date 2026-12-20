@@ -38,7 +38,7 @@ namespace SummonDB.Tests.Coverage.StreamVdbeCompiledIvm
 
 open SummonDB.Stream
 
-/-! ## Fixtures
+/-! ## Fixtures -/
 
 `baseTable` deliberately contains a duplicate `[9]`, a `NULL` row, and no `[7]`.
 `rightTable` deliberately contains a `NULL` and an unmatched `[7]`. -/

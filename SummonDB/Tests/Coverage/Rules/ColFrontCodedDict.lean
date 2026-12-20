@@ -1,3 +1,4 @@
+import SummonDB.Rules.Schedule
 import SummonDB.Storage.Packed.Text
 import SummonDB.Storage.Encoding.Dictionary
 import SummonDB.Verification.Coverage
@@ -8,7 +9,7 @@ import SummonDB.Verification.Coverage
 ### GAP: no registered logical rewrite rule
 
 The optimizer registry contains **no** rule whose id is `col.front-coded-dict`
-(verified statically below against `standardRegistry.rules`).  The topic is
+(verified statically below against `DAG.standardRegistry.rules`).  The topic is
 realised at the *columnar storage encoding* layer, which the optimizer does not
 transform: `SummonDB.Storage.PackedIndex.TextMode.front` selects the front-coded
 dictionary as a physical encoding choice, and
@@ -53,13 +54,13 @@ open SummonDB.Storage.PackedIndex
 -- GAP: `col.front-coded-dict` is not a registered optimizer rule id.  The
 -- registry only carries plan rewrites; front-coding is a storage encoding.
 theorem id_not_registered :
-    ("col.front-coded-dict" : String) ∉ standardRegistry.rules.map (·.id) := by
+    ("col.front-coded-dict" : String) ∉ DAG.standardRegistry.rules.map (·.id) := by
   decide
 
 /-- Every registered rule id differs from the topic id (consequence of the
 absence proof: no membership, no rule with that id). -/
 theorem no_rule_carries_topic_id :
-    ∀ r ∈ standardRegistry.rules, r.id ≠ "col.front-coded-dict" := by
+    ∀ r ∈ DAG.standardRegistry.rules, r.id ≠ "col.front-coded-dict" := by
   intro r hr h
   exact id_not_registered (h ▸ List.mem_map_of_mem hr)
 
@@ -267,7 +268,7 @@ through the front-coded dictionary and must agree with plain dictionary mode. -/
 
 /-! ### 5. Absence is the *documented* gap, not a silent omission -/
 
--- GAP: `col.front-coded-dict` has no entry in `standardRegistry.rules`, so no
+-- GAP: `col.front-coded-dict` has no entry in `DAG.standardRegistry.rules`, so no
 -- optimizer rewrite is exercised; there is no `Evidence` record, and no
 -- `Optimizer.optimize` claim is made.  The production behaviour is the storage
 -- encoding + the live `textHits .front` path proven above.

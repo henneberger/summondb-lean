@@ -8,7 +8,7 @@ open DAG Verification
 independently solved pattern components followed by an equality between two of their
 output columns is rewritten into a single equi-join node keyed on those columns. -/
 
-private def rules := graphRules.filter (·.id == "graph.cartesian-to-join")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.cartesian-to-join")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 250, selectivity := fun _ => 32 },
@@ -17,7 +17,7 @@ private def opt : Optimizer :=
 /-- Sources: three scans with a single number column plus one tags scan used as a
 near-miss witness where the equality compares two literals. -/
 private def sources : Schemas := fun name =>
-  if name == "tags" then some [.string] else some [.number]
+  if name == "tags" then some [.scalar .text] else some [.number]
 
 /-- Shared data with NULLs, duplicates and an intentionally empty company table. -/
 private def data : DB := fun name =>
@@ -131,9 +131,9 @@ set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
 theorem shape : shapes = true := by decide
 
-/-- Pinned expected plan shape for the two positive cases and the near misses. -/
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
+/-- Pinned expected plan shape for the two positive cases and the near misses. -/
 theorem regression :
     MultiRoot.step Patterns.cartesian product = joined ∧
     (MultiRoot.step Patterns.cartesian product).validate sources =

@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.RecDistinct
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "rec.distinct")
+private def rules := Rules.Graph.graphRules.filter (·.id == "rec.distinct")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -65,10 +65,10 @@ theorem sound :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
-/-- The exact production rule fires on the nested DISTINCT/ALL closure, and the
-transformation is a no-op on an ALL-only closure (near miss). -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
+/-- The exact production rule fires on the nested DISTINCT/ALL closure, and the
+transformation is a no-op on an ALL-only closure (near miss). -/
 theorem regression :
     MultiRoot.step Traversal.distinctSeed (nested true false) = rewritten ∧
     rewritten.validate sources = some [[.number], [.number], [.number]] ∧

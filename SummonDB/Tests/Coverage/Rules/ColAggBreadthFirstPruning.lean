@@ -216,9 +216,9 @@ theorem regression :
             [.scalar .text, .number, .number]] := by
   decide
 
-/-- The top-2 cut of the metric ordering, computed independently of any rule. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 8192 in
+/-- The top-2 cut of the metric ordering, computed independently of any rule. -/
 theorem top_two_expected :
     ((orderRows [metricKey] allBuckets).drop 0).take 2 = topTwo := by decide
 

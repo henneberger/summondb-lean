@@ -35,20 +35,20 @@ private def sources : Schemas := fun _ => some [.number, .number, .number, .numb
 
 /-- Rows of the time-series table: `series_id`, `host`, `region`, `ts`, `cpu`. -/
 private def data : DB := fun _ =>
-  [[.number 1, .string "web-1", .string "eu", .number 1, .number 2],
-   [.number 1, .string "web-1", .string "eu", .number 2, .number 4],
-   [.number 2, .string "web-2", .string "eu", .number 3, .number 6],
-   [.null,    .string "orphan", .string "us", .number 4, .number 8],
-   [.number 1, .string "web-1", .string "eu", .number 5, .number 10]]
+  [[.num 1, .text "web-1", .text "eu", .num 1, .num 2],
+   [.num 1, .text "web-1", .text "eu", .num 2, .num 4],
+   [.num 2, .text "web-2", .text "eu", .num 3, .num 6],
+   [.null,    .text "orphan", .text "us", .num 4, .num 8],
+   [.num 1, .text "web-1", .text "eu", .num 5, .num 10]]
 
 /-- Concrete expected rows: the surviving per-`series_id` aggregates, projected together with
 the dimension columns fetched once per series from its representative row. -/
 private def expected : Table :=
-  [[.number 1, .number 16, .string "web-1", .string "eu"],
-   [.number 2, .number 6, .string "web-2", .string "eu"],
-   [.number 0, .number 8, .string "orphan", .string "us"]]
+  [[.num 1, .num 16, .text "web-1", .text "eu"],
+   [.num 2, .num 6, .text "web-2", .text "eu"],
+   [.num 0, .num 8, .text "orphan", .text "us"]]
 
-private def expectedSchema : Schema := [.number, .number, .string, .string]
+private def expectedSchema : Schema := [.number, .number, .text, .text]
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input, sources, strategy,
@@ -103,7 +103,7 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
     else
       r.execute data == input.eval data &&
       r.plan.validate (request strategy enabled).sources ==
-        some [[.number, .string, .string, .number, .number], [.number, .number, .number, .number]]
+        some [[.number, .text, .text, .number, .number], [.number, .number, .number, .number]]
   return shape && costOK && rowsOK
 
 #guard check .exact true

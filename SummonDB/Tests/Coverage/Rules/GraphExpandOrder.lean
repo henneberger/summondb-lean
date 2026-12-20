@@ -68,9 +68,9 @@ theorem semantic :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
-/-- The concrete dispatch shape and schema for the swap case. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The concrete dispatch shape and schema for the swap case. -/
 theorem regression :
     MultiRoot.step Rules.Graph.Patterns.expandOrder (order true) = expected true ∧
     (MultiRoot.step Rules.Graph.Patterns.expandOrder (expected true)).validate sources =

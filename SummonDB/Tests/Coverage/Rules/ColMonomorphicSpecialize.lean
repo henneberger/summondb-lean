@@ -104,11 +104,11 @@ theorem sound :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 4096 in
 /-- Independent regression over the concrete plans: the production rule fires
 exactly on the monomorphic stack, in the same root order, and refuses both near
 misses. The schemas and the executed rows are pinned explicitly. -/
-set_option maxHeartbeats 2000000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     MultiRoot.step (mergeStackedRule.toPass "agg.merge-stacked") input = specialized ∧
     MultiRoot.step (mergeStackedRule.toPass "agg.merge-stacked") stackedCalls = stackedCalls ∧

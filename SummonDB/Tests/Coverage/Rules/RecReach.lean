@@ -4,7 +4,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.RecReach
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "rec.reach")
+private def rules := Rules.Graph.graphRules.filter (·.id == "rec.reach")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -39,7 +39,7 @@ private def expectedReachRows : Table := [[2], [3], [4], [5]]
 private def joinRows (kind : JoinKind) (p : Pred) : Table :=
   let left := expectedReachRows
   match kind with
-  | .semi => left.filter fun row => row.any fun v => decide (v == .number 1) || true
+  | .semi => left.filter fun row => row.any fun v => decide (v == .num 1) || true
   | .anti => left.filter fun row => !(true)
   | _ => []
 

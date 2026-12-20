@@ -100,10 +100,10 @@ theorem sound :
 match per left row. This is the hypothesis the topic credits to schema metadata. -/
 private def fk : ExactOneMatch eqKey data["orders"] data["tenants"] := by decide
 
-/-- Order-preserving elimination: duplicates on the left, a NULL key (which never matches),
-and the repeated root all survive unchanged. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Order-preserving elimination: duplicates on the left, a NULL key (which never matches),
+and the repeated root all survive unchanged. -/
 theorem regression :
     MultiRoot.step uniqueJoinElimPass input = eliminated ∧
     eliminated.roots = input.roots ∧
@@ -158,9 +158,9 @@ private def mixed : Commit := { base := old, batches := [⟨1, Delta.upsert [1] 
 private def edit : Commit := { base := old, batches := [⟨1, Delta.upsert [1] [2]⟩] }
 private def byKey : List Expr := [.col 0]
 
-/-- The aligned key projection: no duplicate keys, no NULL keys. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- The aligned key projection: no duplicate keys, no NULL keys. -/
 theorem upsert_mode_aligned :
     mixed.mode byKey = .upsert ∧
     byKey ≠ [] ∧

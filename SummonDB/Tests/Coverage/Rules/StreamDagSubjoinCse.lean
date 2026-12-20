@@ -96,10 +96,10 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- Concrete pinned rewrite shape: two sinks sharing one widened join node, both roots pointing
-at it, and the optimizer's selected plan equal to it. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Concrete pinned rewrite shape: two sinks sharing one widened join node, both roots pointing
+at it, and the optimizer's selected plan equal to it. -/
 theorem regression :
     (MultiRoot.step (step (ruleId := ruleId)) input) = expected ∧
     expected.validate sources = some [[.number, .number, .number]] ∧

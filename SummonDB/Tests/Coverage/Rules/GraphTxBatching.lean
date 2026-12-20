@@ -17,7 +17,7 @@ batched union into a flat `union true i j` following a zero-indexed insert. -/
 /-! ## The isolated production registry -/
 
 private def rule : Rule :=
-  graphRules.filter (·.id == "graph.tx-batching") |>.head (by decide)
+  Rules.Graph.graphRules.filter (·.id == "graph.tx-batching") |>.head (by decide)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

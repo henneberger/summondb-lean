@@ -1,3 +1,4 @@
+import SummonDB.Verification.Coverage
 import SummonDB.Storage.AdvancedJoin
 import SummonDB.Storage.Advanced
 import SummonDB.Optimizer.Execution.Run

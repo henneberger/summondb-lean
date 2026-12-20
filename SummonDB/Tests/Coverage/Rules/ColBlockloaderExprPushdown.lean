@@ -46,7 +46,7 @@ private def scan : Node := .scan "logs"
 
 private def input : MultiRoot := ⟨[scan], [0]⟩
 
-private def sources : Schemas := fun name => if name == "logs" then some [.string] else none
+private def sources : Schemas := fun name => if name == "logs" then some [.text] else none
 
 /-- Rule that pushes the unary expression into the block loader. -/
 private def push : Rule :=
@@ -235,9 +235,9 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
     r.plan.validate (request strategy enabled).sources == some [[.number]] &&
     -- the pushed loader computes the same result as materialising the bytes first
     (if enabled then pushedBatch.toRows.map (List.map (fun c => match c with
-        | .number n => .number n
+        | .num n => .num n
         | x => x)) == (data "logs").map (List.map (fun c => match c with
-        | .string s => .number (Int.ofNat s.length)
+        | .text s => .num (Int.ofNat s.length)
         | .null => .null
         | x => x)) else true)
 

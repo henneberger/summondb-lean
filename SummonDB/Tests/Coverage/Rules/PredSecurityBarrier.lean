@@ -103,9 +103,9 @@ theorem fence_near_misses :
     (Requirements.mk (barriers := [("other", policy)])).allows fencedPlan = true := by
   decide
 
+set_option maxHeartbeats 800000 in
 /-- An empty barrier list imposes nothing, so the crossing is only stopped by a
 declared fence. -/
-set_option maxHeartbeats 800000 in
 theorem fence_empty :
     (Requirements.mk (barriers := [])).allows fencedPlan = true ∧
     (Requirements.mk (barriers := [])).allows leakyPlan = true := by decide

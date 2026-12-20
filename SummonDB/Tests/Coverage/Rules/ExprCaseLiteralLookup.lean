@@ -68,7 +68,7 @@ private def expected : Table := [[10], [21], [21], [33], [33], [10]]
 pretends the topic is implemented by an optimizer rule. -/
 theorem rule_id_absent :
     standardRegistry.rules.any (fun r => r.id == "expr.case-literal-lookup") = false := by
-  native_decide
+  decide
 
 /-- The production `lookup` reproduces the linear `choose` scan on the concrete rows. -/
 theorem lookup_matches_scan :

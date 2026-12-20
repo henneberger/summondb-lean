@@ -18,13 +18,13 @@ private def data : DB := fun name =>
   if name == "orders" then [[1], [1], [.null], [2], [3], [3], [5]] else []
 
 private def eqOr (x y : Int) : Pred :=
-  .or (.eq (.col 0) (.lit (.number x))) (.eq (.col 0) (.lit (.number y)))
+  .or (.eq (.col 0) (.lit (.num x))) (.eq (.col 0) (.lit (.num y)))
 
 private def input (p : Pred) : MultiRoot :=
   ⟨[.filter p 0, .scan "orders"], [0, 1, 0]⟩
 
 private def rewritten (xs : List Int) : MultiRoot :=
-  ⟨[.filter (.in (.col 0) (.list (xs.map fun x => .number x))) 0, .scan "orders"], [0, 1, 0]⟩
+  ⟨[.filter (.in (.col 0) (.list (xs.map fun x => .num x))) 0, .scan "orders"], [0, 1, 0]⟩
 
 private def request (p : Pred) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := input p, sources, strategy,
@@ -63,14 +63,14 @@ theorem regression : MultiRoot.step (explorationRules.find? (·.id == ruleId) |>
     (rewritten [1, 2]).eval data = (input probe).eval data := by decide
 
 private def check (strategy : Strategy) (enabled : Bool) (xs : List Int) : Bool := Id.run do
-  let p := xs.foldr (fun x acc => .or (.eq (.col 0) (.lit (.number x))) acc) (.const false)
+  let p := xs.foldr (fun x acc => .or (.eq (.col 0) (.lit (.num x))) acc) (.const false)
   let p :=
     match xs with
     | [] => .const false
-    | [a] => .eq (.col 0) (.lit (.number a))
+    | [a] => .eq (.col 0) (.lit (.num a))
     | a :: b :: rest =>
-      rest.foldl (fun acc z => .or acc (.eq (.col 0) (.lit (.number z))))
-        (.or (.eq (.col 0) (.lit (.number a))) (.eq (.col 0) (.lit (.number b))))
+      rest.foldl (fun acc z => .or acc (.eq (.col 0) (.lit (.num z))))
+        (.or (.eq (.col 0) (.lit (.num a))) (.eq (.col 0) (.lit (.num b))))
   let some r := opt.optimize (request p strategy enabled) | return false
   let shape := if enabled then r.plan == rewritten xs else r.plan == input p
   let costOK := if enabled then r.cost < opt.objective (input p) || xs.length < 2
@@ -94,7 +94,7 @@ private def check (strategy : Strategy) (enabled : Bool) (xs : List Int) : Bool 
   return r.plan == rewritten [1, 2] && r.execute data == (input p).eval data
 
 #guard Id.run do
-  let p := .or (.eq (.col 0) (.lit (.number 1))) (.eq (.col 1) (.lit (.number 2)))
+  let p := .or (.eq (.col 0) (.lit (.num 1))) (.eq (.col 1) (.lit (.num 2)))
   let some r := opt.optimize (request p .exact true) | return false
   return r.plan == input p && r.execute data == (input p).eval data
 
@@ -104,8 +104,8 @@ private def check (strategy : Strategy) (enabled : Bool) (xs : List Int) : Bool 
   return r.execute data == (input p).eval data
 
 #guard Id.run do
-  let p := .or (.eq (.col 0) (.lit (.number 1))) (.and (.eq (.col 0) (.lit (.number 2)))
-      (.eq (.col 0) (.lit (.number 3))))
+  let p := .or (.eq (.col 0) (.lit (.num 1))) (.and (.eq (.col 0) (.lit (.num 2)))
+      (.eq (.col 0) (.lit (.num 3))))
   let some r := opt.optimize (request p .exact true) | return false
   return r.plan == input p && r.execute data == (input p).eval data
 

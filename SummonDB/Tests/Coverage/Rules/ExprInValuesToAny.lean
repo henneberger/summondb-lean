@@ -232,10 +232,10 @@ private def check (m : MultiRoot) (expectedPlan : MultiRoot) (expectedRows : Lis
     r.execute dbOrders == expectedRows &&
     r.execute dbOrders == m.eval dbOrders
 
-/-- The expanded pass keeps a single root; the rewrite replaces the head node in place,
-    so the root stays `0` and the payload node keeps its offset. -/
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 8192 in
+/-- The expanded pass keeps a single root; the rewrite replaces the head node in place,
+    so the root stays `0` and the payload node keeps its offset. -/
 theorem regression :
     step mOrders = mOrdersOut ∧
     step mDup = mDupOut ∧

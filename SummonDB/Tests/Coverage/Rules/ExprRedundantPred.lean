@@ -96,7 +96,7 @@ theorem dropRedundant_shape :
     Pred.dropRedundant [] pDup.conjuncts = pDupExpected.conjuncts ∧
     Pred.conjunctImplies gt100 gt0 = true ∧
     Pred.conjunctImplies paid paidComm = true := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> native_decide
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide
 
 /-- Conjunct-level implication is what removes the conjuncts: `amount > 100 ⊢ amount > 0`
 and `status = paid ⊢ paid = status`, in filter context (NULL rows are rejected either way). -/

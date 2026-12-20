@@ -25,7 +25,19 @@ def standardRules : List Rule :=
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-def standardRegistry : Registry :=
-  (Registry.create standardRules).get (by decide)
+private theorem standardIdsUnique : (standardRules.map (·.id)).Nodup := by decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+private theorem standardNamed :
+    standardRules.all (fun r => r.id != "" && r.family != "" && !r.phases.isEmpty) = true := by
+  decide
+
+-- Keep the rules projection cheap for downstream membership proofs. Reducing
+-- (Registry.create standardRules).get recomputes the quadratic Nodup check.
+def standardRegistry : Registry where
+  rules := standardRules
+  unique := standardIdsUnique
+  named := by simpa [List.all_eq_true, and_assoc] using standardNamed
 
 end SummonDB.DAG

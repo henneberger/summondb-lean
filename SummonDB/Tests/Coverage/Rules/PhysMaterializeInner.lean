@@ -111,9 +111,9 @@ theorem regression :
         some single := by
   decide
 
+set_option maxHeartbeats 1000000 in
 /-- The surviving spool exposes the scan's exact rows: duplicates preserved, NULLs preserved,
     empty input produces empty output, and repeated roots read the same table. -/
-set_option maxHeartbeats 1000000 in
 theorem spool_semantics :
     expected.eval data = [data "items", data "items", data "items"] ∧
     expected.eval empty = [[], [], []] ∧

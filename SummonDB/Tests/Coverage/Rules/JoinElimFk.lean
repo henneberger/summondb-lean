@@ -21,7 +21,7 @@ private def opt : Optimizer :=
 /-- `orders` with a non-null FK column `customer_id`. -/
 private def orders : Schema := [.number, .number]
 /-- `customers` with a unique referenced key `id`. -/
-private def customers : Schema := [.number, .string]
+private def customers : Schema := [.number, .scalar .text]
 
 /-- Schema environment: `orders` is nullable-free, FK column index 1 is non-null. -/
 private def sources : Schemas := fun

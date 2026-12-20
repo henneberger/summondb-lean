@@ -5,7 +5,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.GraphAnonymousChainFuse
 open DAG Verification
 
-private def rules := graphRules.filter (·.id == "graph.anonymous-chain-fuse")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.anonymous-chain-fuse")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -48,10 +48,10 @@ private def expected : List Table :=
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem registered : "graph.anonymous-chain-fuse" ∈
-    graphRules.map (·.id) := by decide
+    Rules.Graph.graphRules.map (·.id) := by decide
 
 theorem sound :
-    "graph.anonymous-chain-fuse" ∈ graphRules.map (·.id) ∧
+    "graph.anonymous-chain-fuse" ∈ Rules.Graph.graphRules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB),
       (Sparse.anonymous.run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
@@ -70,11 +70,11 @@ theorem sound :
     · rw [r.execute_correct db backend, ← r.original]
       exact r.input.eval_sound hd
 
+set_option maxHeartbeats 1000000 in
+set_option maxRecDepth 4096 in
 /-- The independent regression pins the exact replacement graph, its
 validated output schema, and the concrete rows at every repeated root.
 The left operand has width two, so `Sparse.anonymous` applies exactly. -/
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     let out := MultiRoot.step (Sparse.anonymous.withPass "graph.anonymous-chain-fuse") input
     out.plan == fused ∧

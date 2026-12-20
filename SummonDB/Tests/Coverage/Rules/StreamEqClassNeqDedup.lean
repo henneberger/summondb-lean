@@ -1,3 +1,4 @@
+import SummonDB.Verification.Coverage
 import SummonDB.Optimizer
 
 namespace SummonDB.Tests.Coverage.StreamEqClassNeqDedup
@@ -6,7 +7,7 @@ open DAG Verification
 private def rid : String := "stream.eq-class-neq-dedup"
 
 private def target : Rule :=
-  standardRegistry.rules.find? (·.id == rid) |>.get (by decide)
+  DAG.standardRegistry.rules.find? (·.id == rid) |>.get (by decide)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -99,7 +100,7 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : rid ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : rid ∈ DAG.standardRegistry.rules.map (·.id) := by decide
 
 /-- The exact pass preserves evaluation for every multi-root plan and every database,
 independently of the optimizer: `eqClassNeqDedupExpansion` is a certified `Expansion` and
@@ -109,11 +110,11 @@ theorem expansion_sound :
       (m.rebuild eqClassNeqDedupExpansion (none : Option Nat)).eval db = m.eval db :=
   fun m db => MultiRoot.rebuild_correct eqClassNeqDedupExpansion none db m
 
+set_option maxHeartbeats 800000 in
 /-- Index and schema derivation for the exact pass.  Bottom-up ids: `scan "rhs"` = 0,
 `scan "lhs"` = 1, `join` = 2.  The rewrite replaces the join node in place, so the
 translation is the identity and the roots `[0, 2, 0]` resolve to `join` (schema
 `[.number × 4]`), `scan "rhs"` (`[.number × 2]`), `join`. -/
-set_option maxHeartbeats 800000 in
 theorem regression :
     MultiRoot.step (eqClassNeqDedupExpansion.toPass rid) input = expected ∧
     expected.validate sources = some expectSchemas ∧
@@ -122,7 +123,7 @@ theorem regression :
   refine ⟨by decide, by decide, expansion_sound⟩
 
 theorem sound :
-    rid ∈ standardRegistry.rules.map (·.id) ∧
+    rid ∈ DAG.standardRegistry.rules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB),
       (m.rebuild eqClassNeqDedupExpansion (none : Option Nat)).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)

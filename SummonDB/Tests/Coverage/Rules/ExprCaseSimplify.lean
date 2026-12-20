@@ -105,7 +105,7 @@ private def data : DB := fun name =>
 
 /-- `CASE WHEN TRUE THEN price ELSE 0 END` with `price` on column 1. -/
 private def input : MultiRoot :=
-  ⟨[.case (.const true) (.col [1]) (.lit (.number 0)), .scan "items"], [0, 1, 0]⟩
+  ⟨[.case (.const true) (.col [1]) (.lit (.num 0)), .scan "items"], [0, 1, 0]⟩
 
 private def expected : MultiRoot :=
   ⟨[.col [1], .scan "items"], [0, 1, 0]⟩
@@ -123,11 +123,11 @@ theorem regression :
     expected.validate sources = some [[.number, .number], [.number, .number], [.number, .number]] ∧
     -- near miss: `FALSE` selects the ELSE branch, it is not the `TRUE` collapse
     MultiRoot.step (DAG.simplify)
-      ⟨[.case (.const false) (.col [1]) (.lit (.number 0)), .scan "items"], [0, 1, 0]⟩ ≠ expected ∧
+      ⟨[.case (.const false) (.col [1]) (.lit (.num 0)), .scan "items"], [0, 1, 0]⟩ ≠ expected ∧
     -- near miss: a non-literal guard is left untouched
     MultiRoot.step (DAG.simplify)
-      ⟨[.case (.col [0]) (.col [1]) (.lit (.number 0)), .scan "items"], [0, 1, 0]⟩ =
-      ⟨[.case (.col [0]) (.col [1]) (.lit (.number 0)), .scan "items"], [0, 1, 0]⟩ := by
+      ⟨[.case (.col [0]) (.col [1]) (.lit (.num 0)), .scan "items"], [0, 1, 0]⟩ =
+      ⟨[.case (.col [0]) (.col [1]) (.lit (.num 0)), .scan "items"], [0, 1, 0]⟩ := by
   decide
 
 /-! ## Execution checks through the real optimizer. -/
@@ -148,8 +148,8 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let rows := if enabled then rowsAfter else
     -- with the pass disabled the conditional is executed, but `WHEN TRUE`
     -- still yields the same values at runtime
-    [[.number 1, .null], [.number 1, 7], [.number 1, 4],
-     [.number 1, .null], [.number 1, 0]].map (·.tail)
+    [[.num 1, .null], [.num 1, 7], [.num 1, 4],
+     [.num 1, .null], [.num 1, 0]].map (·.tail)
   let validated := (if enabled then expected else input).validate sources
   return shape && costOK &&
     r.execute data (r.backend) ==
@@ -168,7 +168,7 @@ private def coalesceInput : MultiRoot :=
   ⟨[.call "coalesce" [.const null, .col [1]], .scan "items"], [0, 1, 0]⟩
 
 private def nullifInput : MultiRoot :=
-  ⟨[.call "nullif" [.col [1], .lit (.number 4)], .scan "items"], [0, 1, 0]⟩
+  ⟨[.call "nullif" [.col [1], .lit (.num 4)], .scan "items"], [0, 1, 0]⟩
 
 private def checkCoalesce (strategy : Strategy) : Bool := Id.run do
   let some r := opt.optimize
@@ -182,9 +182,9 @@ private def checkNullif (strategy : Strategy) : Bool := Id.run do
     { plan := nullifInput, sources, strategy, disabled := [] } | return false
   return r.plan == nullifInput &&
     r.execute data r.backend ==
-      [[[.number 1], [.number 7], [.null], [.null], [.number 9]],
+      [[[.num 1], [.num 7], [.null], [.null], [.num 9]],
        data "items",
-       [[.number 1], [.number 7], [.null], [.null], [.number 9]]]
+       [[.num 1], [.num 7], [.null], [.null], [.num 9]]]
 
 #guard checkCoalesce .exact
 #guard checkNullif .exact
@@ -194,7 +194,7 @@ private def checkNullif (strategy : Strategy) : Bool := Id.run do
 /-! ## Empty data and repeated roots. -/
 
 private def sharedInput : MultiRoot :=
-  ⟨[.case (.const true) (.col [1]) (.lit (.number 0)), .scan "items"], [0, 1, 0, 1, 0]⟩
+  ⟨[.case (.const true) (.col [1]) (.lit (.num 0)), .scan "items"], [0, 1, 0, 1, 0]⟩
 
 private def sharedExpected : MultiRoot :=
   ⟨[.col [1], .scan "items"], [0, 1, 0, 1, 0]⟩

@@ -187,10 +187,10 @@ private def joinMR : MultiRoot :=
 private def request (strategy : Strategy) (depth : Option Nat) : OptimizationRequest :=
   { plan := joinMR, sources := joinSources, strategy := strategy, physicalDepth := depth }
 
+set_option maxHeartbeats 2000000 in
 /-- Production-visible fact: the shape chosen by the optimizer is the logical plan itself
 (no batched-access logical rewrite exists), while the *physical* policy records the
 `hashIndex` decision discovered by the finite physical search at `physicalDepth := some 1`. -/
-set_option maxHeartbeats 2000000 in
 theorem optimize_selects_hash_policy :
     (∃ r : OptimizationResult searchOpt (request .exact (some 1)),
       r.certificate.complete = true ∧

@@ -25,8 +25,8 @@ private def opt : Optimizer :=
 
 /-- Left side `orders` (3 cols), right side `customers` (2 cols, unique on key col 0),
 joined on `lhs.col 0 = rhs.col 0`, projecting only the three left columns. -/
-private def ordersSchema : Schema := [.number, .string, .number]
-private def customersSchema : Schema := [.number, .string]
+private def ordersSchema : Schema := [.number, .scalar .text, .number]
+private def customersSchema : Schema := [.number, .scalar .text]
 
 private def input : MultiRoot :=
   ⟨[.project [.col 0, .col 1, .col 2] (.join .inner (.eq (.col 0) (.col 0)) 0 1),
@@ -102,10 +102,10 @@ theorem sound :
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
-/-- The production schema check that guards the semi-join rewrite is actually satisfied by the
-input plan, so the optimizer is allowed to fire the rewrite. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- The production schema check that guards the semi-join rewrite is actually satisfied by the
+input plan, so the optimizer is allowed to fire the rewrite. -/
 theorem input_schema_ok :
     input.validate sources = some [ordersSchema, ordersSchema, customersSchema] := by decide
 

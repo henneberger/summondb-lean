@@ -1,3 +1,4 @@
+import SummonDB.Verification.Coverage
 import SummonDB.Optimizer
 import SummonDB.Tests.Fixtures
 
@@ -123,10 +124,10 @@ private def innerCheck : Bool := Id.run do
   let some r := opt.optimize q | return false
   return r.plan == innerPlan && r.cost < opt.objective innerInput
 
-/-- Optimizer validation and the pinned inner-case selection: the optimizer returns a
-result, the eliminated plan is cheaper than the input, and the schema is pinned. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- Optimizer validation and the pinned inner-case selection: the optimizer returns a
+result, the eliminated plan is cheaper than the input, and the schema is pinned. -/
 theorem regression :
     (opt.optimize (req innerInput src .exact true)).isSome = true ∧
     innerInput.validate src = some [[.number, .number], [.number]] ∧

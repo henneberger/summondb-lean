@@ -62,9 +62,9 @@ theorem substitution :
     (Rules.Materialization.resultCache.apply (tables data) ⟨[.scan "items"], [0]⟩).apply 0 =
       .keep (.scan "items") := by decide
 
-/-- Non-vacuity: the cached plan evaluates to the pinned expected rows and schema. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Non-vacuity: the cached plan evaluates to the pinned expected rows and schema. -/
 theorem regression :
     (MultiRoot.step (Rules.Materialization.resultCache.toExpansion) input) = cachedPlan ∧
     cachedPlan.eval data = [expected] ∧

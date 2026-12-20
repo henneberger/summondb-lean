@@ -4,7 +4,7 @@ import SummonDB.Verification.Coverage
 namespace SummonDB.Tests.Coverage.SubqLateralDecorrelate
 open DAG Verification
 
-private def rules := decorrelationRules.filter (·.id == "decorrelate.unnest")
+private def rules := Rules.Decorrelation.decorrelationRules.filter (·.id == "decorrelate.unnest")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 20, selectivity := fun _ => 1000 },

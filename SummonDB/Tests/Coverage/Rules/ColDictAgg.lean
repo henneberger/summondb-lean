@@ -29,10 +29,10 @@ private def amounts : List Nat := [5, 7, 11, 5, 7, 7, 11, 13]
 private def expectedGroups : List (Option String × Nat) :=
   [(some "north", 10), (some "south", 21), (none, 22), (some "east", 13)]
 
-private def keySchema : Schema := [.string]
-private def outSchema : Schema := [.string, .number]
+private def keySchema : Schema := [.scalar .text]
+private def outSchema : Schema := [.scalar .text, .number]
 private def sources : Schemas := fun name =>
-  if name == "orders" then some [.string, .number] else none
+  if name == "orders" then some [.scalar .text, .number] else none
 
 private def input : MultiRoot :=
   ⟨[.scan "orders", .groupBy (.col 0) [.sum (.col 1)]], [0, 0]⟩

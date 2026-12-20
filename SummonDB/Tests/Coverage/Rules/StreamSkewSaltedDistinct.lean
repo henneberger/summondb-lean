@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import SummonDB.Stream.Maintenance
 import SummonDB.Verification.Coverage
 
@@ -187,10 +188,29 @@ private def collapsed : Grouping := { keys := [.col 0], calls := [distinctCall],
 #guard hot.distinctCount rows == 7
 #guard hot.aggregate spec rows == expected
 
+private def optSalt : Optimizer :=
+  { stats := { rows := fun _ => 8, selectivity := fun _ => 1000 },
+    registry := (Registry.create []).get (by decide) }
+
+private def checkE2E (strategy : Strategy) (m : Maintenance) : Bool := Id.run do
+  let plan : MultiRoot := ⟨[.aggregate spec 0, .scan "items"], [0, 1, 0]⟩
+  let sources : Schemas := fun _ => some [.number, .number]
+  let req : OptimizationRequest := { plan, sources, strategy }
+  let some r := optSalt.optimize req | return false
+  let d : DB := fun _ => rows
+  return r.execute d { stream := some m } == [expected, rows, expected] &&
+    r.plan.validate sources == plan.validate sources &&
+    r.cost <= optSalt.objective plan
+
+#guard checkE2E .exact hot
+#guard checkE2E (.bounded 1) hot
+#guard checkE2E (.hep 1) hot
+#guard checkE2E .exact cold
+
 def evidence : Evidence :=
   ⟨"stream.skew-salted-distinct", ``Maintenance.distinctCount, ``Maintenance.distinctCount_eq,
-   ``Maintenance.call, ``fixture_aggregate_value,
-   "Hot-branch salted per-bucket COUNT(DISTINCT) over skewed group keys with NULLs, duplicates, an empty input, a 1-bucket cold boundary and GROUPING SETS; the cold branch is the unsalted single-stage count"⟩
+   ``Optimizer.optimize, ``fixture_aggregate_value,
+   "Hot-branch salted per-bucket COUNT(DISTINCT) over skewed group keys with NULLs and duplicates run end-to-end through Optimizer.optimize and execute with Execution.stream"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

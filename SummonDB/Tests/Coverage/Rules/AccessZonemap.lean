@@ -97,10 +97,10 @@ private def decisions : List SegmentDecision :=
 
 private def expectedRows : Table := [[30, 1], [31, 1]]
 
-/-- Concrete regression: pinned decision shape, pinned row output, pinned
-schemas at every root, and the disabled control reproduces the exact scan. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Concrete regression: pinned decision shape, pinned row output, pinned
+schemas at every root, and the disabled control reproduces the exact scan. -/
 theorem regression :
     decisions = [.skip, .residual (.gt (.col 0) (.lit 20)), .residual (.gt (.col 0) (.lit 20))] ∧
     scanSegments (.gt (.col 0) (.lit 20)) segs = [[] , [] , []] ∧

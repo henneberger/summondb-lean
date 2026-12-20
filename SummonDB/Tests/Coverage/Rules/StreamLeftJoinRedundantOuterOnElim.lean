@@ -106,18 +106,7 @@ private def expectedPositiveNoNull : Table := [[1, 1]]
 
 /-! ## Registration -/
 
-private theorem registry_create_rules {rs : List Rule} {h} :
-    ((Registry.create rs).get h).rules = rs := by
-  unfold Registry.create at h ⊢
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  simp [*]
-
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by
-  unfold standardRegistry
-  rw [registry_create_rules]
-  simp only [standardRules, List.flatten, List.append_assoc, List.mem_append, List.map_append]
-  repeat (first | exact Or.inl (by decide) | apply Or.inr)
+theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
 /-! ## Soundness (production theorems) -/
 

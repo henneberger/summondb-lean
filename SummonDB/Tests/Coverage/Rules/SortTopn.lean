@@ -62,9 +62,9 @@ set_option maxHeartbeats 2000000 in
 theorem registered : "sort.topk-repartition-pushdown" ∈ standardRegistry.rules.map (·.id) := by
   decide
 
-/-- The exact Top-N slice equals the full sorted slice, for this OFFSET-inclusive capacity. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- The exact Top-N slice equals the full sorted slice, for this OFFSET-inclusive capacity. -/
 theorem slice_exact : topKSlice keys 1 2 rows =
     limitRows (some 2) ((orderRows keys rows).drop 1) ∧
     topKSlice keys 1 2 rows.length = rows.mergeSort
@@ -90,9 +90,9 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- The real pass moves the bound under the exchange, keeping key list, offset and fetch. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 8192 in
+/-- The real pass moves the bound under the exchange, keeping key list, offset and fetch. -/
 theorem regression :
     (topKShuffleRule.toPass "sort.topk-repartition-pushdown").run input = topN ∧
     topN.eval data = expectedRoots ∧

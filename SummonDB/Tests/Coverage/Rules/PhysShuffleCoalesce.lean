@@ -1,3 +1,4 @@
+import SummonDB.Verification.Coverage
 import SummonDB.Optimizer
 import SummonDB.Rules.Physical.Shuffle
 import SummonDB.Rules.Physical.Exchange
@@ -10,7 +11,7 @@ import SummonDB.Rules.Physical.Exchange
 -- runtime, contiguous small partitions merged into combined read ranges against an
 -- advisory partition size, minimum partition count, co-partition alignment of join
 -- inputs). `SummonDB.Verification.topics` has no `phys.shuffle-coalesce` entry and
--- `standardRegistry` registers no `phys.shuffle-coalesce` id, so no `Evidence`
+-- `DAG.standardRegistry` registers no `phys.shuffle-coalesce` id, so no `Evidence`
 -- record is emitted and nothing here is claimed about partition arithmetic.
 
 The closest REAL production primitive for this topic is the physical exchange /
@@ -34,16 +35,16 @@ open DAG Verification
 private def shuffleIds : List String := ["phys.shuffle-union-pushdown", "physical.exchange"]
 
 theorem registered :
-    ("phys.shuffle-union-pushdown" ∈ standardRegistry.rules.map (·.id)) ∧
-    ("physical.exchange" ∈ standardRegistry.rules.map (·.id)) ∧
-    ("phys.shuffle-coalesce" ∉ standardRegistry.rules.map (·.id)) := by decide
+    ("phys.shuffle-union-pushdown" ∈ DAG.standardRegistry.rules.map (·.id)) ∧
+    ("physical.exchange" ∈ DAG.standardRegistry.rules.map (·.id)) ∧
+    ("phys.shuffle-coalesce" ∉ DAG.standardRegistry.rules.map (·.id)) := by decide
 
 /-! ### 2. Global contract: shuffle-boundary preservation across the optimizer -/
 
 /-- The two production rules this test restricts the registry to: no other rule can
 mask a boundary. `physical.shuffle-union` is deliberately excluded so the
 `phys.shuffle-union-pushdown` guard must fire on its own. -/
-private def rules := standardRegistry.rules.filter (·.id ∈ shuffleIds)
+private def rules := DAG.standardRegistry.rules.filter (·.id ∈ shuffleIds)
 
 /-- Counting-style statistics so the objective is not degenerate (`rows` > 0) but no
 rule below depends on a cardinality estimate. -/
@@ -79,7 +80,7 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
 rules preserve rows for *every* database, and every optimizer result keeps the
 original row multiset, the validated output schemas and the typed outputs. -/
 theorem sound :
-    ("phys.shuffle-union-pushdown" ∈ standardRegistry.rules.map (·.id)) ∧
+    ("phys.shuffle-union-pushdown" ∈ DAG.standardRegistry.rules.map (·.id)) ∧
     (∀ (g : Graph) (db : DB), eval db (MultiRoot.step shuffleUnionPushdownPass (.single g)).first =
         eval db g) ∧
     (∀ (m : MultiRoot) (db : DB), (MultiRoot.rebuild shuffleUnionPushdownRule none m).eval db =

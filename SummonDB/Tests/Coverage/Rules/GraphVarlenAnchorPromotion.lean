@@ -6,7 +6,7 @@ open DAG Verification
 
 open Optimizer
 
-private def rules := graphRules.filter (·.id == "graph.varlen-anchor-promotion")
+private def rules := Rules.Graph.graphRules.filter (·.id == "graph.varlen-anchor-promotion")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },

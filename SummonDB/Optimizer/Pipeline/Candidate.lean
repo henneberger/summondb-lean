@@ -12,7 +12,8 @@ structure Candidate (o : Optimizer) (q : OptimizationRequest) (input : Certified
   eligible : List (Nat × Nat)
   eligible_eq : eligible = estimates.eligible q.maxBuildRows logical.output.analysis
   resources : Cost.ResourceVector
-  resources_eq : resources = o.adjustResources logical.output.dag policy (estimates.resources policy)
+  resources_eq : resources = o.adjustResources logical.output.dag policy
+    (o.withUpdates logical.output.dag policy estimates (estimates.resources policy))
   price : Nat
   price_eq : price = o.prices.price resources
 
@@ -40,12 +41,13 @@ instance : Hashable (Candidate o q input) := memoKey.hashable
 
 theorem price_correct (x : Candidate o q input) :
     x.price = o.objective x.logical.output.dag x.policy := by
-  rw [x.price_eq, x.resources_eq, Physical.Estimates.resources_eq, objective]
+  rw [x.price_eq, x.resources_eq, Physical.Estimates.resources_eq, objective,
+    Subsingleton.elim x.estimates (Physical.Estimates.build _ _ _ x.logical.output.dag)]
 
 def prepare (o : Optimizer) (q : OptimizationRequest) {p : CertifiedPlan q.sources}
     (a : Alternative p) (e : Physical.Estimates o.stats o.weights o.sizing a.output.dag) :
     Candidate o q p :=
-  let rs := o.adjustResources a.output.dag default (e.resources default)
+  let rs := o.adjustResources a.output.dag default (o.withUpdates a.output.dag default e (e.resources default))
   ⟨a, default, e, e.eligible q.maxBuildRows a.output.analysis, rfl, rs, rfl, o.prices.price rs, rfl⟩
 
 def initial (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sources) :=
@@ -56,7 +58,8 @@ def rewrite (x : Candidate o q input) (a : Alternative input) :=
   else prepare o q a (x.estimates.refresh a.output.dag)
 
 def implement (x : Candidate o q input) (p : Physical.Policy) : Candidate o q input :=
-  let rs := o.adjustResources x.logical.output.dag p (x.estimates.resources p)
+  let rs := o.adjustResources x.logical.output.dag p
+    (o.withUpdates x.logical.output.dag p x.estimates (x.estimates.resources p))
   {x with policy := p, resources := rs, resources_eq := rfl, price := o.prices.price rs, price_eq := rfl}
 
 def physical (i : Nat) (x : Candidate o q input) :=

@@ -6,7 +6,7 @@ import SummonDB.Verification.Coverage
 # `col.adaptive-scan-ramp` — certified block scan ramping (storage primitive contract)
 
 -- GAP: The topic `col.adaptive-scan-ramp` has **no** registered logical DAG rule. The
--- identifier is absent from `standardRegistry.rules`, and the family registries that would
+-- identifier is absent from `DAG.standardRegistry.rules`, and the family registries that would
 -- own it (`Rules.Storage.Registry.storageRules`, `Rules.Physical.Registry.physicalRules`)
 -- contain only `storage.prewhere-order`, `storage.calc-prewhere-order`, `physical.exchange`
 -- and `physical.shuffle-union`. There is no register in which a hit rate (`kept / scanned`) or
@@ -39,7 +39,7 @@ open DAG SummonDB.Storage SummonDB.Physical SummonDB.Execution
 
 private def requestedId : String := "col.adaptive-scan-ramp"
 
-private def registryIds : List String := standardRegistry.rules.map (·.id)
+private def registryIds : List String := DAG.standardRegistry.rules.map (·.id)
 
 /-- The topic id is registered nowhere: no logical rewrite of a block scan may be assumed.
 Also pins the two storage-family rule ids that do exist, so the negative control cannot pass
@@ -139,7 +139,7 @@ theorem hit_rate_keeps_rows (c : BatchSizing) (bs : List Table) :
 private def opt : Optimizer :=
   {stats := {rows := fun _ => rowCount, selectivity := fun _ => 1000}}
 
-private def registryIds' := standardRegistry.rules.map (·.id)
+private def registryIds' := DAG.standardRegistry.rules.map (·.id)
 
 /-- A scan subtree with four live roots (node 4 is dead), so the roots list is not a
 permutation of the node indices and the source scan is reached several times. -/

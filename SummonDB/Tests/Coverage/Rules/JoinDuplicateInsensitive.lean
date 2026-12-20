@@ -39,10 +39,10 @@ open DAG Optimizer Verification
 private def disabledAllBut : List String :=
   (standardRegistry.rules.map (·.id)).filter (· != "join.elim-outer-unique")
 
-/-- The topic id is a catalog name; the registered production implementation of the
-duplicate-insensitive inner-to-semi reduction is `join.elim-outer-unique`. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The topic id is a catalog name; the registered production implementation of the
+duplicate-insensitive inner-to-semi reduction is `join.elim-outer-unique`. -/
 theorem registered :
     ("join.elim-outer-unique" ∈ standardRegistry.rules.map (·.id)) ∧
     ("join.duplicate-insensitive" ∉ standardRegistry.rules.map (·.id)) ∧
@@ -123,13 +123,13 @@ theorem sound :
 
 /-! ## 5. Independent explicit regression tables for the production primitives -/
 
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
 /-- Unique right side `[[1],[2]]` on the join key: `UniqueKeyMatch` holds, and the inner-to-semi
 reduction is exact (`project_innerJoin_eq_semi_of_unique`), while the semi-join variant of the
 same projection is set-equivalent for the duplicate *insensitive* case. The last conjunct is the
 negative boundary: with right side `[[1],[1],[2]]` the left-only projection of the inner join
 retains four rows, so the reduction is **not** exact there and only `SetEq` holds. -/
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     -- exact inner-to-semi under a unique right side (duplicate-insensitive and duplicate-free)
     (joinRows .inner eqKey [[1], [2], [.null], [1]] [[1], [2]] none).map

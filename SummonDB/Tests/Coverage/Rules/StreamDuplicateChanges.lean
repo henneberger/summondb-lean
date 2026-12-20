@@ -115,11 +115,11 @@ private def streamRuleIds : List String :=
 
 theorem registered_filterFuse :
     "stream.filter-fuse" ∈ standardRegistry.rules.map (·.id) := by
-  native_decide
+  decide
 
 theorem registered_stream_family :
     (standardRegistry.rules.map (·.id) |>.contains "stream.filter-fuse") = true := by
-  native_decide
+  decide
 
 /-! ## All-database semantics: duplicate-change traits are observation-equivalent -/
 
@@ -163,7 +163,7 @@ theorem distinct_tolerates_duplicate_changes :
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100 },
     registry := (Registry.create (standardRegistry.rules.filter
-      (fun r => r.id == "stream.filter-fuse"))).get (by native_decide) }
+      (fun r => r.id == "stream.filter-fuse"))).get (by decide) }
 
 /-- Two adjacent filters; `stream.filter-fuse` fuses them into one conjunctive filter. -/
 private def fuseInput : MultiRoot :=

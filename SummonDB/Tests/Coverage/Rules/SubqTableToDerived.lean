@@ -87,16 +87,16 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered : "decorrelate.unnest" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- The topic id itself is *not* registered in production. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- The topic id itself is *not* registered in production. -/
 theorem topic_not_registered : "subq.table-to-derived" ∉ standardRegistry.rules.map (·.id) := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- `decorrelate.unnest` is the only rule in the decorrelation family whose acceptance test
     matches the `correlate .semi` node used here. In particular `subq.sj-loosescan`,
     `subq.exists-limit` and `subq.sj-materialization` do not offer on this plan. -/
-set_option maxHeartbeats 2000000 in
 theorem only_decorrelate_unnest_accepts :
     rules.map (·.id) = ["decorrelate.unnest"] ∧
     (Rules.Decorrelation.decorrelationRules.filter fun r =>
@@ -129,34 +129,34 @@ theorem sound :
 
 /-! ## Independent explicit expected tables and schemas -/
 
-/-- Every root, for both the original and the decorrelated plan, validates to a one-column
-    numeric schema: the outer column, a duplicated occurrence of it, and the derived key. -/
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+/-- Every root, for both the original and the decorrelated plan, validates to a one-column
+    numeric schema: the outer column, a duplicated occurrence of it, and the derived key. -/
 theorem schemas : input.validate (fun _ => some [.number]) = some [[.number], [.number], [.number]] ∧
     derived.validate (fun _ => some [.number]) = some [[.number], [.number], [.number]] := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- Exact evaluation of both forms on the concrete database with NULLs, duplicates and a
     repeated root, plus the shared `rhs` scan. -/
-set_option maxHeartbeats 2000000 in
 theorem exact_tables :
     input.eval data = [expectedRows, data "rhs", expectedRows] ∧
     derived.eval data = [expectedRows, data "rhs", expectedRows] := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- Empty inner relation: existence fails for every outer row, so both sides yield `[]`
     for root `0` while the shared `rhs` root is still `[]`.
     Cross-checked against the decorrelation bypass (`joinRows_right_nil_semi`). -/
-set_option maxHeartbeats 2000000 in
 theorem empty_inner :
     input.eval (fun _ => []) = [[], [], []] ∧
     derived.eval (fun _ => []) = [[], [], []] := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- Empty outer relation: the semi join has no left rows, so both sides yield `[]` for root
     `0`, while the shared `lhs`-inducing root `2` and the `rhs` root still evaluate. -/
-set_option maxHeartbeats 2000000 in
 theorem empty_outer :
     input.eval (fun name => if name == "lhs" then [] else [[1], [4]]) =
       [[], [[1], [4]], []] ∧
@@ -177,9 +177,9 @@ theorem boundary :
     derived.eval boundaryDB = [[[4], [4]], [[4], [.null], [4]], [[4], [4]]] := by
   decide
 
+set_option maxHeartbeats 2000000 in
 /-- The inner side really is deduplicated in the derived-table form: two identical inner
     rows do not double the outer row. -/
-set_option maxHeartbeats 2000000 in
 theorem dedup_derived :
     (derived.graph).eval (fun name => if name == "lhs" then [[4]] else [[4], [4], [4]]) ==
       [[4]] := by decide

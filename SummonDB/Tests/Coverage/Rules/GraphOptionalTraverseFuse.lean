@@ -262,10 +262,10 @@ private def checkDup (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard checkDup (.bounded 1) true
 #guard checkDup .exact false
 
-/-- Independent concrete regression on this exact rewrite: the step produces the fused
-plan, its exact schema assignment, and the independently pinned rows for all roots. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Independent concrete regression on this exact rewrite: the step produces the fused
+plan, its exact schema assignment, and the independently pinned rows for all roots. -/
 theorem regression :
     MultiRoot.step optionalPass input = expected ∧
     (MultiRoot.step optionalPass input).validate sources = some outSchemas ∧
@@ -385,15 +385,15 @@ private def filterInput : MultiRoot :=
     .scan "e"],
    [0, 1]⟩
 
-/-- The filtered-edge branch is offered: the rebuilt plan differs from the input. -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- The filtered-edge branch is offered: the rebuilt plan differs from the input. -/
 private theorem filterBranch_offered :
     MultiRoot.rebuild optionalTraverseFuseRule none filterInput ≠ filterInput := by decide
 
-/-- Without a derivable left width the same shape is not rewritten (`nmNoLeftWidth`). -/
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Without a derivable left width the same shape is not rewritten (`nmNoLeftWidth`). -/
 private theorem filterBranch_noWidth_not_offered :
     MultiRoot.rebuild optionalTraverseFuseRule none nmNoLeftWidth = nmNoLeftWidth := by decide
 

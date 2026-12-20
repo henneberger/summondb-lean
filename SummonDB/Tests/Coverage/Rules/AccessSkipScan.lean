@@ -34,10 +34,10 @@ private def opt : Optimizer :=
 Fifty tenants share the leading key values; timestamps are duplicated and
 include NULLs; the relation is shared by three roots, one of them repeated. -/
 private def events : Table :=
-  [ [.number 1, .number 10], [.number 1, .null], [.number 1, .number 40],
-    [.number 1, .number 40], [.number 2, .number 25], [.number 2, .number 90],
-    [.number 3, .number 25], [.number 3, .null], [.number 3, .number 40],
-    [.null, .number 10], [.number 4, .number 40] ]
+  [ [.num 1, .num 10], [.num 1, .null], [.num 1, .num 40],
+    [.num 1, .num 40], [.num 2, .num 25], [.num 2, .num 90],
+    [.num 3, .num 25], [.num 3, .null], [.num 3, .num 40],
+    [.null, .num 10], [.num 4, .num 40] ]
 
 private def db : DB := fun name => if name == "events" then events else []
 
@@ -54,9 +54,9 @@ private def expected : MultiRoot := ⟨[.skipScan [.col 1] (.scan "events"), .sc
 absolute). Root 0 is the ordered relation by `ts`; root 1 is the plain scan;
 root 2 repeats root 0 and root 3 repeats root 1. -/
 private def orderedRows : Table :=
-  [ [.number 1, .number 10], [.null, .number 10], [.number 2, .number 25], [.number 3, .number 25],
-    [.number 1, .number 40], [.number 1, .number 40], [.number 3, .number 40], [.number 4, .number 40],
-    [.number 2, .number 90] ]
+  [ [.num 1, .num 10], [.null, .num 10], [.num 2, .num 25], [.num 3, .num 25],
+    [.num 1, .num 40], [.num 1, .num 40], [.num 3, .num 40], [.num 4, .num 40],
+    [.num 2, .num 90] ]
 
 private def plainRows : Table := events
 

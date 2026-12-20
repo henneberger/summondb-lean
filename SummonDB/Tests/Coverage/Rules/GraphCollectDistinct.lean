@@ -27,7 +27,7 @@ private def database : DB
   | "xs" => [[1], [.null], [1], [2], [.null]]
   | _ => []
 
-private def inner : Node := .values scanSchema [[.number 1], [.null], [.number 1], [.number 2]]
+private def inner : Node := .values scanSchema [[.num 1], [.null], [.num 1], [.num 2]]
 
 private def input : MultiRoot :=
   ⟨[.union false 0 0, .filter (.neg (.isNull (.col 0))) 0, .uncollect 0 false 0, inner],
@@ -46,8 +46,8 @@ private def expectedRows : Table := InputRows
     InputRows := [[1], [2]]
 
 private def expected : List Table :=
-  [expectedRows, [[.number 1], [.null], [.number 1], [.number 2]],
-    [.number 1], [.null], [.number 1], [.number 2]]
+  [expectedRows, [[.num 1], [.null], [.num 1], [.num 2]],
+    [.num 1], [.null], [.num 1], [.num 2]]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
@@ -118,9 +118,9 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard (Sparse.distinctCollection.run input) != Replacement.result.keep input
 #guard (MultiRoot.step Sparse.distinctCollection input) != input
 #guard (input.eval database)[0] == [[1], [2]] == [[1], [2]]
-#guard (input.eval database)[1] == [[.number 1], [.null], [.number 1], [.number 2]]
-#guard (input.eval database)[2] == [[.number 1], [.null], [.number 1], [.number 2]]
-#guard (input.eval database)[3] == [[.number 1], [.null], [.number 1], [.number 2]]
+#guard (input.eval database)[1] == [[.num 1], [.null], [.num 1], [.num 2]]
+#guard (input.eval database)[2] == [[.num 1], [.null], [.num 1], [.num 2]]
+#guard (input.eval database)[3] == [[.num 1], [.null], [.num 1], [.num 2]]
 #guard (input.eval database)[1].length == 4
 #guard (input.eval database)[2].length == 4
 #guard (input.eval database)[3].length == 4
