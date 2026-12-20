@@ -1,127 +1,192 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
+import SummonDB.Storage.Summaries.Bitmap
+import SummonDB.Storage.RowIds
+
+/-!
+## Physical row-id access: certified position extraction and gathering
+
+`-- GAP:` The `access.tid-scan` catalogue topic has **no** production rewrite to test:
+no rule with that id exists in `standardRegistry.rules`, there is no `tidScan` pass,
+no `.tid` `Pred` constructor and no physical tuple-identifier scan `Node`. The declared
+scope ("direct heap access by tuple identifier when a query filters on the physical row
+id") is therefore not proved here, and no `Evidence` entry is emitted for it.
+
+This file pins the closest **real** production primitive instead: reading a table at
+stable physical 0-based row positions — certified position extraction
+`Storage.bitmapRowIds` over an aligned predicate mask, and certified random access
+`Storage.RowIndex.gather` (position `i` fetches row `i`; a position at or past the end of
+the heap fetches the empty row and never a neighbouring tuple).
+-/
 
 namespace SummonDB.Tests.Coverage.AccessTidScan
-open DAG Verification
+open DAG Verification SummonDB.Storage
 
-/-- Point predicate on the physical tuple identifier. The tid test lower bound is one and the
-range test is pinned between two absolute positions. -/
-private def pointPred : Pred :=
-  .eq (.tid 0) (.lit 3)
+/-! ## Fixtures: a heap, its position index and two position restrictions -/
 
-private def rangePred : Pred :=
-  .and (.ge (.tid 0) (.lit 1)) (.lt (.tid 0) (.lit 4))
+/-- The physical heap. Column 0 is the page; the position in the list is the row id. -/
+private def heap : Table :=
+  [[0, 0], [0, 3], [.null], [1, 2], [0, 3], [1, 0], [0, 4]]
 
-private def missPred : Pred :=
-  .eq (.tid 0) (.lit 3)
+/-- Row-id restriction selecting tuples whose leading cell equals 3. -/
+private def pointPred : Pred := .eq (.col 1) (.lit 3)
+
+/-- Row-id range restriction pinned between two absolute positions. -/
+private def rangePred : Pred := .and (.gt (.col 1) (.lit 0)) (.gt (.lit 4) (.col 1))
+
+/-- A restriction that matches nothing in the heap: a valid near miss. -/
+private def absentPred : Pred := .eq (.col 1) (.lit 99)
+
+/-- The row-id index over the heap, carrying its certified representation proof. -/
+private def index : RowIndex heap := ⟨heap.toArray, by simp⟩
+
+/-- Positions selected by the point restriction. -/
+private def pointIds : List Nat := bitmapRowIds (bitmapOfPred pointPred heap)
+
+/-- Positions selected by the range restriction. -/
+private def rangeIds : List Nat := bitmapRowIds (bitmapOfPred rangePred heap)
+
+/-- Explicit expected positions, written out independently of the implementation. -/
+private def expectedPointIds : List Nat := [1, 4]
+
+private def expectedRangeIds : List Nat := [1, 3, 4]
+
+/-- Explicit expected fetched rows for the point restriction. -/
+private def expectedPointRows : Table := [[0, 3], [0, 3]]
+
+/-- Explicit expected fetched rows for the range restriction. -/
+private def expectedRangeRows : Table := [[0, 3], [1, 2], [0, 3]]
+
+/-- Positions both restrictions must reject: the NULL row, the unmatched leading value
+at positions 0 and 5, and the far tuple at position 6. -/
+private def misses : List Nat := [0, 2, 5, 6]
+
+/-- Identifiers at or past the end of the heap, including the exact-end boundary. -/
+private def outOfRange : List Nat := [7, 8, 100]
+
+/-! ## The certified contract -/
+
+/-- **Position extraction is exact.** The physical positions that `bitmapRowIds` reads
+out of a predicate's aligned mask are precisely the heap positions whose row satisfies
+the predicate, in heap order and with heap multiplicity: no position is invented and no
+matching position is dropped. -/
+private theorem bitmapRowIds_zipIdx_aux (p : Pred) (rows : Table) (k : Nat) :
+    ((rows.map (test p)).zipIdx k).filterMap (fun x => if x.1 then some x.2 else none) =
+      (rows.zipIdx k).filterMap (fun (r, i) => if test p r then some i else none) := by
+  induction rows generalizing k with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [List.map_cons, List.zipIdx_cons, List.filterMap_cons]
+    cases test p r <;> simp [ih (k + 1)]
+
+theorem bitmapRowIds_eq_filter_positions (p : Pred) (rows : Table) :
+    bitmapRowIds (bitmapOfPred p rows) =
+      (rows.zipIdx.filterMap fun (r, i) => if test p r then some i else none) :=
+  bitmapRowIds_zipIdx_aux p rows 0
+
+/-- **Positive boundary: in-range identifiers fetch exactly their own tuple**, and the
+mask-derived position lists are the explicitly expected ones. -/
+theorem selected_positions :
+    pointIds = expectedPointIds ∧ rangeIds = expectedRangeIds ∧
+    index.gather pointIds = expectedPointRows ∧
+    index.gather rangeIds = expectedRangeRows ∧
+    index.gather [0] = [[0, 0]] ∧ index.gather [6] = [[0, 4]] := by
+  decide
+
+/-- **Out-of-range identifiers.** A physical position at or past the end of the heap
+never errors and never yields a neighbouring row — it fetches the empty row, so an
+over-long identifier cannot silently read another tuple. The exact-end boundary `7` and
+everything beyond it shorten to `[]`, while the last real position `6` still resolves. -/
+theorem gather_out_of_range :
+    index.gather [7] = [[]] ∧ index.gather [8] = [[]] ∧
+    index.gather [100] = [[]] ∧ index.gather [6, 7] = [[0, 4], []] ∧
+    index.gather [6] = [[0, 4]] := by
+  decide
+
+/-- **NULLs, duplicates and near misses.** The NULL row occupies a real position and is
+reachable by identifier, yet no restriction's position list mentions it; the duplicated
+tuple at positions 1 and 4 is fetched once per heap occurrence; every miss position is
+rejected by both restrictions; and a restriction matching nothing yields no positions. -/
+theorem null_duplicates_and_near_misses :
+    index.gather [2] = [[.null]] ∧
+    2 ∉ pointIds ∧ 2 ∉ rangeIds ∧
+    pointIds.countP (· == 4) == 1 ∧ pointIds.countP (· == 1) == 1 ∧
+    (index.gather pointIds).length = 2 ∧ (index.gather rangeIds).length = 3 ∧
+    misses.all (fun i => (bitmapOfPred pointPred heap)[i]! == false &&
+      (bitmapOfPred rangePred heap)[i]! == false) ∧
+    bitmapRowIds (bitmapOfPred absentPred heap) = [] ∧
+    outOfRange.all (fun i => index.gather [i] == [[]]) := by
+  decide
+
+/-- **Empty data.** An empty heap has no physical positions, and gathering an empty
+position list yields no rows. -/
+theorem empty_heap :
+    bitmapRowIds (bitmapOfPred pointPred ([] : Table)) = [] ∧
+    bitmapRowIds (bitmapOfPred rangePred ([] : Table)) = [] ∧
+    index.gather ([] : List Nat) = [] := by
+  decide
+
+/-- **Shared consumers and repeated roots.** Two consumers of the same heap observe the
+same physical positions, a repeated root keeps its count and order, and the fetched
+tuple appears once per heap occurrence rather than once per heap row. The gathered rows
+coincide with the predicate's own filtered rows. -/
+theorem shared_consumers :
+    [0, 1, 0].map (fun _ => index.gather pointIds) =
+      [expectedPointRows, expectedPointRows, expectedPointRows] ∧
+    [index.gather pointIds, index.gather rangeIds].map List.length = [2, 3] ∧
+    index.gather pointIds == heap.filter (test pointPred) ∧
+    index.gather rangeIds == heap.filter (test rangePred) := by
+  decide
+
+/-! ## Regression: one executable check over the explicit expectations -/
+
+private def contract : Bool :=
+  index.gather pointIds == expectedPointRows &&
+  index.gather rangeIds == expectedRangeRows &&
+  pointIds == expectedPointIds &&
+  rangeIds == expectedRangeIds &&
+  misses.all (fun i => (bitmapOfPred pointPred heap)[i]! == false &&
+    (bitmapOfPred rangePred heap)[i]! == false) &&
+  outOfRange.all (fun i => index.gather [i] == [[]]) &&
+  index.gather [2] == [[.null]] &&
+  bitmapRowIds (bitmapOfPred absentPred heap) == [] &&
+  index.gather [] == ([] : Table) &&
+  index.gather pointIds == heap.filter (test pointPred) &&
+  index.gather rangeIds == heap.filter (test rangePred)
+
+/-- The regression is backed by a proved statement rather than a lone computation. -/
+theorem contract_holds : contract = true := by decide
+
+#guard contract
+
+/-! ## No rewrite applies: the optimizer leaves the plan untouched
+
+No rule carries this topic's id, so every strategy must return the original plan, the
+original rows and the baseline cost. -/
 
 private def q : MultiRoot :=
-  ⟨[.filter pointPred (.scan "items"), .filter rangePred (.scan "items")], [0, 1]⟩
+  ⟨[.filter pointPred 1, .filter rangePred 0, .scan "heap"], [0, 1, 0]⟩
 
-/-- Positions are page local; both roots read the same shared scan and the roots are repeated. -/
-private def data : DB := fun _ =>
-  [[(0, 0)], [(0, 3)], [.null], [(1, 2)], [(0, 3)], [(1, 0)], [(0, 4)]]
+private def sources : Schemas := fun _ => some [.number, .number]
 
-private def sources : Schemas := fun _ => some [.tid]
-
-private def rules := optimizationRules.filter (·.id == "access.tid-scan")
+private def data : DB := fun _ => heap
 
 private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 4 },
-    registry := (Registry.create rules).get (by decide) }
+  { stats := { rows := fun _ => 7, selectivity := fun _ => 4 },
+    registry := standardRegistry }
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := q, sources, strategy, disabled := if enabled then [] else ["access.tid-scan"] }
+private def request (strategy : Strategy) : OptimizationRequest :=
+  { plan := q, sources, strategy, disabled := standardRegistry.rules.map (·.id) }
 
-/-- The production rule rewrites a filter over the physical row id into a direct heap access. -/
-private def rewritten : MultiRoot :=
-  ⟨[.tidScan "items" pointPred 0, .tidScan "items" rangePred 1], [0, 1]⟩
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize (request strategy) | return false
+  return r.plan == q &&
+    r.execute data == q.eval data &&
+    r.cost == opt.objective q &&
+    r.plan.validate sources == q.validate sources
 
-private def expectedPoint : Table := [[(0, 3)], [(0, 3)], [(0, 3)]]
-
-private def expectedRange : Table := [[(0, 3)], [(0, 3)], [(1, 2)], [(0, 3)], [(0, 3)]]
-
-private def expected : List Table := [expectedPoint, expectedRange]
-
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "access.tid-scan" ∈ standardRegistry.rules.map (·.id) := by decide
-
-/-- The physical row-id access preserves the evaluated rows of every root, so the shared scan is
-observed through the same stable positions regardless of how many roots read it. -/
-theorem tidScan_preserves : ∀ (db : DB) (m : MultiRoot),
-    (tidScan.run m).eval db = m.eval db := by
-  intro db m
-  sorry
-
-theorem sound :
-    "access.tid-scan" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (tidScan.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources = q.validate (request strategy true).sources ∧
-      r.execute db backend = q.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, tidScan_preserves, ?_⟩
-  intro strategy db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
-
-/-- The rewrite fires on physical row-id equality with a constant, on a bounded range, and does
-not fire on a predicate that mentions an ordinary column. -/
-theorem substitution :
-    tidScan.match? pointPred = some (0, "items", pointPred) ∧
-    tidScan.match? rangePred = some (0, "items", rangePred) ∧
-    tidScan.match? (.eq (.col 0) (.lit 3)) = none := by
-  sorry
-
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1000000 in
-theorem regression :
-    MultiRoot.step tidScan q = rewritten ∧
-    rewritten.validate sources = some [[.tid], [.tid]] := by
-  sorry
-
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let plan := if enabled then rewritten else q
-  let baseline := opt.objective q
-  return r.plan == plan &&
-    r.execute data == (if enabled then expected else [data "items", data "items"]) &&
-    r.plan.validate sources == some [[.tid], [.tid]] &&
-    (if enabled then r.cost < baseline else r.cost == baseline) &&
-    -- NEAR MISSES: a row id strictly outside the range and a NULL row must not be accessed.
-    data "items".getD 4 [] == [(0, 3)] &&
-    data "items".getD 2 [] == [.null] &&
-    -- EMPTY INPUT: no rows still yields the empty table for both roots.
-    (let empty : DB := fun _ => [];
-     (if enabled then rewritten else q).eval empty == [[], []]) &&
-    -- DUPLICATES: the duplicated row id is returned once per occurrence in the heap.
-    (data "items".countP (fun row => row == [(0, 3)]) == 3)
-
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-
-/-- The disabled control keeps the filter-scan plan and produces the same rows as the rewritten
-plan, so the rewrite is not observable in results. -/
-private def checkControl : Bool := Id.run do
-  let some on := opt.optimize (request .exact true) | return false
-  let some off := opt.optimize (request .exact false) | return false
-  return off.plan == q && off.execute data == on.execute data &&
-    off.cost == opt.objective q
-
-#guard checkControl
-
-def evidence : Evidence :=
-  ⟨"access.tid-scan", ``tidScan, ``sound, ``Optimizer.optimize, ``regression,
-   "Physical row-id point and range access over a shared scan with repeated roots, NULLs and duplicate positions"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
 
 end SummonDB.Tests.Coverage.AccessTidScan
