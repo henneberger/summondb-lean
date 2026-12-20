@@ -38,7 +38,6 @@ def rowPatternShape : Expansion where
       | cons p rest =>
         cases rest with
         | nil =>
-          change (matchSequence [p] (read (tables db g) i)) = _
           exact (singletonPattern p (read (tables db g) i)).symm
         | cons _ _ => rfl
     | _ => rfl

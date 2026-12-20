@@ -79,7 +79,7 @@ theorem project_es_wide (es : List Expr) (h : es.all (exprColsBelow 1) = true)
   | nil => simp at hw
   | cons w0 wt =>
     have hkw : SummonDB.project key (w0 :: wt) = [w0] := by
-      simp [SummonDB.project, key, Row.atCol]
+      simp [SummonDB.project, key, Row.atCol, Expr.eval]
     rw [hkw]
     simp only [SummonDB.project]
     apply List.map_congr_left
