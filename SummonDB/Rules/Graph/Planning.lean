@@ -154,9 +154,8 @@ theorem deriveLeftLabelPred_sound (w : Nat) (factR cond pAnchor : Pred)
                 by simp only [Row.atCol, List.getElem?_append_right (ha ▸ h1.2), ha]
               have hadj : Row.atCol a i = kv.2 := by
                 have h2 : Row.atCol a i = Row.atCol b (j - w) := by
-                  rw [hleft, hright] at heq
-                  exact heq.2
-                rw [← hkvj] at hval
+                  simpa only [Expr.eval, hleft, hright] using heq.2
+                rw [hkvj] at hval
                 exact h2.trans hval
               simp [test, Pred.eval, Expr.eval, Cell.sqlEq, hadj, hnn, Truth.accept]
           · rw [if_neg h1] at hsome
@@ -177,9 +176,8 @@ theorem deriveLeftLabelPred_sound (w : Nat) (factR cond pAnchor : Pred)
                   by simp only [Row.atCol, List.getElem?_append_right (ha ▸ h2.2), ha]
                 have hadj : Row.atCol a j = kv.2 := by
                   have h3 : Row.atCol b (i - w) = Row.atCol a j := by
-                    rw [hleft, hright] at heq
-                    exact heq.2
-                  rw [← hkvi] at hval
+                    simpa only [Expr.eval, hleft, hright] using heq.2
+                  rw [hkvi] at hval
                   exact h3.symm.trans hval
                 simp [test, Pred.eval, Expr.eval, Cell.sqlEq, hadj, hnn, Truth.accept]
             · rw [if_neg h2] at hsome; cases hsome
@@ -204,7 +202,7 @@ private theorem joinRows_inner_left_filter (cond qL : Pred) (l r : Table)
       intro x hx
       rcases List.mem_map.mp hx with ⟨b, hb, rfl⟩
       cases hc : test cond (a ++ b) with
-      | false => rfl
+      | false => simp
       | true =>
         have hq := himp a (List.mem_cons_self ..) b hb hc
         rw [hqa] at hq
