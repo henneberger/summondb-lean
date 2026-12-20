@@ -1,125 +1,149 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
+/-!
+`col.delete-vector-push`: there is no registered logical rule for this topic, so this
+file exercises the real production primitive instead — the storage access
+`FilterAccess.live`, certified by `deleteVectorPush_eq`, which intersects a predicate
+bitmap with a tombstone bitmap before gathering rows. `Execution.runBatch` dispatches
+a `.filter` node to `access.selectRows` whenever the backend publishes an `encoded`
+access, so that access is the code actually executed by `OptimizationResult.execute`.
+
+`-- GAP:` `col.delete-vector-push` has no `Registry` rule id (the id occurs only in the
+coverage topic catalog, never in `standardRegistry`), so no optimizer-selection
+contract is claimed; the optimizer is still driven end to end below to show the
+production execution path that consumes the pushdown.
+-/
+
 namespace SummonDB.Tests.Coverage.ColDeleteVectorPush
-open DAG Verification SummonDB.Storage
+open DAG Physical Verification SummonDB.Storage
 
-/-- The registered production candidate for `col.delete-vector-push` lives in the
-storage rule family: tombstones are intersected with predicate bitmaps inside
-`FilterAccess.live` before any row is gathered. -/
-private def liveRows (base : Table) (deleted : RowBitmap) : Table :=
-  applyBitmap (bitmapNot deleted) base
+/-- Base segment before tombstones: duplicates, a NULL, fixed row order. -/
+private def base : Table := [[7], [9], [5], [5], [.null]]
 
-private def predRows (p : Pred) (base : Table) (deleted : RowBitmap) : Table :=
-  applyBitmap (bitmapAnd (bitmapOfPred p base) (bitmapNot deleted)) base
+/-- Positional delete vector: rows 0 and 1 are dead (tombstoned). -/
+private def deleted : RowBitmap := [true, true, false, false, false]
 
-/-- Production contract: pushing the delete vector into the predicate mask is the
-same as filtering the live rows afterwards. -/
-theorem pushdown_semantics (deleted : RowBitmap) (p : Pred) (base : Table) :
-    predRows p base deleted = (liveRows base deleted).filter (test p) := by
-  unfold predRows liveRows
-  rw [bitmapAnd_ofPred]
-  exact deleteVectorPush_eq deleted p base
+/-- Live rows after applying the delete vector, in original row order. -/
+private def live : Table := [[5], [5], [.null]]
 
-/-- Indexed predicate masks composed with anchors and deletion vectors agree with
-rows-level filtering; this is the real bitmap algebra, not a substitute registry. -/
-theorem mask_composition (deleted cp cq : RowBitmap) (p q : Pred) (base : Table) :
-    applyBitmap (bitmapAndNot (bitmapAnd cp cq) deleted) base =
-      (applyBitmap (bitmapNot deleted) base).filter
-        (fun r => test p r && test q r) := by
-  rw [← bitmapAnd_ofPred]
-  have h := deleteVectorPush_eq deleted (.and p q) base
-  simpa [bitmapAnd_ofPred, test_and] using h
+private def pred : Pred := .gt (.col 0) (.lit 2)
 
-/-- Exact, bounded and HEP strategies must leave the certified filter access
-selection unchanged once delete vectors are pushed. -/
-private def checkStrategy (strategy : Strategy) : Bool :=
-  let base : Table := [[1], [5], [5], [.null]]
-  let deleted : RowBitmap := [false, true, false, false]
-  let p : Pred := .gt (.col 0) (.lit 2)
-  let req : OptimizationRequest :=
-    { plan := ⟨[.filter p 0, .scan "t"], [0, 1, 0]⟩
-      sources := fun _ => some [.number]
-      strategy := strategy
-      disabled := [] }
-  let opt : Optimizer :=
-    { stats := { rows := fun _ => 4, selectivity := fun _ => 1000 } }
-  match opt.optimize req with
-  | none => false
-  | some r =>
-    r.plan == req.plan &&
-    r.execute (fun _ => base) {} ==
-      [predRows p base deleted, base, predRows p base deleted]
+/-- A certified bitmap lookup over a table: it knows `p` for the two probes below. -/
+private def lookup (t : Table) : BitmapLookup t := fun p =>
+  if p == pred then some ⟨bitmapOfPred p t, rfl⟩
+  else if p == .eq (.col 0) (.lit 3) then some ⟨bitmapOfPred p t, rfl⟩
+  else none
 
-#guard checkStrategy .exact
-#guard checkStrategy (.bounded 1)
-#guard checkStrategy (.hep 1)
+/-- The production live-docs access: tombstones plus certified masks over `base`. -/
+private def viaLive : FilterAccess live :=
+  .live base deleted (lookup base) rfl
 
-/-- Disabled control: with every production rule disabled the optimizer preserves the
-original plan and the un-optimized evaluation is used. -/
-private def controlPlan : MultiRoot := ⟨[.filter (.gt (.col 0) (.lit 2)) 0, .scan "t"], [0, 1, 0]⟩
+/-- Production contract `deleteVectorPush_eq`: intersecting the predicate mask with
+`¬deleted` and gathering rows equals filtering the live rows. -/
+theorem deleteVectorPush_sound (d : RowBitmap) (p : Pred) (t : Table) :
+    applyBitmap (bitmapAndNot (bitmapOfPred p t) d) t =
+      (applyBitmap (bitmapNot d) t).filter (test p) :=
+  deleteVectorPush_eq d p t
 
-#guard Id.run do
-  let req : OptimizationRequest :=
-    { plan := controlPlan
-      sources := fun _ => some [.number]
-      strategy := .exact
-      disabled := [] }
-  let opt : Optimizer :=
-    { stats := { rows := fun _ => 4, selectivity := fun _ => 1000 } }
-  let some r := opt.optimize req | return false
-  let base : Table := [[1], [5], [5], [.null]]
-  return r.plan == controlPlan && r.execute (fun _ => base) {} == controlPlan.eval (fun _ => base)
-
-/-- Concrete regression with the pinned rewrite shape and schema: the deletion vector
-removes the first two rows, NULL survives as an unsuccessful predicate test, and
-duplicate live values are preserved in order. -/
-private def regressionBase : Table := [[7], [9], [5], [5], [.null]]
-private def regressionDeleted : RowBitmap := [true, true, false, false, false]
-private def regressionPred : Pred := .gt (.col 0) (.lit 2)
-
-theorem regression :
-    applyBitmap (bitmapAndNot (bitmapOfPred regressionPred regressionBase) regressionDeleted)
-        regressionBase = [[5], [5]] ∧
-      (applyBitmap (bitmapNot regressionDeleted) regressionBase).filter (test regressionPred) =
-        [[5], [5]] ∧
-      popcount (bitmapAndNot (bitmapOfPred regressionPred regressionBase) regressionDeleted) = 2 ∧
-      (bitmapAndNot (bitmapOfPred regressionPred regressionBase) regressionDeleted).length =
-        regressionBase.length := by decide
-
-/-- Empty segments and fully-deleted segments stay empty under pushdown. -/
-private def allDead : RowBitmap := [true, true, true]
-private def emptyDeleted : RowBitmap := []
-
-theorem edge_cases :
-    applyBitmap (bitmapAndNot (bitmapOfPred regressionPred []) emptyDeleted) [] = [] ∧
-      applyBitmap (bitmapAndNot (bitmapOfPred regressionPred regressionBase) allDead)
-          regressionBase = [] ∧
-      predRows .const false regressionBase regressionDeleted = [] ∧
-      predRows .const true regressionBase regressionDeleted = liveRows regressionBase regressionDeleted := by decide
-
-private def lookup : BitmapLookup regressionBase := fun p =>
-  if p == regressionPred then some ⟨bitmapOfPred p regressionBase, rfl⟩ else none
-
-private def viaLive : FilterAccess
-    (applyBitmap (bitmapNot regressionDeleted) regressionBase) :=
-  .live regressionBase regressionDeleted lookup rfl
-
-theorem filter_access_live (p : Pred) :
-    (FilterAccess.selectRows viaLive p) =
-      (applyBitmap (bitmapNot regressionDeleted) regressionBase).filter (test p) :=
+/-- The production access is correct for every predicate: `selectRows` on the
+live-docs access equals filtering the live rows, so pushdown never changes results. -/
+theorem live_access_correct (p : Pred) :
+    viaLive.selectRows p = live.filter (test p) :=
   FilterAccess.correct viaLive p
 
-theorem filter_access_live_pinned :
-    FilterAccess.selectRows viaLive regressionPred = [[5], [5]] := by
-  rw [FilterAccess.correct]
+/-- Independent expected table for the pinned predicate: the tombstone wins over a
+match (`[7]`, `[9]` are dead), NULL fails the non-null comparison, duplicates are kept
+in order. -/
+theorem regression_live_mask :
+    applyBitmap (bitmapAndNot (bitmapOfPred pred base) deleted) base = [[5], [5]] ∧
+      (applyBitmap (bitmapNot deleted) base).filter (test pred) = [[5], [5]] ∧
+      popcount (bitmapAndNot (bitmapOfPred pred base) deleted) = 2 ∧
+      (bitmapAndNot (bitmapOfPred pred base) deleted).length = base.length := by decide
+
+/-- Pinned production access selections, with an independent explicit expected table
+and a valid near miss (a predicate the lookup certifies with an empty post-tombstone
+result). -/
+theorem pinned_selection :
+    viaLive.selectRows pred = [[5], [5]] ∧
+      viaLive.selectRows (.eq (.col 0) (.lit 3)) = [] := by decide
+
+/-- Boundary inputs: empty segment, fully dead segment, constant predicates. A
+fully-deleted segment yields no rows even for `true`, and a hit on a dead row is
+dropped. -/
+theorem boundaries :
+    applyBitmap (bitmapAndNot (bitmapOfPred pred []) []) [] = [] ∧
+      applyBitmap (bitmapAndNot (bitmapOfPred pred base) [true, true, true, true, true])
+          base = [] ∧
+      applyBitmap (bitmapAndNot (bitmapOfPred (.const true) base) deleted) base = live ∧
+      applyBitmap (bitmapAndNot (bitmapOfPred (.const false) base) deleted) base = [] := by
+  decide
+
+/-- Lookup miss path: a predicate the index does not certify falls back to
+`bitmapOfPred` over `base`, still intersected with the tombstones. -/
+theorem lookup_miss_fallback :
+    (lookup base (.gt (.col 0) (.lit 4))).isNone ∧
+      applyBitmap (bitmapAndNot (bitmapOfPred (.gt (.col 0) (.lit 4)) base) deleted) base =
+        [[5], [5]] := by decide
+
+/-! ## The production execution path
+
+`Execution.runBatch` sends a `.filter` node to `access.selectRows` whenever
+`backend.encoded` publishes an access for the input table, so the live-docs access
+above is the code `OptimizationResult.execute` actually runs. -/
+
+private def data : DB := fun _ => live
+
+private def viaLiveBackend : Execution where
+  encoded t := if h : live = t then some (h ▸ viaLive) else none
+
+/-- Filter over the segment with a repeated output root; the scan root is shared. -/
+private def plan : MultiRoot := ⟨[.filter pred 0, .scan "t"], [0, 1, 0]⟩
+
+private def request (strategy : Strategy) : OptimizationRequest :=
+  { plan := plan, sources := fun _ => some [.number], strategy := strategy, disabled := [] }
+
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => base.length, selectivity := fun _ => 1000 } }
+
+private def checkRun (strategy : Strategy) : Bool := Id.run do
+  let some r := (opt.optimize (request strategy)) | return false
+  let out := r.execute data viaLiveBackend
+  -- The backend really publishes the access for the table it selects on.
+  let published := (viaLiveBackend.encoded live).isSome
+  return published &&
+    out.length = 3 &&
+    out = [[[5], [5]], live, [[5], [5]]] &&
+    r.execute data viaLiveBackend = r.execute data {} &&
+    r.execute data viaLiveBackend = plan.eval data &&
+    out.all (fun t => t.length ≤ base.length)
+
+#guard checkRun .exact
+#guard checkRun (.bounded 1)
+#guard checkRun (.hep 1)
+
+/- Disabled/empty-registry control: the optimizer keeps the plan shape, the execution
+on the live-docs backend is unchanged, and the backend publishes nothing for `base`. -/
+#guard Id.run do
+  let some r := (opt.optimize (request .exact)) | return false
+  return r.plan == plan &&
+    r.execute data viaLiveBackend == [[[5], [5]], live, [[5], [5]]] &&
+    r.execute data {} == plan.eval data &&
+    (viaLiveBackend.encoded base).isNone
+
+/-- The pinned production plan and its two output roots, with explicit expected tables
+and the exact schema of each root (filter of a single number column). -/
+theorem pinned_plan :
+    plan.roots = [0, 1, 0] ∧
+      plan.graph.length = 2 ∧
+      plan.eval data = [[[5], [5]], live, [[5], [5]]] ∧
+      plan.validate (fun _ => some [.number]) = some [[.number], [.number], [.number]] := by
   decide
 
 def evidence : Evidence :=
-  ⟨"col.delete-vector-push", ``deleteVectorPush_eq, ``pushdown_semantics,
-   ``FilterAccess.selectRows, ``regression,
-   "Tombstone bitmaps intersect predicate masks before row gathering across indexed and live-docs scans"⟩
+  ⟨"col.delete-vector-push", ``FilterAccess.selectRows, ``deleteVectorPush_sound,
+   ``Optimizer.optimize, ``pinned_plan,
+   "Live-docs tombstones intersected with predicate bitmaps before row gathering, executed through the certified access provider"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
