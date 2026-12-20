@@ -1,4 +1,5 @@
 import SummonDB.Tests.Metadata.Cache
+import SummonDB.Tests.Metadata.Relational
 import SummonDB.Metadata.Cardinality
 import SummonDB.Statistics.Cardinality
 import SummonDB.DAG.Validation

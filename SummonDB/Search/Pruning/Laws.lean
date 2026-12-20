@@ -43,6 +43,9 @@ theorem length_le_unique_of_nodup {xs ys : List α} (hnd : xs.Nodup)
     (hsub : ∀ a ∈ xs, a ∈ ys) : xs.length ≤ (unique ys).length :=
   ((List.subperm_of_subset hnd) fun a ha => (mem_unique ys a).mpr (hsub a ha)).length_le
 
+theorem unique_singleton (x : α) : unique [x] = [x] :=
+  List.perm_singleton.mp (by simpa using unique_perm_dedup [x])
+
 end Unique
 
 /-! ### Beam trimming laws and exactness when frontier fits -/
@@ -161,6 +164,23 @@ theorem beam_head_min (c : α → Nat) {w : Nat} (hw : 0 < w) {xs : List α} (hn
       · have hrel := (List.pairwise_cons.mp hpw).1 (c y, y) hrest
         simpa [le, decide_eq_true_eq] using hrel
 
+theorem rankedByCost_eq_of_score_eq {c₁ c₂ : α → Nat} (h : ∀ a, c₁ a = c₂ a) (xs : List α) :
+    rankedByCost c₁ xs = rankedByCost c₂ xs := by
+  unfold rankedByCost
+  have hmap : (xs.map fun x => (c₁ x, x)) = (xs.map fun x => (c₂ x, x)) := by
+    apply List.map_congr_left
+    intro x _
+    rw [h x]
+  rw [hmap]
+
+theorem beam_eq_of_score_eq {c₁ c₂ : α → Nat} (h : ∀ a, c₁ a = c₂ a) (w : Nat) (xs : List α) :
+    beam c₁ w xs = beam c₂ w xs := by
+  simp [beam, rankedByCost_eq_of_score_eq h xs]
+
+theorem beamDropped_eq_of_score_eq {c₁ c₂ : α → Nat} (h : ∀ a, c₁ a = c₂ a) (w : Nat)
+    (xs : List α) : beamDropped c₁ w xs = beamDropped c₂ w xs := by
+  simp [beamDropped, rankedByCost_eq_of_score_eq h xs]
+
 end Beam
 
 /-- Lower bound accumulated over all discarded or unexplored search branches. -/
@@ -199,6 +219,12 @@ theorem meet_noneDropped_left (b : BranchBound) : meet .noneDropped b = b := by
 
 theorem meet_noneDropped_right (a : BranchBound) : meet a .noneDropped = a := by
   cases a <;> rfl
+
+theorem meet_comm (a b : BranchBound) : meet a b = meet b a := by
+  cases a <;> cases b <;> simp [meet, Nat.min_comm]
+
+theorem meet_assoc (a b d : BranchBound) : meet (meet a b) d = meet a (meet b d) := by
+  cases a <;> cases b <;> cases d <;> simp [meet, Nat.min_assoc]
 
 theorem meet_le_left {a b : BranchBound} {n m : Nat}
     (h : meet a b = .atLeast n) (ha : a = .atLeast m) : n ≤ m := by
@@ -248,6 +274,30 @@ theorem meet_le_right_rel (a b : BranchBound) : Le (meet a b) b := by
 theorem meet_mono_left {a₁ a₂ : BranchBound} (h : Le a₁ a₂) (b : BranchBound) :
     Le (meet a₁ b) (meet a₂ b) := by
   cases a₁ <;> cases a₂ <;> cases b <;> simp [meet, Le] at h ⊢ <;> omega
+
+theorem meet_mono_right (a : BranchBound) {b₁ b₂ : BranchBound} (h : Le b₁ b₂) :
+    Le (meet a b₁) (meet a b₂) := by
+  rw [meet_comm a b₁, meet_comm a b₂]
+  exact meet_mono_left h a
+
+theorem foldl_meet_le_init {β : Type} (f : β → Nat) (xs : List β) (init : BranchBound) :
+    Le (xs.foldl (fun b a => b.meet (.atLeast (f a))) init) init := by
+  induction xs generalizing init with
+  | nil => exact Le.refl init
+  | cons a tl ih =>
+    simp only [List.foldl_cons]
+    exact Le.trans (ih _) (meet_le_left_rel init _)
+
+theorem foldl_meet_le_of_mem {β : Type} (f : β → Nat) (xs : List β) (init : BranchBound)
+    {s : β} (hs : s ∈ xs) :
+    Le (xs.foldl (fun b a => b.meet (.atLeast (f a))) init) (.atLeast (f s)) := by
+  induction xs generalizing init with
+  | nil => cases hs
+  | cons a tl ih =>
+    simp only [List.foldl_cons]
+    rcases List.mem_cons.mp hs with rfl | htl
+    · exact Le.trans (foldl_meet_le_init f tl _) (meet_le_right_rel init (.atLeast (f s)))
+    · exact ih _ htl
 
 theorem toLowerBound_le_of_le {u lo k : Nat} {b : BranchBound}
     (hlo : b.toLowerBound u = some lo) (hle : Le b (.atLeast k)) : lo ≤ k := by
@@ -318,6 +368,45 @@ theorem ofBounds_bounded_spec {u l num den : Nat}
     · simp only [h1, h2, ↓reduceIte, RelativeGap.bounded.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       exact ⟨by omega, rfl, rfl, by omega⟩
+
+theorem ofBounds_eq_exact_iff (u : Nat) (lo : Option Nat) :
+    ofBounds u lo = .exact ↔ ∃ l, lo = some l ∧ u ≤ l := by
+  cases lo with
+  | none => simp [ofBounds]
+  | some l =>
+    unfold ofBounds
+    by_cases h1 : u ≤ l
+    · simp [h1]
+    · by_cases h2 : l = 0
+      · subst h2; simp [h1]
+      · simp [h1, h2]
+
+theorem ofBounds_eq_unknown_iff (u : Nat) (lo : Option Nat) :
+    ofBounds u lo = .unknown ↔ lo = none := by
+  cases lo with
+  | none => simp [ofBounds]
+  | some l =>
+    unfold ofBounds
+    by_cases h1 : u ≤ l
+    · simp [h1]
+    · by_cases h2 : l = 0
+      · subst h2; simp [h1]
+      · simp [h1, h2]
+
+theorem ofBounds_eq_unbounded_iff (u : Nat) (lo : Option Nat) :
+    ofBounds u lo = .unbounded ↔ lo = some 0 ∧ 0 < u := by
+  cases lo with
+  | none => simp [ofBounds]
+  | some l =>
+    unfold ofBounds
+    by_cases h1 : u ≤ l
+    · simp [h1]
+      omega
+    · by_cases h2 : l = 0
+      · subst h2
+        simp [h1]
+        omega
+      · simp [h1, h2]
 
 end RelativeGap
 

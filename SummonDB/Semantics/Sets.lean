@@ -44,6 +44,31 @@ theorem matchSequence_length_le (ps : List Pred) (rows : Table) :
 theorem matchSequence_nil (rows : Table) : matchSequence [] rows = [] := by
   simp [matchSequence, matchTests]
 
+theorem matchSequence_width (ps : List Pred) {w : Nat} {rows : Table}
+    (hw : ∀ r ∈ rows, r.length = w) :
+    ∀ r ∈ matchSequence ps rows, r.length = ps.length * w := by
+  intro row hrow
+  simp only [matchSequence, matchTests, List.mem_filterMap] at hrow
+  rcases hrow with ⟨i, _, hsome⟩
+  split at hsome
+  · next hcond =>
+    simp only [Option.some.injEq] at hsome; subst hsome
+    simp only [Bool.and_eq_true, beq_iff_eq, List.length_map] at hcond
+    have hlen : ((rows.drop i).take ps.length).length = ps.length := hcond.1.2
+    have hsub : ∀ x ∈ (rows.drop i).take ps.length, x.length = w :=
+      fun x hx => hw x (List.mem_of_mem_drop (List.mem_of_mem_take hx))
+    have hflat : ∀ (xs : Table), (∀ x ∈ xs, x.length = w) → xs.flatten.length = xs.length * w := by
+      intro xs
+      induction xs with
+      | nil => intro _; simp
+      | cons x xs ih =>
+        intro hxs
+        simp only [List.flatten_cons, List.length_append, List.length_cons,
+          hxs x (by simp), ih (fun y hy => hxs y (by simp [hy])), Nat.succ_mul, Nat.add_comm]
+    simp only [List.length_map]
+    rw [hflat _ hsub, hlen]
+  · cases hsome
+
 def updateRows (p : Row → Bool) (f : Row → Row) : Table → Table → Table
   | [], _ => []
   | r :: rs, input =>

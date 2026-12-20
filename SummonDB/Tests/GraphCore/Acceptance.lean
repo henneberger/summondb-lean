@@ -1,4 +1,6 @@
 import SummonDB.DAG.References
+import SummonDB.DAG.Compaction.Dense
+import SummonDB.DAG.Dependencies.Unaffected
 import SummonDB.Verification.Reference
 import SummonDB.Tests.Fixtures
 
@@ -308,5 +310,230 @@ private def selfUnionIdx : RefIndex := buildRefIndex selfUnionGraph [0]
   (selfUnionGraph.map (fun n => n.refs.length)).sum
 #guard ((List.range doubleDiamondGraph.length).map (edgeRefCount doubleDiamondGraph)).sum ==
   (doubleDiamondGraph.map (fun n => n.refs.length)).sum
+
+/-! ## 8. Dense Compaction: Edge Cases, Tabulated Comparisons, and Idempotence -/
+
+/-- A simple `RefRespecting` node-height transfer for verifying non-evaluation cache transport. -/
+private def heightTransfer (get : Nat → Nat) (n : Node) : Nat :=
+  1 + (n.refs.map get).foldl max 0
+
+private theorem refRespecting_height : RefRespecting heightTransfer where
+  mapRefs get f n := by
+    simp [heightTransfer, Node.refs_map, List.map_map]
+  congr get₁ get₂ n h := by
+    unfold heightTransfer
+    congr 2
+    exact List.map_congr_left h
+
+/-- Check that dense compaction agrees on `eval`, `tables`, `heightTransfer`, `valid`, and idempotence. -/
+private def checkCompaction (m : MultiRoot) : Bool := Id.run do
+  let some c := m.compactChecked | return false
+  let oldTables := tables db m.graph
+  let newTables := tables db c.plan.graph
+  let oldHeights := tabulate heightTransfer m.graph
+  let newHeights := tabulate heightTransfer c.plan.graph
+  let pairs := c.retained.zipIdx
+  let tablesMatch := pairs.all fun (oldOff, newOff) =>
+    read newTables newOff == read oldTables oldOff &&
+    read newHeights newOff == read oldHeights oldOff
+  return c.plan.valid &&
+    c.plan.eval db == m.eval db &&
+    c.plan.evalReachable db == m.eval db &&
+    c.plan.deadNodes == [] &&
+    c.plan.compact == c.plan &&
+    m.compact == c.plan &&
+    tablesMatch
+
+-- 8a. No roots
+private def noRootsMR : MultiRoot := ⟨diamondGraph, []⟩
+#guard checkCompaction noRootsMR
+#guard noRootsMR.compact == MultiRoot.empty
+#guard (noRootsMR.compactChecked.map (·.stats)) ==
+  some { originalSlots := 4, retainedSlots := 0, removedSlots := 4, remappedEdges := 0, visitedNodes := 4 }
+
+-- 8b. Repeated nonzero roots with dead prefix
+private def repeatedNonzeroMR : MultiRoot := ⟨sharedScanGraph, [1, 2, 1, 2]⟩
+#guard checkCompaction repeatedNonzeroMR
+#guard repeatedNonzeroMR.compact.roots == [0, 1, 0, 1]
+#guard repeatedNonzeroMR.compact.graph.length == 2
+#guard rootRefCount repeatedNonzeroMR.compact.roots 0 == 2
+#guard rootRefCount repeatedNonzeroMR.compact.roots 1 == 2
+
+-- 8c. Shared descendants with dead prefix and multi-root
+private def deadPrefixDiamondMR : MultiRoot :=
+  ⟨.scan "dead" :: diamondGraph, [1, 3, 1]⟩
+#guard checkCompaction deadPrefixDiamondMR
+#guard deadPrefixDiamondMR.compact.roots == [0, 2, 0]
+#guard deadPrefixDiamondMR.compact.graph.length == 4
+#guard (deadPrefixDiamondMR.compactChecked.map (·.stats)) ==
+  some { originalSlots := 5, retainedSlots := 4, removedSlots := 1, remappedEdges := 0, visitedNodes := 5 }
+
+-- 8d. Dead prefix + dead interleaved node
+private def deadPrefixChainMR : MultiRoot :=
+  ⟨[.scan "dead1", .filter gt4 0, .scan "dead2"] ++ q, [3]⟩
+#guard checkCompaction deadPrefixChainMR
+#guard deadPrefixChainMR.compact.graph == q
+#guard deadPrefixChainMR.compact.roots == [0]
+#guard (deadPrefixChainMR.compactChecked.map (·.stats)) ==
+  some { originalSlots := 6, retainedSlots := 3, removedSlots := 3, remappedEdges := 0, visitedNodes := 6 }
+
+-- 8e. Bypassed root (via `.bypass` expansion) followed by dense compaction
+private def bypassTrivialFilter : Expansion where
+  apply _ n := match n with
+    | .filter (.const true) i => .bypass i
+    | other => .keep other
+  sound := by
+    intro db g n
+    cases n <;> try rfl
+    rename_i p i
+    cases p <;> try rfl
+    rename_i b
+    cases b <;> try rfl
+    change read (tables db g) i = (read (tables db g) i).filter (fun _ => true)
+    simp
+
+private def beforeBypassMR : MultiRoot :=
+  ⟨[.filter (.const true) 0, .filter gt4 1, .filter gt1 0, .scan "items"], [0, 2, 0]⟩
+private def afterBypassMR : MultiRoot :=
+  beforeBypassMR.rebuild bypassTrivialFilter (some 3)
+
+#guard afterBypassMR.valid
+#guard afterBypassMR.roots == [0, 1, 0]
+#guard afterBypassMR.eval db == beforeBypassMR.eval db
+#guard checkCompaction afterBypassMR
+#guard afterBypassMR.compact.eval db == beforeBypassMR.eval db
+#guard afterBypassMR.compact.roots == [0, 1, 0]
+
+-- 8f. Invalid inputs (rejected cases)
+private def invalidDanglingRoot : MultiRoot := ⟨[.scan "items"], [1]⟩
+private def invalidEmptyRoot : MultiRoot := ⟨[], [0]⟩
+private def invalidNodeRef : MultiRoot := ⟨[.filter (.const true) 0], [0]⟩
+
+#guard invalidDanglingRoot.compactChecked.isNone
+#guard invalidEmptyRoot.compactChecked.isNone
+#guard invalidNodeRef.compactChecked.isNone
+#guard invalidDanglingRoot.compact == invalidDanglingRoot
+#guard !invalidDanglingRoot.compact.valid
+#guard invalidDanglingRoot.compact.compact == invalidDanglingRoot.compact
+#guard invalidNodeRef.compact == invalidNodeRef
+#guard invalidNodeRef.compact.compact == invalidNodeRef.compact
+
+example (m : MultiRoot) : m.compact.compact = m.compact :=
+  m.compact_idempotent
+
+example (m : MultiRoot) (db : DB) : m.compact.eval db = m.eval db :=
+  m.compact_eval db
+
+example (m : MultiRoot) (hv : m.valid = true) : m.compact.valid = true :=
+  m.compact_valid hv
+
+/-! ## 9. Unaffected Nodes Beyond a Common Suffix, Exclusive Consumers & Cache Reuse -/
+
+-- Edit node 1 (offset 1, NodeId 1) in `sharedScanGraph`:
+-- Node 0 is ABOVE node 1 (not in the common suffix `[2]`), yet depends only on node 2.
+private def editedBranchSameLen : Graph :=
+  [.filter gt4 1, .filter (.and gt1 (.const true)) 0, .scan "items"]
+
+#guard unaffectedNodes sharedScanGraph [1] == [0, 2]
+#guard twoRoots.unaffectedRoots [1] == [0]
+
+private def reuseSameLen : List (Option Nat) :=
+  findReuseMap sharedScanGraph editedBranchSameLen
+
+#guard reuseSameLen == [some 0, none, some 2]
+#guard reuseStats reuseSameLen == { totalNodes := 3, reusedNodes := 2, recomputedNodes := 1 }
+#guard tabulateReuse (Node.exec db) (tables db sharedScanGraph) editedBranchSameLen reuseSameLen ==
+  tables db editedBranchSameLen
+#guard tabulateReuse heightTransfer (tabulate heightTransfer sharedScanGraph) editedBranchSameLen reuseSameLen ==
+  tabulate heightTransfer editedBranchSameLen
+
+-- Length-changing expansion of node 1 (inserts an extra node, shifting offset 0's ref from 1 to 2):
+private def doubleFilterExpansion : Expansion where
+  apply _ n := match n with
+    | .filter p i => ⟨[.filter (.const true) 0, .filter p i], 0⟩
+    | other => .keep other
+  sound := by
+    intro db g n
+    cases n <;> try rfl
+    rename_i p i
+    change ((read (tables db g) i).filter (test p)).filter (fun _ => true) =
+      (read (tables db g) i).filter (test p)
+    simp
+
+private def expandedBranchMR : MultiRoot :=
+  twoRoots.rebuild doubleFilterExpansion (some 1)
+
+private def reuseExpanded : List (Option Nat) :=
+  findReuseMap sharedScanGraph expandedBranchMR.graph
+
+#guard expandedBranchMR.valid
+#guard expandedBranchMR.eval db == twoRoots.eval db
+#guard expandedBranchMR.graph.length == 4
+#guard reuseExpanded == [some 0, none, some 1, some 2]
+#guard reuseStats reuseExpanded == { totalNodes := 4, reusedNodes := 3, recomputedNodes := 1 }
+#guard tabulateReuse (Node.exec db) (tables db sharedScanGraph) expandedBranchMR.graph reuseExpanded ==
+  tables db expandedBranchMR.graph
+#guard tabulateReuse heightTransfer (tabulate heightTransfer sharedScanGraph) expandedBranchMR.graph reuseExpanded ==
+  tabulate heightTransfer expandedBranchMR.graph
+
+-- Exclusive-consumer isolation checks
+#guard isExclusiveConsumer diamondGraph [0] 0 1
+#guard !isExclusiveConsumer diamondGraph [0] 0 2
+#guard !isExclusiveConsumer diamondGraph [0] 1 2
+#guard !isExclusiveConsumer diamondGraph [0, 2] 0 2
+#guard !isExclusiveConsumer selfUnionGraph [0] 0 1
+#guard isExclusiveConsumer deadOrRetainedGraph [1] 1 2 -- dead consumer 0 excluded from liveRefCount
+#guard !isExclusiveConsumer deadOrRetainedGraph [1, 0] 1 2 -- consumer 0 now live
+
+/-! ## 10. Measurements: Fan-Out Diamond and Deep Chain -/
+
+/-- 4-way fan-out diamond over a shared scan with dead prefix and dead interleaved branches:
+  0: scan "dead_prefix"
+  1: union true 0 1   -> live inputs [2, 3]
+  2: union true 1 3   -> live inputs [4, 6]
+  3: union true 4 5   -> live inputs [8, 9]
+  4: filter (>4) 5    -> live input [10]
+  5: scan "dead_mid1"
+  6: filter (>1) 3    -> live input [10]
+  7: scan "dead_mid2"
+  8: project [2*c0] 1 -> live input [10]
+  9: filter (>6) 0    -> live input [10]
+  10: scan "items"
+Total: 11 slots (8 live, 3 dead); roots: [1, 10, 1] (repeated nonzero root + shared scan). -/
+private def fanOutDiamondMR : MultiRoot :=
+  ⟨[.scan "dead_prefix",
+    .union true 0 1,
+    .union true 1 3,
+    .union true 4 5,
+    .filter gt4 5,
+    .scan "dead_mid1",
+    .filter gt1 3,
+    .scan "dead_mid2",
+    .project [double] 1,
+    .filter (.gt (.col 0) (.lit 6)) 0,
+    .scan "items"],
+   [1, 10, 1]⟩
+
+#guard fanOutDiamondMR.valid
+#guard checkCompaction fanOutDiamondMR
+#guard (fanOutDiamondMR.compactChecked.map (·.stats)) ==
+  some { originalSlots := 11, retainedSlots := 8, removedSlots := 3, remappedEdges := 5, visitedNodes := 11 }
+#guard fanOutDiamondMR.compact.roots == [0, 7, 0]
+
+/-- Build a deep chain of `n` live filters interleaved with `n` dead scans, plus a dead prefix.
+Original slots: `2 * n + 2`; retained slots: `n + 1`; removed slots: `n + 1`;
+every live filter skips a dead scan (relative offset 1 → 0), so `remappedEdges = n`. -/
+private def buildDeepChain : Nat → Graph
+  | 0 => [.scan "items"]
+  | k + 1 => .filter gt1 1 :: .scan "dead" :: buildDeepChain k
+
+private def deepChain16MR : MultiRoot :=
+  ⟨.scan "dead_prefix" :: buildDeepChain 16, [1]⟩
+
+#guard deepChain16MR.valid
+#guard checkCompaction deepChain16MR
+#guard (deepChain16MR.compactChecked.map (·.stats)) ==
+  some { originalSlots := 34, retainedSlots := 17, removedSlots := 17, remappedEdges := 16, visitedNodes := 34 }
+#guard deepChain16MR.compact.roots == [0]
 
 end SummonDB.Tests.GraphCore

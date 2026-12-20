@@ -14,7 +14,7 @@ private def replaced : MultiRoot := ⟨[.filter (.const true) 0, .scan "input"],
 #guard cached.validate == some [[.number], [.number], [.number]]
 #guard (cached.lookup 2).2.1 == .exact 2
 #guard (cached.lookup 2).2.2.1 == some 1
-#guard (cached.lookup 2).2.2.2.2
+#guard cached.nodupAt 2
 #guard Transfer.sharedLength base.graph edit.graph == 2
 #guard Transfer.sharedLength base.graph reroot.graph == 3
 #guard Transfer.sharedLength base.graph replaced.graph == 0

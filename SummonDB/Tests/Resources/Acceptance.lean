@@ -320,4 +320,224 @@ def slowHDD : HardwareCalibration :=
 #guard estimatedTimeNs fastNVMe ResourceVector.zero == 0
 #guard estimatedTimeNs fastNVMe sortRes < estimatedTimeNs slowHDD sortRes
 
+/-! ### 11. Multi-root demand, shared costly join, repeated roots, unreachable scans, and empty roots -/
+
+-- Selective equi-join stats (1% join selectivity: 200 x 50 -> 100 output rows, 50,000 probe work).
+def multiRootStats : Stats where
+  rows := testStats.rows
+  selectivity := fun p =>
+    if p == .eq (.col 0) (.col 1) then 100
+    else testStats.selectivity p
+
+-- Two roots (offsets 0 and 1) sharing a costly inner join (offset 2) over "left" (200) and "right" (50).
+def sharedJoinGraph : Graph :=
+  [.filter predSel10 1,
+   .project [.col 0] 0,
+   .join .inner (.eq (.col 0) (.col 1)) 0 1,
+   .scan "left",
+   .scan "right"]
+
+def twoRootsSharedJoin : MultiRoot := ⟨sharedJoinGraph, [0, 1]⟩
+def repeatedRootJoin : MultiRoot := ⟨sharedJoinGraph, [0, 0]⟩
+def emptyRootsJoin : MultiRoot := ⟨sharedJoinGraph, []⟩
+
+-- Same graph with an unreachable scan of "big" (10,000 rows) appended at the end.
+def deadScanGraph : Graph :=
+  sharedJoinGraph ++ [.scan "big"]
+
+def planWithDeadScan : MultiRoot := ⟨deadScanGraph, [0, 1]⟩
+
+#guard multiRootDirectCounts twoRootsSharedJoin == [1, 1, 2, 1, 1]
+#guard multiRootPathCounts twoRootsSharedJoin == [1, 1, 2, 2, 2]
+#guard multiRootDirectCounts repeatedRootJoin == [2, 0, 1, 1, 1]
+#guard multiRootPathCounts repeatedRootJoin == [2, 0, 2, 2, 2]
+#guard multiRootDirectCounts emptyRootsJoin == [0, 0, 0, 0, 0]
+#guard multiRootDirectCounts planWithDeadScan == [1, 1, 2, 1, 1, 0]
+
+-- Separate producer + per-consumer decomposition holds identically.
+#guard multiRootSharedResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin ==
+       (multiRootProducerResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin).serial
+         (multiRootConsumerResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin)
+
+-- Reuse vs recomputation on two roots sharing a costly selective join (even WITH sharing/paged overhead).
+#guard (multiRootSharedResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin).work <
+       (multiRootSerialResources multiRootStats {} {} twoRootsSharedJoin).work
+#guard ResourceWeights.balanced.price
+         (multiRootSharedResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin) <
+       ResourceWeights.balanced.price
+         (multiRootSerialResources multiRootStats {} {} twoRootsSharedJoin)
+#guard (multiRootSharedResources multiRootStats {} {} SharingOverhead.paged twoRootsSharedJoin).seqIO >
+       (multiRootSharedResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin).seqIO
+
+-- Adversarial control: when the shared join is unselective (50% under `testStats` -> 5,000 rows),
+-- materialization + retained peak memory + 2 reader scans make balanced price higher than recomputation!
+#guard (multiRootSharedResources testStats {} {} defaultOverhead twoRootsSharedJoin).work <
+       (multiRootSerialResources testStats {} {} twoRootsSharedJoin).work
+#guard ResourceWeights.balanced.price
+         (multiRootSerialResources testStats {} {} twoRootsSharedJoin) <
+       ResourceWeights.balanced.price
+         (multiRootSharedResources testStats {} {} defaultOverhead twoRootsSharedJoin)
+
+-- Repeated roots: producer built once + materialization + 2 consumer reads beats 2x recomputation.
+#guard (multiRootSharedResources multiRootStats {} {} defaultOverhead repeatedRootJoin).work <
+       (multiRootSerialResources multiRootStats {} {} repeatedRootJoin).work
+#guard ResourceWeights.balanced.price
+         (multiRootSharedResources multiRootStats {} {} defaultOverhead repeatedRootJoin) <
+       ResourceWeights.balanced.price
+         (multiRootSerialResources multiRootStats {} {} repeatedRootJoin)
+
+-- Unreachable scan: dead scan pays 0 in multi-root shared accounting, strictly less than allNodes.
+#guard multiRootSharedResources multiRootStats {} {} defaultOverhead planWithDeadScan ==
+       multiRootSharedResources multiRootStats {} {} defaultOverhead twoRootsSharedJoin
+#guard (multiRootSharedResources multiRootStats {} {} .zero planWithDeadScan).work <
+       (dagAllResources multiRootStats {} {} deadScanGraph).work
+#guard (multiRootSharedResources multiRootStats {} {} .zero planWithDeadScan).bytes <
+       (dagAllResources multiRootStats {} {} deadScanGraph).bytes
+
+-- Empty roots incur zero resources under all multi-root modes.
+#guard multiRootSharedResources multiRootStats {} {} defaultOverhead emptyRootsJoin == ResourceVector.zero
+#guard multiRootSerialResources multiRootStats {} {} emptyRootsJoin == ResourceVector.zero
+#guard chargeMultiRootPlan multiRootStats {} {} defaultOverhead emptyRootsJoin defaultCharge == ResourceVector.zero
+
+-- Single-output reduction and all-live reduction to allNodes baseline.
+#guard multiRootSharedResources multiRootStats {} {} defaultOverhead (.single treePlan) ==
+       sharedResources multiRootStats {} {} defaultOverhead treePlan
+#guard chargeMultiRootPlan multiRootStats {} {} .zero twoRootsSharedJoin defaultCharge ==
+       chargePlan multiRootStats {} {} sharedJoinGraph defaultCharge
+
+/-! ### 12. Policy charging, memory-price reversal, monotonicity with fixed estimates, and call counting -/
+
+def hashJoinChargeAt (targetOffset : Nat) : Charge :=
+  fun offset n get e =>
+    match n with
+    | .join .inner _ i j =>
+      if offset == targetOffset then
+        hashJoinResources {} {} (get i).rows (get j).rows e.rows 1 0
+      else e.resources
+    | _ => e.resources
+
+def indexLookupChargeAt (targetOffset : Nat) : Charge :=
+  fun offset n get e =>
+    match n with
+    | .join .inner _ i _ =>
+      if offset == targetOffset then
+        indexLookupJoinResources {} {} (get i).rows e.rows 1 0
+      else e.resources
+    | _ => e.resources
+
+def mergeJoinChargeAt (targetOffset : Nat) : Charge :=
+  fun offset n get e =>
+    match n with
+    | .join .inner _ i j =>
+      if offset == targetOffset then
+        mergeJoinResources {} {} (get i).rows (get j).rows e.rows 1 true true
+      else e.resources
+    | _ => e.resources
+
+-- On `twoRootsSharedJoin`, the shared join sits at offset 2.
+def nlSharedRes : ResourceVector :=
+  chargeMultiRootPlan testStats {} {} defaultOverhead twoRootsSharedJoin defaultCharge
+def hjSharedRes : ResourceVector :=
+  chargeMultiRootPlan testStats {} {} defaultOverhead twoRootsSharedJoin (hashJoinChargeAt 2)
+
+-- Under legacy (work-only) and balanced pricing, hash join beats nested-loop join.
+#guard ResourceWeights.legacy.price hjSharedRes < ResourceWeights.legacy.price nlSharedRes
+#guard ResourceWeights.balanced.price hjSharedRes < ResourceWeights.balanced.price nlSharedRes
+
+-- Memory-price reversal: under high peakMemory pricing, nested-loop beats hash join!
+def memHeavyRW : ResourceWeights := { work := 0, peakMemory := 1000 }
+#guard memHeavyRW.price nlSharedRes < memHeavyRW.price hjSharedRes
+
+-- Zero weights price every policy to 0.
+#guard zeroRW.price nlSharedRes == 0
+#guard zeroRW.price hjSharedRes == 0
+
+-- Estimate call counting: cached batch pricing across 4 policies invokes `Node.resourceEstimate`
+-- exactly `graph.length` (= 5) times vs `4 * 5 = 20` times uncached, with identical resource vectors.
+def fourPolicies : List Charge :=
+  [defaultCharge, hashJoinChargeAt 2, indexLookupChargeAt 2, mergeJoinChargeAt 2]
+
+def cachedBatch :=
+  pricePoliciesCached testStats {} {} defaultOverhead twoRootsSharedJoin fourPolicies
+def uncachedBatch :=
+  pricePoliciesUncached testStats {} {} defaultOverhead twoRootsSharedJoin fourPolicies
+
+#guard cachedBatch.1 == uncachedBatch.1
+#guard cachedBatch.2 == 5
+#guard uncachedBatch.2 == 20
+
+-- Monotonicity with fixed cached estimates: scaling a charge up never decreases priced resources.
+def doubledCharge : Charge :=
+  fun offset n get e => (defaultCharge offset n get e).repeatSerial 2
+
+theorem fixed_estimates_monotonicity :
+    chargeMultiRootCached testStats {} {} defaultOverhead twoRootsSharedJoin
+      (tabulate (Node.resourceEstimate testStats {} {}) twoRootsSharedJoin.graph) rfl defaultCharge ≤
+    chargeMultiRootCached testStats {} {} defaultOverhead twoRootsSharedJoin
+      (tabulate (Node.resourceEstimate testStats {} {}) twoRootsSharedJoin.graph) rfl doubledCharge := by
+  apply chargeMultiRootCached_mono_charge
+  intro offset n get e
+  have h := ResourceVector.repeatSerial_le_repeatSerial (m := 1) (n := 2) (by omega)
+    (ResourceVector.le_refl (defaultCharge offset n get e))
+  rw [ResourceVector.repeatSerial_one] at h
+  exact h
+
+/-! ### 13. Extended `cost.memory-grant-feedback` (percentile smoothing, damping, invalidation) -/
+
+-- Varying parameter history with one extreme outlier: P90 ignores the 5 MB outlier?
+-- History of 10 runs: 9 runs around 100-200 KB, 1 outlier at 900 KB.
+def grantHistory : List Nat :=
+  [120000, 150000, 110000, 900000, 140000, 130000, 160000, 180000, 170000, 200000]
+
+#guard percentile 90 grantHistory == 200000
+#guard memFb.adjustPercentile grantHistory 90 == 220000
+-- Oscillation damping: within 10% deadband of 210,000 -> retains 210,000.
+#guard memFb.stabilize 210000 grantHistory 90 10 == 210000
+-- Outside 10% deadband of 100,000 -> updates to 220,000.
+#guard memFb.stabilize 100000 grantHistory 90 10 == 220000
+
+-- Persisted feedback validity & invalidation on plan signature / stats epoch change.
+def persistedGrant : PersistedGrantFeedback :=
+  { planSignature := 42, statsEpoch := 7, grantBytes := 220000, validated := true }
+
+#guard persistedGrant.effectiveGrant 524288 42 7 == 220000
+#guard persistedGrant.effectiveGrant 524288 42 8 == 524288
+#guard persistedGrant.effectiveGrant 524288 99 7 == 524288
+
+/-! ### 14. Extended `cost.dop-feedback` (conservative step-down, regression revert, hint cap) -/
+
+def initDopState : DOPFeedbackState :=
+  { currentDop := 8, lastValidatedDop := 8, baselineLatency := 400,
+    planSignature := 42, statsEpoch := 7, hintCap := some 6 }
+
+-- Good run (elapsed 410 <= 400 + 5% = 420): clamps to hintCap 6 and steps down to 4.
+def afterGoodRun : DOPFeedbackState := dopFb.stepDown initDopState 410 5 2
+#guard afterGoodRun.currentDop == 4
+#guard afterGoodRun.lastValidatedDop == 6
+
+-- Regression run (elapsed 480 > 420): immediately reverts to lastValidatedDop (6).
+def afterRegressRun : DOPFeedbackState := dopFb.stepDown afterGoodRun 480 5 2
+#guard afterRegressRun.currentDop == 6
+
+-- Persisted DOP invalidation falls back to initial DOP (clamped by hintCap).
+#guard dopFb.effectivePersistedDop afterGoodRun 8 42 7 == 4
+#guard dopFb.effectivePersistedDop afterGoodRun 8 42 8 == 6
+
+/-! ### 15. Multi-root and future-cost-premise lower bounds (Owner 07 interface) -/
+
+#guard multiRootPriceLowerBound testStats {} {} ResourceWeights.balanced twoRootsSharedJoin ≤
+       ResourceWeights.balanced.price
+         (multiRootSharedResources testStats {} {} defaultOverhead twoRootsSharedJoin)
+#guard multiRootPriceLowerBound testStats {} {} ResourceWeights.balanced twoRootsSharedJoin ≤
+       ResourceWeights.balanced.price
+         (multiRootSerialResources testStats {} {} twoRootsSharedJoin)
+#guard multiRootPriceLowerBound testStats {} {} ResourceWeights.balanced emptyRootsJoin == 0
+
+-- Negative control: when `rw.peakMemory > 0`, `rw.price (a.serial b)` can be strictly less than
+-- `rw.price a + rw.price b` because `serial` takes `max` on `peakMemory`, justifying the
+-- explicit `rw.peakMemory = 0` premise in `prune_serial_additive_future_admissible`.
+def peakA : ResourceVector := { peakMemory := 1000 }
+def peakB : ResourceVector := { peakMemory := 1000 }
+#guard memHeavyRW.price (peakA.serial peakB) < memHeavyRW.price peakA + memHeavyRW.price peakB
+
 end SummonDB.Tests.Resources

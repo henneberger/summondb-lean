@@ -208,15 +208,16 @@ private theorem all_flatMap_conjuncts (cs : List Pred) (r : Row) :
 def Pred.reduceFilter (p : Pred) : Pred :=
   if p.unsatisfiable then .const false
   else
-    let cs1 := Pred.propagateAround [] p.conjuncts
+    let cs0 := p.conjuncts.map Pred.normalizeArithFilter
+    let cs1 := Pred.propagateAround [] cs0
     let cs2 := (Pred.propagateAround [] (cs1.flatMap Pred.conjuncts)).flatMap Pred.conjuncts
     let p2 := Pred.ofConjuncts cs2
-    if p2.isContradiction then .const false
+    if p2.unsatisfiable then .const false
     else
-      let cs3 := cs2.map Pred.selfEqToNotNull
+      let cs3 := cs2.map fun c => c.normalizeArithFilter.selfEqToNotNull
       let cs4 := Pred.dropRedundant [] cs3
       let p3 := DAG.scalarReduction.visit (Pred.ofConjuncts cs4)
-      if p3.isContradiction then .const false else p3
+      if p3.unsatisfiable then .const false else p3
 
 theorem Pred.reduceFilter_test (p : Pred) (r : Row) :
     test p.reduceFilter r = test p r := by
@@ -224,20 +225,23 @@ theorem Pred.reduceFilter_test (p : Pred) (r : Row) :
   split
   · next hc => rw [p.unsatisfiable_sound hc r]; rfl
   · generalize h : ((Pred.propagateAround []
-      ((Pred.propagateAround [] p.conjuncts).flatMap Pred.conjuncts)).flatMap
-      Pred.conjuncts) = cs
+      ((Pred.propagateAround [] (p.conjuncts.map Pred.normalizeArithFilter)).flatMap
+        Pred.conjuncts)).flatMap Pred.conjuncts) = cs
     have ht : cs.all (fun q => test q r) = test p r := by
       rw [← h, all_flatMap_conjuncts, propagateAround_test, List.all_nil, Bool.true_and,
-          all_flatMap_conjuncts, propagateAround_test, List.all_nil, Bool.true_and, test_conjuncts]
+          all_flatMap_conjuncts, propagateAround_test, List.all_nil, Bool.true_and]
+      simpa only [List.all_map, Function.comp_def, Pred.normalizeArithFilter_test] using
+        p.test_conjuncts r
     split
-    · next hc => rw [← ht, ← test_ofConjuncts, isContradiction_sound _ r hc]; rfl
+    · next hc => rw [← ht, ← test_ofConjuncts, Pred.unsatisfiable_sound _ hc r]; rfl
     · have hp : test (DAG.scalarReduction.visit (ofConjuncts
-          (dropRedundant [] (cs.map selfEqToNotNull)))) r = test p r := by
+          (dropRedundant [] (cs.map fun c => c.normalizeArithFilter.selfEqToNotNull)))) r =
+          test p r := by
         rw [DAG.scalarReduction.test_sound, test_ofConjuncts, dropRedundant_test]
         simpa only [List.all_nil, Bool.true_and, List.all_map, Function.comp_def,
-          selfEqToNotNull_test] using ht
+          selfEqToNotNull_test, Pred.normalizeArithFilter_test] using ht
       split
-      · next hc => rw [← hp, isContradiction_sound _ r hc]; rfl
+      · next hc => rw [← hp, Pred.unsatisfiable_sound _ hc r]; rfl
       · exact hp
 
 def DAG.filterReduction : DAG.Scalar :=

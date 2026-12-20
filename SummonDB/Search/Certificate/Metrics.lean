@@ -20,6 +20,8 @@ structure StepMetrics where
   keptStates : Nat
   /-- Distinct states discarded by beam trimming (`dedupedStates - keptStates`). -/
   droppedStates : Nat
+  /-- Number of objective score evaluations performed during beam trimming on this step. -/
+  scoreCalls : Nat := 0
   /-- `true` iff the full deduplicated frontier fit without discarding any state. -/
   exact : Bool
   deriving DecidableEq, Repr
@@ -46,6 +48,14 @@ structure Certificate where
   totalMemoHits : Nat
   /-- Total distinct states discarded by beam trimming across all executed steps. -/
   totalDropped : Nat
+  /-- Total objective score evaluations across beam trimming and incumbent selection. -/
+  totalScoreCalls : Nat := 0
+  /-- Number of pending frontier branches left unexplored when stopped early (`0` when `stepsRemaining = 0`). -/
+  pendingBranches : Nat := 0
+  /-- Lower bound accumulated over all branches discarded by beam trimming. -/
+  discardedBound : BranchBound := .noneDropped
+  /-- Lower bound accumulated over pending frontier branches left unexplored by budget. -/
+  pendingBound : BranchBound := .noneDropped
   /-- `true` iff all passes completed (`stepsRemaining = 0`) and zero distinct states were dropped. -/
   complete : Bool
   /-- Certified lower bound on the global optimum across all reachable states, if known. -/

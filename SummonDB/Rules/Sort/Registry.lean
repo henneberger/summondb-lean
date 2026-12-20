@@ -1,10 +1,18 @@
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Sort.Limit
+import SummonDB.Rules.Sort.Order
 
 namespace SummonDB.DAG
 
 def sortRules : List Rule :=
   [.ofExpansion ⟨"sort.compose", "sort", cleanupPhases, 30,
      fun | .sort .. => true | _ => false⟩ composeLimitsRule]
+
+/-- Candidate sort rules ready for coordinator (`00`) registration with witnesses. -/
+def sortCandidateRules : List Rule :=
+  [ .ofExpansion ⟨"sort.key-reduce", "sort", cleanupPhases, 28,
+      fun | .sort .. | .sortExchange .. => true | _ => false⟩ sortKeyReduceRule
+  , .ofExpansion ⟨"sort.limit-pushdown", "sort", [.normalize, .explore], 29,
+      fun | .sort .. => true | _ => false⟩ sortLimitPushdownRule ]
 
 end SummonDB.DAG

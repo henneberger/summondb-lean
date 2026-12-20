@@ -1,5 +1,5 @@
-import SummonDB.Semantics.Refinement
-import SummonDB.DAG.Evaluation
+import SummonDB.Semantics.Refinement.Extended
+import SummonDB.DAG.MultiRoot
 
 namespace SummonDB.Tests.Semantics.Acceptance
 
@@ -281,5 +281,143 @@ example : ∃ l₁ l₂ : Table, SetEq l₁ l₂ ∧
     ¬ SetEq ((Node.minus true 0 1).exec emptyDB (fun i => if i == 0 then l₁ else [[1]]))
             ((Node.minus true 0 1).exec emptyDB (fun i => if i == 0 then l₂ else [[1]])) :=
   minus_all_not_set_congr
+
+/-! ## 13. Order contract, projection through ordered slices, top-k & window laws -/
+
+-- Untyped transitivity failure vs typed schema comparability
+example : ∃ (k : SortKey) (a b c : Row),
+    compareRows a b [k] ≠ .gt ∧ compareRows b c [k] ≠ .gt ∧ compareRows a c [k] = .gt :=
+  compareRows_not_transitive_untyped
+
+example (s : Schema) (keys : List SortKey)
+    (hord : ∀ k ∈ keys, (s[k.col]?.all DataType.ordered) = true) :
+    KeysComparable (fun r => s.accepts r = true) keys :=
+  Schema.accepts_keysComparable s keys hord
+
+-- Exact commutation of projection through SORT ... OFFSET ... LIMIT
+private def projRemapExprs : List Expr := [.col 1, .col 0]
+private def projRemapKeys : List SortKey := [{col := 0, descending := true}]
+
+#guard ProjectionLaws.remapSortKeys projRemapExprs projRemapKeys ==
+  some [{col := 1, descending := true}]
+
+example (t : Table) :
+    (limitRows (some 2) ((orderRows [{col := 1, descending := true}] t).drop 1)).map
+      (SummonDB.project projRemapExprs) =
+    limitRows (some 2) ((orderRows projRemapKeys (t.map (SummonDB.project projRemapExprs))).drop 1) :=
+  ProjectionLaws.project_sortSlice_comm projRemapExprs projRemapKeys
+    [{col := 1, descending := true}] rfl 1 (some 2) t
+
+-- Executable check: key-determined projection after tied SORT ... LIMIT 1 is exact under BagEq
+private def tiedA : Table := [[1, 10], [1, 20], [2, 30]]
+private def tiedB : Table := [[1, 20], [2, 30], [1, 10]]
+
+#guard (limitRows (some 1) ((orderRows [{col := 0}] tiedA).drop 0)).map (SummonDB.project [.col 0]) ==
+       (limitRows (some 1) ((orderRows [{col := 0}] tiedB).drop 0)).map (SummonDB.project [.col 0])
+-- Negative control: projecting non-key col 1 after tied SORT ... LIMIT 1 differs!
+#guard (limitRows (some 1) ((orderRows [{col := 0}] tiedA).drop 0)).map (SummonDB.project [.col 1]) !=
+       (limitRows (some 1) ((orderRows [{col := 0}] tiedB).drop 0)).map (SummonDB.project [.col 1])
+
+-- Boundary-local tie-free Top-K: ties strictly inside LIMIT 2 preserve BagEq (sum = 30)
+#guard AggCall.run {fn := .sum (.col 1)} (limitRows (some 2) ((orderRows [{col := 0}] tiedA).drop 0)) ==
+       AggCall.run {fn := .sum (.col 1)} (limitRows (some 2) ((orderRows [{col := 0}] tiedB).drop 0))
+-- Negative control: LIMIT 1 cuts across tie boundary and changes sum (10 != 20)
+#guard AggCall.run {fn := .sum (.col 1)} (limitRows (some 1) ((orderRows [{col := 0}] tiedA).drop 0)) !=
+       AggCall.run {fn := .sum (.col 1)} (limitRows (some 1) ((orderRows [{col := 0}] tiedB).drop 0))
+
+-- Peer-invariant window (`rank`, `denseRank`, `range` frame) preserves BagEq even with ties
+private def peerWin : Window :=
+  { order := [{col := 0}]
+    functions := [.rank, .denseRank, .aggregate {fn := .sum (.col 1)} (.range (some 0) (some 0))] }
+
+#guard peerWin.isPeerInvariant == true
+#guard (Window.run peerWin tiedA).length == (Window.run peerWin tiedB).length
+#guard Grouping.run {calls := [{fn := .sum (.col 4)}]} (Window.run peerWin tiedA) ==
+       Grouping.run {calls := [{fn := .sum (.col 4)}]} (Window.run peerWin tiedB)
+
+-- Safe fragment exact equality theorems
+example (keys : List SortKey) (offset : Nat) (fetch : Option Nat) {t₁ t₂ : Table}
+    (hc : KeysComparable (· ∈ t₁) keys) (huniq : KeyUniqueOn keys t₁) (hp : BagEq t₁ t₂) :
+    ExactEq (limitRows fetch ((orderRows keys t₁).drop offset))
+            (limitRows fetch ((orderRows keys t₂).drop offset)) :=
+  sortSlice_exact_of_keyUnique offset fetch hc huniq hp
+
+example (w : Window) (hnp : w.partitionBy = []) {t₁ t₂ : Table}
+    (hc : KeysComparable (· ∈ t₁) w.order) (huniq : KeyUniqueOn w.order t₁) (hp : BagEq t₁ t₂) :
+    ExactEq (w.run t₁) (w.run t₂) :=
+  Window.run_exact_of_noPartition_keyUnique w hnp hc huniq hp
+
+example (p : Pred) {l₁ l₂ r₁ r₂ : Table} (hl : ExactEq l₁ l₂) (hr : SetEq r₁ r₂) :
+    ExactEq (joinRows .semi p l₁ r₁ none) (joinRows .semi p l₂ r₂ none) :=
+  joinRows_semi_exact_left_set_right p hl hr
+
+example (spec : Grouping) (hg : spec.isGlobal = true)
+    (hsi : spec.calls.all AggCall.isSetInvariant = true) {t₁ t₂ : Table} (h : SetEq t₁ t₂) :
+    ExactEq (spec.run t₁) (spec.run t₂) :=
+  Grouping.run_setInvariant_global_exact spec hg hsi h
+
+-- Required counterexamples: duplicate changes COUNT, offset boundary tie, non-key projection, window weakenings
+example : ∃ t₁ t₂ : Table, SetEq t₁ t₂ ∧
+    ¬ SetEq (Grouping.run {calls := [{fn := .count}]} t₁)
+            (Grouping.run {calls := [{fn := .count}]} t₂) :=
+  aggregate_count_duplicate_not_set_congr
+
+example : ∃ keys t₁ t₂, KeysComparable (· ∈ t₁) keys ∧ BagEq t₁ t₂ ∧
+    ¬ SetEq (limitRows (some 1) ((orderRows keys t₁).drop 1))
+            (limitRows (some 1) ((orderRows keys t₂).drop 1)) :=
+  sortSlice_offset_boundary_tie_counterexample
+
+example : ∃ keys es t₁ t₂, KeysComparable (· ∈ t₁) keys ∧ BagEq t₁ t₂ ∧
+    ¬ SetEq ((limitRows (some 1) ((orderRows keys t₁).drop 0)).map (SummonDB.project es))
+            ((limitRows (some 1) ((orderRows keys t₂).drop 0)).map (SummonDB.project es)) :=
+  ProjectionLaws.project_sortSlice_nonkey_counterexample
+
+example : ∃ w t₁ t₂, KeysComparable (· ∈ t₁) w.order ∧ PartitionKeyUniqueOn w t₁ ∧
+    BagEq t₁ t₂ ∧ ¬ ExactEq (w.run t₁) (w.run t₂) :=
+  window_partitioned_not_exact_even_keyUnique
+
+example : ∃ (w : Window) (t₁ t₂ : Table), KeysComparable (· ∈ t₁) w.order ∧ BagEq t₁ t₂ ∧
+    ¬ SetEq (w.run t₁) (w.run t₂) :=
+  window_rowsFrame_tied_not_set_congr
+
+/-! ## 14. Downstream multi-root composition fixture (repeated roots & shared diamond) -/
+
+-- Shared diamond with repeated roots [0, 1, 0]:
+-- Root 0: key-determined projection over SORT ... LIMIT 1 (safe under BagEq even with ties!)
+-- Root 1: global MIN aggregate over the same shared producer (safe under SetEq!)
+private def safeDiamond (producer : Node) : MultiRoot :=
+  ⟨[ .project [.col 0] 1
+   , .aggregate {calls := [{fn := .min (.col 0)}]} 1
+   , .sort [{col := 0}] 0 (some 1) 0
+   , producer ], [0, 1, 0]⟩
+
+#guard (safeDiamond (.values [.number, .number] tiedA)).eval emptyDB ==
+       (safeDiamond (.values [.number, .number] tiedB)).eval emptyDB
+#guard (safeDiamond (.values [.number, .number] tiedA)).eval emptyDB ==
+       [[[1]], [[1]], [[1]]]
+
+-- Negative control on the same shared diamond: adding COUNT(*) breaks when producer has duplicates
+private def countDiamond (producer : Node) : MultiRoot :=
+  ⟨[ .aggregate {calls := [{fn := .count}]} 1
+   , .aggregate {calls := [{fn := .min (.col 0)}]} 0
+   , producer ], [0, 1, 0]⟩
+
+#guard (countDiamond (.values [.number] [[1], [1]])).eval emptyDB !=
+       (countDiamond (.values [.number] [[1]])).eval emptyDB
+
+-- Width, NULL-padding, and empty-global-aggregate checks
+example (w : Nat) (p : Pred) (l : Table) (fetch : Option Nat) :
+    joinRows (.left w) p l [] fetch = l.map (· ++ List.replicate w .null) :=
+  JoinLaws.joinRows_left_empty_right w p l fetch
+
+example (spec : Grouping) (hg : spec.isGlobal = true) :
+    spec.run [] =
+      List.replicate (spec.sets.getD [List.range spec.keys.length]).length
+        (List.replicate spec.keys.length Cell.null ++ spec.calls.map (fun a => a.run [])) :=
+  AggregateLaws.grouping_run_empty_global spec hg
+
+example (spec : Window) {w : Nat} {t : Table} (hw : UniformWidth w t) :
+    UniformWidth (w + spec.functions.length) (spec.run t) :=
+  UniformWidth.window spec hw
 
 end SummonDB.Tests.Semantics.Acceptance

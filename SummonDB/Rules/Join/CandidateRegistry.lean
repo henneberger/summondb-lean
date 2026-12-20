@@ -1,0 +1,39 @@
+import SummonDB.Rewrite.Registry.Core
+import SummonDB.Rules.Join.OuterToInner
+import SummonDB.Rules.Join.Elimination
+import SummonDB.Rules.Join.UniqueElim
+import SummonDB.Rules.Join.Transitive
+import SummonDB.Rules.JoinOrder.Enumeration
+
+namespace SummonDB.DAG
+
+/-- Candidate wave-09 join transformation rules for Coordinator 00 to enable together with
+their positive changed-DAG witnesses. Leaves `joinRules` unchanged until that gate. -/
+def joinCandidateRules : List Rule :=
+  [.ofExpansion ⟨"join.outer-to-inner", "join", cleanupPhases, 25,
+      fun | .filter .. => true | _ => false⟩ outerToInnerExpansion,
+   .ofPass ⟨"join.empty-prune", "join", cleanupPhases, 26,
+      fun | .join .. => true | _ => false⟩ emptyJoinPass,
+   .ofExpansion ⟨"join.empty-anti-bypass", "join", cleanupPhases, 27,
+      fun | .join .anti .. | .join .semi .. => true | _ => false⟩ emptyAntiBypassExpansion,
+   .ofExpansion ⟨"join.cross-to-inner", "join", cleanupPhases, 28,
+      fun | .filter .. => true | _ => false⟩ crossToInnerRule.expand,
+   .ofExpansion ⟨"join.single-row-values", "join", cleanupPhases, 29,
+      fun | .join .inner .. => true | _ => false⟩ singleRowValuesExpansion,
+   .ofExpansion ⟨"join.semijoin-idempotence", "join", cleanupPhases, 31,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semijoinIdemExpansion,
+   .ofExpansion ⟨"join.elim-outer-unique", "join", cleanupPhases, 32,
+      fun | .project .. => true | _ => false⟩ uniqueJoinElimExpansion,
+   .ofExpansion ⟨"join.transitive-filter", "join", [.explore], 22,
+      fun | .join .inner .. => true | _ => false⟩ transitiveFilterExpansion]
+
+/-- Candidate wave-09 exact join-order exploration rules for Coordinator 00 to enable together. -/
+def joinOrderCandidateRules : List Rule :=
+  [.ofExpansion ⟨"order.bushy", "join-order", [.explore], 30,
+      fun | .join .inner .. => true | _ => false⟩ innerAssocExpansion,
+   .ofExpansion ⟨"order.outer-reorder", "join-order", [.explore], 31,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiAntiReorderExpansion,
+   .ofExpansion ⟨"order.semi-right-comm", "join-order", [.explore], 32,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiRightCommExpansion]
+
+end SummonDB.DAG

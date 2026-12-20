@@ -478,11 +478,12 @@ theorem Pred.normalizeBool_eval (r : Row) (p : Pred) :
 
 /-- Combined single-step 3-valued predicate reduction reusing `Pred.reduce` without duplicating it. -/
 def Pred.reduceExtended (p : Pred) : Pred :=
-  (p.reduce.normalizeNullAtom.normalizeBool).reduce
+  (p.reduce.normalizeNullAtom.normalizeArithCmp.normalizeBool).reduce
 
 theorem Pred.reduceExtended_eval (r : Row) (p : Pred) :
     p.reduceExtended.eval r = p.eval r := by
-  simp [reduceExtended, Pred.reduce_eval, Pred.normalizeNullAtom_eval, Pred.normalizeBool_eval]
+  simp [reduceExtended, Pred.reduce_eval, Pred.normalizeNullAtom_eval,
+    Pred.normalizeArithCmp_eval, Pred.normalizeBool_eval]
 
 /-- Combined 3-valued scalar reduction for expressions and predicates via `DAG.Scalar`. -/
 def DAG.scalarReduction : DAG.Scalar where

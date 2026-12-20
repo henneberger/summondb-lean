@@ -231,7 +231,7 @@ theorem tracePrefix_bound_sound (c : α → Nat) (width : Option Nat)
           have hne : (beamDropped c w (states id [f] xs)).isEmpty = false := by
             rw [List.isEmpty_eq_false_iff_exists_mem]
             exact ⟨s, hs_drop⟩
-          simp only [Option.elim_some, hne, Bool.false_eq_true, ↓reduceIte]
+          simp only [Option.elim_some, hne, evalStepBound, Bool.false_eq_true, ↓reduceIte]
           cases h : lb with
           | none =>
             rw [BranchBound.meet_unknown_left]
@@ -240,7 +240,7 @@ theorem tracePrefix_bound_sound (c : α → Nat) (width : Option Nat)
             have hadm : BranchBound.Le (.atLeast (bound fs s)) (.atLeast (c y)) :=
               hlb bound h fs s y hs_path
             have hstep_le :=
-              BranchBound.Le.trans (foldl_meet_le_of_mem (bound fs) _ .noneDropped hs_drop) hadm
+              BranchBound.Le.trans (BranchBound.foldl_meet_le_of_mem (bound fs) _ .noneDropped hs_drop) hadm
             exact BranchBound.Le.trans (BranchBound.meet_le_left_rel _ _) hstep_le
 
 /-! ### Top-level `runPrefix` and `run` theorems -/

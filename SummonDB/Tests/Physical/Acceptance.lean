@@ -1,4 +1,5 @@
 import SummonDB.Tests.Physical.Planning
+import SummonDB.Tests.Physical.Extended
 import Lean
 import SummonDB.Physical.Join
 import SummonDB.DAG.Evaluation

@@ -2,6 +2,7 @@ import SummonDB.Tests.PassFixture
 import SummonDB.Verification.Scheduling
 import SummonDB.Verification.Schedule
 import SummonDB.Tests.Fixtures
+import SummonDB.Tests.Rewrite.CertifiedHEP
 
 namespace SummonDB.Tests.Rewrite.Acceptance
 open SummonDB.DAG

@@ -24,9 +24,31 @@ namespace Rule
 def offer (r : Rule) {s : Schemas} (p : CertifiedPlan s) : List (Alternative p) :=
   if p.dag.graph.any r.accepts then r.generate p else []
 
+theorem offer_eq_nil_of_no_accepts (r : Rule) {s : Schemas} (p : CertifiedPlan s)
+    (h : p.dag.graph.any r.accepts = false) : r.offer p = [] := by
+  simp [offer, h]
+
+theorem offer_eq_generate_of_accepts (r : Rule) {s : Schemas} (p : CertifiedPlan s)
+    (h : p.dag.graph.any r.accepts = true) : r.offer p = r.generate p := by
+  simp [offer, h]
+
+theorem offer_mem_generate {r : Rule} {s : Schemas} {p : CertifiedPlan s} {a : Alternative p}
+    (h : a ∈ r.offer p) : a ∈ r.generate p := by
+  unfold offer at h
+  split at h
+  · exact h
+  · cases h
+
 def ofPass (d : RuleDescriptor) (make : Schemas → Pass) : Rule where
   toRuleDescriptor := d
   generate {s} p := (Alternative.fromPass p (make s)).toList
+
+theorem ofPass_offer_length_le_one (d : RuleDescriptor) (make : Schemas → Pass)
+    {s : Schemas} (p : CertifiedPlan s) : ((ofPass d make).offer p).length ≤ 1 := by
+  unfold offer ofPass
+  split
+  · cases h : Alternative.fromPass p (make s) <;> simp [h]
+  · simp
 
 def ofExpansion (d : RuleDescriptor) (e : Expansion) : Rule where
   toRuleDescriptor := d

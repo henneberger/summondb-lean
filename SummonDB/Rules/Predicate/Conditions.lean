@@ -1,4 +1,4 @@
-import SummonDB.Rules.Predicate.Contradiction
+import SummonDB.Rules.Predicate.Range
 import SummonDB.Rules.Expression.Simplify
 
 namespace SummonDB
@@ -195,7 +195,8 @@ def Pred.unsatisfiable (s : Pred) : Bool :=
   let cs := s.conjuncts
   let pairs := eqPairsOf cs
   let known := propagateBindings pairs pairs.length (seedBindings cs)
-  s.isContradiction || knownContradiction cs known
+  s.isContradiction || knownContradiction cs known ||
+    Pred.rangeContradiction cs || Pred.gtChainContradiction cs
 
 theorem Pred.unsatisfiable_sound (s : Pred) (h : s.unsatisfiable = true) (r : Row) :
     test s r = false := by
@@ -204,10 +205,12 @@ theorem Pred.unsatisfiable_sound (s : Pred) (h : s.unsatisfiable = true) (r : Ro
   by_contra hn
   have ht := Bool.eq_true_of_not_eq_false hn
   have hc := List.all_eq_true.mp ((test_conjuncts s r).trans ht)
-  rcases h with h | h
+  rcases h with ((h | h) | h) | h
   · exact hn (isContradiction_sound s r h)
   · exact knownContradiction_sound _ _ r hc (propagateBindings_sound _ r
       (eqPairsOf_sound _ r hc) _ _ (seedBindings_sound _ r hc)) h
+  · exact Pred.rangeContradiction_sound _ r hc h
+  · exact Pred.gtChainContradiction_sound _ _ r hc h
 
 def predUnsatisfiable (p : Pred) := p.simplify.unsatisfiable
 

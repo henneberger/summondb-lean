@@ -124,5 +124,104 @@ theorem multiRoot_step_validate (r : Pass) (sources : Schemas) (m : MultiRoot) (
   rw [if_pos hv]
   exact hout
 
+/-! ## Reusable Combinators for Targeted, Batched, and Multi-Root Expansion Schema Preservation -/
+
+theorem Local.atIndex_schema (r : Local) (id : Nat) (sources : Schemas)
+    (hs : ∀ g n,
+      (r.apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+        n.schema sources (read (tabulate (Node.schema sources) g))) :
+    ∀ g n, ((r.atIndex id).apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+      n.schema sources (read (tabulate (Node.schema sources) g)) := by
+  intro g n
+  unfold Local.atIndex
+  dsimp only
+  split
+  · exact hs g n
+  · rfl
+
+theorem Local.atIndex_refs_valid (r : Local) (id : Nat)
+    (hr : ∀ g n, n.refs.all (· < g.length) = true →
+      (r.apply g n).refs.all (· < g.length) = true) :
+    ∀ g n, n.refs.all (· < g.length) = true →
+      ((r.atIndex id).apply g n).refs.all (· < g.length) = true := by
+  intro g n h
+  unfold Local.atIndex
+  dsimp only
+  split
+  · exact hr g n h
+  · exact h
+
+theorem Local.atIndex_multiRoot_validate (r : Local) (id : Nat) (name : String) (sources : Schemas)
+    (hs : ∀ g n,
+      (r.apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+        n.schema sources (read (tabulate (Node.schema sources) g)))
+    (hr : ∀ g n, n.refs.all (· < g.length) = true →
+      (r.apply g n).refs.all (· < g.length) = true)
+    (m : MultiRoot) (ss : List Schema) (h : m.validate sources = some ss) :
+    (((r.atIndex id).toPass name).run m).validate sources = some ss :=
+  (r.atIndex id).toPass_multiRoot_validate name sources
+    (r.atIndex_schema id sources hs) (r.atIndex_refs_valid id hr) m ss h
+
+theorem Local.batch_schema (rules : List Local) (sources : Schemas)
+    (hs : ∀ r ∈ rules, ∀ g n,
+      (r.apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+        n.schema sources (read (tabulate (Node.schema sources) g))) :
+    ∀ g n, ((Local.batch rules).apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+      n.schema sources (read (tabulate (Node.schema sources) g)) := by
+  intro g n
+  induction rules generalizing n with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [Local.batch, List.foldl_cons]
+    exact (ih (fun r' hr' => hs r' (List.mem_cons_of_mem r hr')) (r.apply g n)).trans
+      (hs r List.mem_cons_self g n)
+
+theorem Local.batch_refs_valid (rules : List Local)
+    (hr : ∀ r ∈ rules, ∀ g n, n.refs.all (· < g.length) = true →
+      (r.apply g n).refs.all (· < g.length) = true) :
+    ∀ g n, n.refs.all (· < g.length) = true →
+      ((Local.batch rules).apply g n).refs.all (· < g.length) = true := by
+  intro g n h
+  induction rules generalizing n with
+  | nil => exact h
+  | cons r rs ih =>
+    simp only [Local.batch, List.foldl_cons]
+    exact ih (fun r' hr' => hr r' (List.mem_cons_of_mem r hr')) (r.apply g n)
+      (hr r List.mem_cons_self g n h)
+
+theorem Local.batch_multiRoot_validate (rules : List Local) (name : String) (sources : Schemas)
+    (hs : ∀ r ∈ rules, ∀ g n,
+      (r.apply g n).schema sources (read (tabulate (Node.schema sources) g)) =
+        n.schema sources (read (tabulate (Node.schema sources) g)))
+    (hr : ∀ r ∈ rules, ∀ g n, n.refs.all (· < g.length) = true →
+      (r.apply g n).refs.all (· < g.length) = true)
+    (m : MultiRoot) (ss : List Schema) (h : m.validate sources = some ss) :
+    (((Local.batch rules).toPass name).run m).validate sources = some ss :=
+  (Local.batch rules).toPass_multiRoot_validate name sources
+    (Local.batch_schema rules sources hs) (Local.batch_refs_valid rules hr) m ss h
+
+private theorem mapM_option_map {α β γ : Type} (f : α → β) (g : β → Option γ) (xs : List α) :
+    (xs.map f).mapM g = xs.mapM (fun x => g (f x)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [List.mapM_cons, ih]
+
+theorem Expansion.Typed.toPass_multiRoot_validate {r : Expansion} (hr : r.Typed)
+    (name : String) (atId : Option Nat) (sources : Schemas)
+    (m : MultiRoot) (ss : List Schema) (h : m.validate sources = some ss) :
+    ((r.toPass name atId).run m).validate sources = some ss := by
+  obtain ⟨hv, hall, hmap⟩ := (MultiRoot.validate_iff sources m ss).mp h
+  obtain ⟨vb, sb, tr⟩ := hr.rebuild atId sources m.graph hv hall
+  apply (MultiRoot.validate_iff sources ((r.toPass name atId).run m) ss).mpr
+  refine ⟨vb, sb, ?_⟩
+  simp only [Expansion.toPass, MultiRoot.rebuild]
+  have hlen : ∀ i ∈ m.roots, i < m.graph.length := by
+    have hmv := MultiRoot.validate_valid h
+    simp only [MultiRoot.valid, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hmv
+    exact hmv.2
+  rw [mapM_option_map]
+  rw [mapM_option_congr m.roots _ (read (tabulate (Node.schema sources) m.graph))
+    (fun i hi => (tr i (hlen i hi)).2)]
+  exact hmap
 
 end SummonDB.DAG

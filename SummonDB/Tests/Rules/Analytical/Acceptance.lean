@@ -1,5 +1,9 @@
 import SummonDB.Tests.Driver
 import SummonDB.Rules.Sort.Limit
+import SummonDB.Rules.Sort.Registry
+import SummonDB.Rules.Aggregate.Registry
+import SummonDB.Rules.SetOperation.Registry
+import SummonDB.Rules.Window.Registry
 import SummonDB.Rules.Materialization.Share
 import SummonDB.Statistics.Collection
 
@@ -392,5 +396,298 @@ theorem ordered_over_unordered_unsound :
   simp [eval, tables, tabulate, DAG.read, Node.exec, orderedOverUnordered, unsoundOrderedCompose,
     asc0, orderRows, limitRows, List.mergeSort, List.merge, compareRows, SortKey.compareRows,
     Row.atCol, hne]
+
+-- ============================================================================
+-- 6. Wave 10 Analytical Candidate Rules: Registry, Witnesses & Negative Controls
+-- ============================================================================
+
+private def analyticalCandidateRules : List Rule :=
+  aggregateCandidateRules ++ setOpCandidateRules ++ sortCandidateRules ++ windowCandidateRules
+
+private def analyticalRegistry : Registry :=
+  (Registry.create analyticalCandidateRules).get (by decide)
+
+private def analyticalSources : Schemas := fun
+  | "left" => some [.number, .scalar .text]
+  | "right" => some [.number, .scalar .text]
+  | "nums" => some [.number]
+  | _ => none
+
+private def analyticalDB : DB := fun
+  | "left" =>
+      [ [10, .text "a"]
+      , [20, .text "a"]
+      , [.null, .text "b"]
+      , [.null, .text "b"]
+      , [10, .text "a"] ]
+  | "right" =>
+      [ [30, .text "a"]
+      , [.null, .text "b"]
+      , [40, .text "c"] ]
+  | "nums" => [[3], [1], [2], [1], [.null]]
+  | _ => []
+
+private def emptyDB : DB := fun _ => []
+
+-- 6a. Multi-partition partial aggregate algebra (including AVG via sum + non-null count)
+private def p1 : Table := [[10, .text "a"], [.null, .text "a"]]
+private def p2 : Table := [[.null, .text "b"]]
+private def p3 : Table := [[20, .text "c"], [30, .text "c"]]
+
+#guard AggState.finish (.avg (.col 0)) (AggState.combinePartitions (.avg (.col 0)) [p1, p2, p3]) ==
+  some 20
+#guard AggState.finish (.avg (.col 0)) (AggState.combinePartitions (.avg (.col 0)) [p2, []]) ==
+  none
+#guard AggState.finish (.sum (.col 0)) (AggState.combinePartitions (.sum (.col 0)) [p2, []]) ==
+  none
+#guard AggState.finish .count (AggState.combinePartitions .count [[], []]) == some 0
+#guard AggState.finish (.min (.col 0)) (AggState.combinePartitions (.min (.col 0)) [p1, p2, p3]) ==
+  some 10
+#guard AggState.finish (.max (.col 0)) (AggState.combinePartitions (.max (.col 0)) [p1, p2, p3]) ==
+  some 30
+
+-- 6b. Positive changed-DAG witnesses for every candidate rule (for 00 integration)
+private def aggCallWitness : Graph :=
+  [ .aggregate
+      { keys := [.col 1]
+        calls := [ { fn := .min (.col 0), distinct := true, order := [{ col := 0 }] }
+                 , { fn := .countExpr (.lit (.num 1)), order := [{ col := 0 }] } ] } 0
+  , .scan "left" ]
+
+private def aggReuseWitness : Graph :=
+  [ .aggregate
+      { keys := [.col 1]
+        calls := [ { fn := .sum (.col 0) }, { fn := .sum (.col 0) }, { fn := .count } ] } 0
+  , .scan "left" ]
+
+private def aggConstKeyWitness : Graph :=
+  [ .aggregate
+      { keys := [.lit (.text "tag"), .col 1]
+        calls := [{ fn := .sum (.col 0) }, { fn := .count }] } 0
+  , .scan "left" ]
+
+private def aggUnionPushdownWitness : Graph :=
+  [ .aggregate
+      { keys := [.col 1]
+        calls := [ { fn := .count }
+                 , { fn := .countExpr (.col 0) }
+                 , { fn := .sum (.col 0) }
+                 , { fn := .min (.col 0), distinct := true }
+                 , { fn := .max (.col 0), filter := .gt (.col 0) (.lit 15) } ] } 0
+  , .union true 0 1
+  , .scan "left"
+  , .scan "right" ]
+
+private def setOpSimplifyWitness : Graph :=
+  [ .union true 0 1, .values [.number, .scalar .text] [], .scan "left" ]
+
+private def setOpDistinctAbsorbWitness : Graph :=
+  [ .union false 0 1, .union false 0 1, .scan "left", .scan "right", .scan "left" ]
+
+private def setOpToFilterWitness : Graph :=
+  [ .intersect true 0 1
+  , .filter (.gt (.col 0) (.lit 5)) 1
+  , .filter (.gt (.col 0) (.lit 15)) 0
+  , .scan "left" ]
+
+private def setOpFilterPushWitness : Graph :=
+  [ .filter (.gt (.col 0) (.lit 15)) 0, .minus false 0 1, .scan "left", .scan "right" ]
+
+private def sortKeyReduceWitness : Graph :=
+  [ .sort [{ col := 0 }, { col := 1 }, { col := 0, descending := true }] 0 none 0
+  , .scan "left" ]
+
+private def sortLimitPushdownWitness : Graph :=
+  [ .sort [] 2 (some 2) 0, .union true 0 1, .scan "left", .scan "right" ]
+
+private def winFrameOptWitness : Graph :=
+  [ .window
+      { partitionBy := [1]
+        order := []
+        functions := [ .aggregate { fn := .max (.col 0), distinct := true, order := [{ col := 0 }] }
+                         (.range none (some 0)) ] } 0
+  , .scan "left" ]
+
+private def winMergeWitness : Graph :=
+  [ .window { partitionBy := [], order := [], functions := [.rowNumber] } 0
+  , .window { partitionBy := [], order := [], functions := [.aggregate { fn := .sum (.col 0) } (.rows none none)] } 0
+  , .scan "left" ]
+
+private def candidateWitnesses : List (String × Graph) :=
+  [ ("aggregate.call-simplify", aggCallWitness)
+  , ("aggregate.reuse", aggReuseWitness)
+  , ("aggregate.const-keys", aggConstKeyWitness)
+  , ("aggregate.union-pushdown", aggUnionPushdownWitness)
+  , ("setop.simplify", setOpSimplifyWitness)
+  , ("setop.distinct-absorption", setOpDistinctAbsorbWitness)
+  , ("setop.to-filter", setOpToFilterWitness)
+  , ("setop.filter-pushdown", setOpFilterPushWitness)
+  , ("sort.key-reduce", sortKeyReduceWitness)
+  , ("sort.limit-pushdown", sortLimitPushdownWitness)
+  , ("window.frame-optimize", winFrameOptWitness)
+  , ("window.merge", winMergeWitness) ]
+
+private def exercisesCandidate (r : DAG.Rule) : Bool := Id.run do
+  let some (_, g) := candidateWitnesses.find? (·.1 == r.id) | return false
+  let some p := CertifiedPlan.check analyticalSources (.single g) | return false
+  return (r.offer p.val).any fun a =>
+    a.output.dag != p.val.dag &&
+    a.output.dag.eval analyticalDB == p.val.dag.eval analyticalDB &&
+    a.output.dag.eval emptyDB == p.val.dag.eval emptyDB
+
+#guard candidateWitnesses.length == analyticalRegistry.rules.length
+#guard analyticalRegistry.rules.all exercisesCandidate
+
+-- 6c. Empty global aggregate over UNION ALL & NULL-only groups
+private def globalAggUnion : Graph :=
+  [ .aggregate
+      { keys := []
+        calls := [ { fn := .count }, { fn := .countExpr (.col 0) }
+                 , { fn := .sum (.col 0) }, { fn := .min (.col 0) }, { fn := .max (.col 0) } ] } 0
+  , .union true 0 1, .scan "left", .scan "right" ]
+
+#guard Id.run do
+  let some p := CertifiedPlan.check analyticalSources (.single globalAggUnion) | return false
+  let some r := analyticalCandidateRules.find? (·.id == "aggregate.union-pushdown") | return false
+  let alts := r.offer p.val
+  return !alts.isEmpty && alts.all fun a =>
+    a.output.dag.eval analyticalDB == p.val.dag.eval analyticalDB &&
+    a.output.dag.eval emptyDB == [[[0, 0, .null, .null, .null]]]
+
+-- 6d. Multi-root & shared-diamond preservation: two consumers requiring different orders
+private def multiRootOrders : MultiRoot :=
+  ⟨ [ .aggregate { keys := [], calls := [{ fn := .count }] } 0
+    , .sort [{ col := 0 }] 0 none 1
+    , .sort [{ col := 0, descending := true }] 0 none 0
+    , .scan "nums" ]
+  , [0, 1, 2, 0] ⟩
+
+#guard Id.run do
+  let some p := CertifiedPlan.check analyticalSources multiRootOrders | return false
+  let some r := aggregateRules.find? (·.id == "aggregate.reduce") | return false
+  let alts := r.offer p.val
+  return alts.any fun a =>
+    a.output.dag != multiRootOrders &&
+    a.output.dag.eval analyticalDB == multiRootOrders.eval analyticalDB
+
+-- Shared diamond under aggregate.union-pushdown + repeated roots [0, 1, 0]
+private def sharedUnionMultiRoot : MultiRoot :=
+  ⟨aggUnionPushdownWitness, [0, 1, 0]⟩
+
+#guard Id.run do
+  let some p := CertifiedPlan.check analyticalSources sharedUnionMultiRoot | return false
+  let some r := analyticalCandidateRules.find? (·.id == "aggregate.union-pushdown") | return false
+  let alts := r.offer p.val
+  return alts.any fun a =>
+    a.output.dag != sharedUnionMultiRoot &&
+    a.output.dag.eval analyticalDB == sharedUnionMultiRoot.eval analyticalDB
+
+-- 6e. Full Optimizer pipeline (exact + HEP) with analytical candidate registry
+private def analyticalOpt : Optimizer :=
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
+  , registry := analyticalRegistry }
+
+#guard Id.run do
+  let req : OptimizationRequest := { plan := .single aggReuseWitness, sources := analyticalSources }
+  let some r := analyticalOpt.optimize req | return false
+  return r.execute analyticalDB == ([aggReuseWitness].map (eval analyticalDB))
+
+#guard Id.run do
+  let req : OptimizationRequest :=
+    { plan := sharedUnionMultiRoot, sources := analyticalSources, strategy := .hep 3 }
+  let some r := analyticalOpt.optimize req | return false
+  return r.execute analyticalDB == sharedUnionMultiRoot.eval analyticalDB
+
+-- 6f. Adversarial negative controls & proved counterexamples
+
+-- Negative control 1: AVG and COUNT(DISTINCT) MUST NOT be pushed through UNION ALL
+private def avgUnionGuard : Graph :=
+  [.aggregate { keys := [.col 1], calls := [{ fn := .avg (.col 0) }] } 0,
+   .union true 0 1, .scan "left", .scan "right"]
+private def distinctCountUnionGuard : Graph :=
+  [.aggregate { keys := [.col 1], calls := [{ fn := .countExpr (.col 0), distinct := true }] } 0,
+   .union true 0 1, .scan "left", .scan "right"]
+
+#guard Id.run do
+  let some p1 := CertifiedPlan.check analyticalSources (.single avgUnionGuard) | return false
+  let some p2 := CertifiedPlan.check analyticalSources (.single distinctCountUnionGuard) | return false
+  let some r := analyticalCandidateRules.find? (·.id == "aggregate.union-pushdown") | return false
+  return (r.offer p1.val).isEmpty && (r.offer p2.val).isEmpty
+
+-- Negative control 2: GROUP BY 'const' (no non-constant key) MUST NOT drop to global GROUP BY ()
+private def constOnlyGroup : Graph :=
+  [.aggregate { keys := [.lit (.text "only")], calls := [{ fn := .count }] } 0, .scan "left"]
+private def unsoundGlobalDrop : Graph :=
+  [.project [.lit (.text "only"), .col 0] 0,
+   .aggregate { keys := [], calls := [{ fn := .count }] } 0, .scan "left"]
+
+#guard Id.run do
+  let some p := CertifiedPlan.check analyticalSources (.single constOnlyGroup) | return false
+  let some r := analyticalCandidateRules.find? (·.id == "aggregate.const-keys") | return false
+  return (r.offer p.val).isEmpty
+
+theorem const_only_groupby_empty_unsound :
+    eval emptyDB constOnlyGroup ≠ eval emptyDB unsoundGlobalDrop := by
+  decide
+
+-- Negative control 3: MINUS of same-source filters MUST NOT rewrite to `.and p (.neg q)` (3VL!)
+private def minusFiltersUnknown : Graph :=
+  [ .minus true 0 1
+  , .filter (.const true) 1
+  , .filter .unknown 0
+  , .scan "nums" ]
+private def unsoundMinusNeg : Graph :=
+  [ .filter (.and (.const true) (.neg .unknown)) 0, .scan "nums" ]
+
+theorem minus_same_source_neg_unsound :
+    eval analyticalDB minusFiltersUnknown ≠ eval analyticalDB unsoundMinusNeg := by
+  decide
+
+-- Negative control 4: Duplicate-sensitive setop (UNION ALL vs UNION DISTINCT)
+private def unionAllDup : Graph := [.union true 0 1, .scan "nums", .scan "nums"]
+private def unionDistinctDup : Graph := [.union false 0 1, .scan "nums", .scan "nums"]
+#guard eval analyticalDB unionAllDup != eval analyticalDB unionDistinctDup
+
+-- Negative control 5: Order ties — dropping inner sort under a different outer sort is unsound!
+private def tiedRows : DB := fun _ => [[1, .null], [1, 1]]
+private def sortBy0Then1 : Graph :=
+  [.sort [{ col := 0 }] 0 none 0, .sort [{ col := 1 }] 0 none 0, .scan "left"]
+private def sortBy0Only : Graph :=
+  [.sort [{ col := 0 }] 0 none 0, .scan "left"]
+
+theorem drop_inner_sort_ties_unsound :
+    eval tiedRows sortBy0Then1 ≠ eval tiedRows sortBy0Only := by
+  have hne : (Cell.null : Cell) ≠ (1 : Cell) := by decide
+  simp [eval, tables, tabulate, DAG.read, Node.exec, tiedRows, sortBy0Then1, sortBy0Only,
+    orderRows, limitRows, List.mergeSort, List.merge, compareRows, SortKey.compareRows,
+    Row.atCol, hne]
+
+-- 6g. Measurements: rows entering final grouping & limit across partition sizes
+private def makePartitionDB (nPerBranch groups : Nat) : DB := fun
+  | "left" => (List.range nPerBranch).map fun (i : Nat) => [.num (i : ℚ), .text s!"g{i % groups}"]
+  | "right" => (List.range nPerBranch).map fun (i : Nat) => [.num (i : ℚ), .text s!"g{i % groups}"]
+  | _ => []
+
+private def measureUnionPushdown (nPerBranch groups : Nat) : Nat × Nat :=
+  let d := makePartitionDB nPerBranch groups
+  let origInput := (read (tables d aggUnionPushdownWitness) 1).length
+  let rewritten := (aggUnionPushdownRule.toPass "p").apply aggUnionPushdownWitness
+  let finalInput := (read (tables d rewritten) 1).length
+  (origInput, finalInput)
+
+-- With 50 rows/branch (100 total) and 4 groups: final aggregate receives 8 rows instead of 100
+#guard measureUnionPushdown 50 4 == (100, 8)
+-- With 50 rows/branch (100 total) and 5 groups: final aggregate receives 10 rows instead of 100
+#guard measureUnionPushdown 50 5 == (100, 10)
+
+private def measureLimitPushdown (nPerBranch : Nat) : Nat × Nat :=
+  let d := makePartitionDB nPerBranch 4
+  let origUnion := (read (tables d sortLimitPushdownWitness) 1).length
+  let rewritten := (sortLimitPushdownRule.toPass "p").apply sortLimitPushdownWitness
+  let pushedUnion := (read (tables d rewritten) 1).length
+  (origUnion, pushedUnion)
+
+-- OFFSET 2 LIMIT 2 over 50+50 UNION ALL: union materializes 8 rows (4+4) instead of 100
+#guard measureLimitPushdown 50 == (100, 8)
 
 end SummonDB.Tests.Rules.Analytical.Acceptance

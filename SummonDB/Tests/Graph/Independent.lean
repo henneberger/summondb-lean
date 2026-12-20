@@ -1,0 +1,386 @@
+import SummonDB.Rules.Graph.Registry
+import SummonDB.Rules.Graph.Metrics
+import SummonDB.Rewrite.Scheduling.HEP
+
+namespace SummonDB.Tests.Graph.Independent
+open SummonDB
+open SummonDB.DAG
+open SummonDB.Rules.Graph
+open SummonDB.Rules.Graph.Reachability
+open SummonDB.Rules.Graph.Pruning
+open SummonDB.Rules.Graph.BoundedReuse
+open SummonDB.Rules.Graph.Anchor
+open SummonDB.Rules.Graph.Metrics
+
+/-! ## Schemas and Adversarial Graph Database -/
+
+def nodeSchema : Schema := [.number]
+def labeledNodeSchema : Schema := [.number, .scalar .text]
+def edgeSchema : Schema := [.number, .number]
+def labeledEdgeSchema : Schema := [.number, .number, .scalar .text]
+
+def sources : Schemas
+  | "seeds" => some nodeSchema
+  | "dup_seeds" => some nodeSchema
+  | "nodes" => some labeledNodeSchema
+  | "edges" => some edgeSchema
+  | "labeled_edges" => some labeledEdgeSchema
+  | "star_edges" => some edgeSchema
+  | "chain_edges" => some edgeSchema
+  | _ => none
+
+/-- Adversarial database combining cycles (1→2→3→1), self-loops (1→1), duplicate edges (1→2 twice),
+NULL keys ([.null, 2], [1, .null]), disconnected components ({4,5}, isolated 99), and labels. -/
+def advDB : DB
+  | "seeds" => [[1], [2]]
+  | "dup_seeds" => [[1], [1], [.null], [.null], [2]]
+  | "nodes" =>
+    [[1, .text "Person"], [2, .text "Person"], [3, .text "Company"],
+     [4, .text "Person"], [.null, .text "Person"]]
+  | "edges" =>
+    [[1, 2], [2, 3], [3, 1], [1, 1], [1, 2], [.null, 2], [1, .null], [4, 5]]
+  | "labeled_edges" =>
+    [[1, 2, .text "KNOWS"], [2, 3, .text "KNOWS"], [3, 1, .text "WORKS_AT"],
+     [1, 1, .text "KNOWS"], [1, 2, .text "KNOWS"], [4, 5, .text "LIKES"],
+     [.null, 2, .text "KNOWS"]]
+  | "star_edges" =>
+    [[1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 7], [3, 7]]
+  | "chain_edges" =>
+    [[1, 2], [2, 3], [3, 4], [4, 5]]
+  | _ => []
+
+def reachEq : Pred := .eq (.col 0) (.col 1)
+def labeledReachEq : Pred := .eq (.col 0) (.col 2)
+
+/-! ## Positive Changed-DAG Witnesses for All 7 Rules in `graphRules` -/
+
+-- 1. `graph.empty-seed`: provably empty seed eliminates `repeatUnion`.
+def wEmptySeed : MultiRoot :=
+  .single [.repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 4 } 0 2,
+           .filter (.and (.eq (.col 0) (.lit 1)) (.eq (.col 0) (.lit 2))) 0,
+           .scan "seeds",
+           .scan "edges"]
+
+-- 2. `graph.transition-prune`: pushes edge-only label filter `col 3 = 'KNOWS'` onto `labeled_edges`.
+def wTransitionPrune : MultiRoot :=
+  .single [.repeatUnion
+             { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+               project := [.col 2], all := false, limit := 4 } 0 2,
+           .project [.col 0] 0,
+           .scan "dup_seeds",
+           .scan "labeled_edges"]
+
+-- 3. `graph.seed-prune`: pushes transition-blocking `col 1 = 'Person'` into seed of `repeatUnion`.
+def wSeedPrune : MultiRoot :=
+  .single [.filter (.eq (.col 1) (.lit (.text "Person"))) 0,
+           .repeatUnion
+             { condition := .and labeledReachEq (.eq (.col 1) (.lit (.text "Person"))),
+               project := [.col 3, .lit (.text "Person")], all := false, limit := 3 } 0 2,
+           .project [.col 0, .col 1] 0,
+           .scan "nodes",
+           .scan "edges"]
+
+-- 4. `graph.anchor-edge-specialize`: 1-hop anchored expansion pushes `col 0 = 1` onto `edges`.
+def wAnchorEdge : MultiRoot :=
+  .single [.repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 1 } 0 1,
+           .values nodeSchema [[1]],
+           .scan "edges"]
+
+-- 5. `graph.unroll-one`: 1-hop `repeatUnion` unrolls to `.union` + `.project` + `.join .inner`.
+def wUnrollOne : MultiRoot :=
+  .single [.repeatUnion { condition := reachEq, project := [.col 2], all := true, limit := 1 } 0 1,
+           .scan "dup_seeds",
+           .scan "edges"]
+
+-- 6. `graph.bfs-depth-reuse`: multi-root DAG asking for depth 1 and depth 3 from the same seed
+-- reuses the depth-1 node for the depth-3 root (only 2 remaining steps).
+def wBfsDepthReuse : MultiRoot :=
+  ⟨[.repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 3 } 1 2,
+    .repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 1 } 0 1,
+    .scan "dup_seeds",
+    .scan "edges"],
+   [0, 1, 0]⟩
+
+-- 7. `graph.redundant-label-check`: eliminates redundant `col 1 = 'Person'` above projected `'Person'`.
+def wRedundantLabel : MultiRoot :=
+  .single [.filter (.eq (.col 1) (.lit (.text "Person"))) 0,
+           .project [.col 0, .lit (.text "Person")] 0,
+           .scan "seeds"]
+
+def witnesses : List (String × MultiRoot) :=
+  [("graph.empty-seed", wEmptySeed),
+   ("graph.transition-prune", wTransitionPrune),
+   ("graph.seed-prune", wSeedPrune),
+   ("graph.anchor-edge-specialize", wAnchorEdge),
+   ("graph.unroll-one", wUnrollOne),
+   ("graph.bfs-depth-reuse", wBfsDepthReuse),
+   ("graph.redundant-label-check", wRedundantLabel)]
+
+private def exercisesRule (r : DAG.Rule) : Bool := Id.run do
+  let some (_, m) := witnesses.find? (·.1 == r.id) | return false
+  let some p := CertifiedPlan.check sources m | return false
+  return (r.offer p.val).any fun a =>
+    a.output.dag != m &&
+    a.output.dag.eval advDB == m.eval advDB &&
+    a.output.dag.validate sources == m.validate sources
+
+#guard witnesses.length == graphRegistry.rules.length
+#guard graphRegistry.rules.all exercisesRule
+
+/-! ## Negative Controls (Rules Must Not Fire When Premises Fail) -/
+
+-- Zero-limit stays owned by Owner 11 (never touched by `emptySeed` or `transitionPrune`).
+def negZeroLimit : MultiRoot :=
+  .single [.repeatUnion
+             { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+               project := [.col 2], all := false, limit := 0 } 0 1,
+           .values nodeSchema [],
+           .scan "labeled_edges"]
+
+#guard (emptySeed.run negZeroLimit) == negZeroLimit
+#guard (transitionPrune.run negZeroLimit) == negZeroLimit
+#guard (unrollOne.run negZeroLimit) == negZeroLimit
+#guard (anchorEdgeSpecialize.run negZeroLimit) == negZeroLimit
+
+-- Unguarded seed filter (`col 0 = 3` is NOT entailed by `col 0 = col 1`): MUST NOT prune seed!
+def negUnguardedSeed : MultiRoot :=
+  .single [.filter (.eq (.col 0) (.lit 3)) 0,
+           .repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 3 } 0 1,
+           .values nodeSchema [[1]],
+           .values edgeSchema [[1, 2], [2, 3]]]
+
+#guard (seedPrune.run negUnguardedSeed) == negUnguardedSeed
+#guard negUnguardedSeed.eval advDB == [[[3]]]
+
+-- Depth-2 anchored expansion MUST NOT push anchor filter onto `edges`.
+def negAnchorDepth2 : MultiRoot :=
+  .single [.repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 2 } 0 1,
+           .values nodeSchema [[1]],
+           .values edgeSchema [[1, 2], [2, 3]]]
+
+#guard (anchorEdgeSpecialize.run negAnchorDepth2) == negAnchorDepth2
+#guard negAnchorDepth2.eval advDB == [[[1], [2], [3]]]
+
+-- Bag-semantics (`all = true`) depth-3 MUST NOT use `bfsDepthReuse` (which is set-only).
+def negBfsBag : MultiRoot :=
+  ⟨[.repeatUnion { condition := reachEq, project := [.col 2], all := true, limit := 3 } 1 2,
+    .repeatUnion { condition := reachEq, project := [.col 2], all := true, limit := 1 } 0 1,
+    .values nodeSchema [[1]],
+    .scan "edges"],
+   [0, 1]⟩
+
+#guard (bfsDepthReuse.run negBfsBag) == negBfsBag
+
+-- Non-entailed label check MUST NOT be dropped by `redundantLabelCheck`.
+def negNonRedundantLabel : MultiRoot :=
+  .single [.filter (.eq (.col 1) (.lit (.text "Company"))) 0,
+           .project [.col 0, .lit (.text "Person")] 0,
+           .scan "seeds"]
+
+#guard (redundantLabelCheck.run negNonRedundantLabel) == negNonRedundantLabel
+
+/-! ## Multi-Root Sharing, Repeated Roots, Shared Diamond & Cached Analysis -/
+
+-- Shared seed across two roots (depth 1 & depth 3) plus a repeated root `[0, 1, 0, 2]`:
+def sharedSeedMultiRoot : MultiRoot :=
+  ⟨[.repeatUnion
+      { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+        project := [.col 2], all := false, limit := 3 } 1 2,
+    .repeatUnion
+      { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+        project := [.col 2], all := false, limit := 1 } 0 1,
+    .scan "dup_seeds",
+    .scan "labeled_edges"],
+   [0, 1, 0, 2]⟩
+
+#guard Id.run do
+  let some p := CertifiedPlan.check sources sharedSeedMultiRoot | return false
+  let sat := Registry.saturate (graphRegistry.schedule []) (Alternative.identity p.val) 4
+  return sat.output.dag != sharedSeedMultiRoot &&
+    sat.output.dag.eval advDB == sharedSeedMultiRoot.eval advDB &&
+    sat.output.dag.validate sources == sharedSeedMultiRoot.validate sources
+
+-- Canonical cached `Analysis` check on `wRedundantLabel` (zero re-tabulation):
+#guard Id.run do
+  let some p := CertifiedPlan.check sources wRedundantLabel | return false
+  return isRedundantFilterCached p.val 0
+
+/-! ## Finite-Depth Comparison Against Direct Evaluation (Depths 0..4, Set & Bag) -/
+
+private def checkAllDepths : Bool :=
+  let allPasses : List Pass :=
+    [emptySeed, transitionPrune, seedPrune, anchorEdgeSpecialize,
+     unrollOne, bfsDepthReuse, redundantLabelCheck, impossibleEdges]
+  [false, true].all fun allFlag =>
+    [0, 1, 2, 3, 4].all fun depth =>
+      let m : MultiRoot :=
+        ⟨[.repeatUnion
+            { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+              project := [.col 2], all := allFlag, limit := depth } 0 1,
+          .scan "dup_seeds",
+          .scan "labeled_edges"],
+         [0, 1, 0]⟩
+      allPasses.all fun pass =>
+        let m' := pass.run m
+        m'.valid && m'.eval advDB == m.eval advDB &&
+        m'.validate sources == m.validate sources
+
+#guard checkAllDepths
+
+/-! ## Depth-by-Depth Frontier & Eligible Expansion Measurements -/
+
+-- Cyclic + self-loop + duplicate-edge + NULL graph (seed `[1]`, set semantics `all = false`, depth 4):
+def cyclicSpecSet : Iteration :=
+  { condition := reachEq, project := [.col 2], all := false, limit := 4 }
+
+def cyclicStatsSet : List DepthStats :=
+  traceIteration cyclicSpecSet [[1]] (advDB "edges")
+
+-- Depth 0: frontier=[1] (1), cum=1
+-- Depth 1: frontier=[1] matches (1,2), (1,1), (1,2), (1,null) -> 4 eligible, fresh=[2, null] (2), cum=3
+-- Depth 2: frontier=[2, null] matches (2,3) -> 1 eligible, fresh=[3] (1), cum=4
+-- Depth 3: frontier=[3] matches (3,1) -> 1 eligible, fresh=[] (0), cum=4
+-- Depth 4: frontier=[] -> terminates early!
+#guard cyclicStatsSet ==
+  [{ depth := 0, frontierRows := 1, eligibleExpansions := 0, freshRows := 1, cumulativeRows := 1 },
+   { depth := 1, frontierRows := 1, eligibleExpansions := 4, freshRows := 2, cumulativeRows := 3 },
+   { depth := 2, frontierRows := 2, eligibleExpansions := 1, freshRows := 1, cumulativeRows := 4 },
+   { depth := 3, frontierRows := 1, eligibleExpansions := 1, freshRows := 0, cumulativeRows := 4 }]
+#guard totalExpansions cyclicStatsSet == 6
+#guard peakFrontier cyclicStatsSet == 2
+
+-- Same cyclic graph under bag/walk semantics (`all = true`, depth 2):
+def cyclicSpecBag : Iteration :=
+  { condition := reachEq, project := [.col 2], all := true, limit := 2 }
+
+def cyclicStatsBag : List DepthStats :=
+  traceIteration cyclicSpecBag [[1]] (advDB "edges")
+
+#guard totalExpansions cyclicStatsBag == 10
+#guard (cyclicSpecBag.run [[1]] (advDB "edges")).length == 11
+
+-- Disconnected seed `[99]` on `advDB "edges"` terminates at depth 1 with 0 expansions:
+def disconnectedStats : List DepthStats :=
+  traceIteration cyclicSpecSet [[99]] (advDB "edges")
+
+#guard disconnectedStats ==
+  [{ depth := 0, frontierRows := 1, eligibleExpansions := 0, freshRows := 1, cumulativeRows := 1 },
+   { depth := 1, frontierRows := 1, eligibleExpansions := 0, freshRows := 0, cumulativeRows := 1 }]
+#guard totalExpansions disconnectedStats == 0
+
+-- Transition pruning vs unpruned labeled edges: filtered edge table drops non-'KNOWS' edges
+-- (reducing input edge scan from 7 rows to 5 rows while producing identical depth stats):
+def knowsSpec : Iteration :=
+  { condition := .and reachEq (.eq (.col 3) (.lit (.text "KNOWS"))),
+    project := [.col 2], all := false, limit := 3 }
+
+def prunedKnowsEdges : Table :=
+  (advDB "labeled_edges").filter (test (.eq (.col 2) (.lit (.text "KNOWS"))))
+
+#guard (advDB "labeled_edges").length == 7
+#guard prunedKnowsEdges.length == 5
+#guard traceIteration knowsSpec [[1]] (advDB "labeled_edges") ==
+  traceIteration { knowsSpec with condition := reachEq } [[1]] prunedKnowsEdges
+
+/-! ## Fan-Out Fixtures for Owner 03 (Statistics & Cardinality Estimation) -/
+
+/-- Reproducible fan-out benchmark fixtures for Owner 03:
+- `chain`: constant fan-out 1 per depth (`1 → 2 → 3 → 4 → 5`).
+- `star`: hub fan-out 5 at depth 1, then converging fan-in (`2→7, 3→7`) at depth 2.
+- `cyclic`: cyclic + self-loop + duplicate-edge fan-out with NULL absorption. -/
+def fanOutChainStats : List DepthStats :=
+  traceIteration { condition := reachEq, project := [.col 2], all := false, limit := 4 }
+    [[1]] (advDB "chain_edges")
+
+def fanOutStarStats : List DepthStats :=
+  traceIteration { condition := reachEq, project := [.col 2], all := false, limit := 3 }
+    [[1]] (advDB "star_edges")
+
+#guard fanOutChainStats.map (·.frontierRows) == [1, 1, 1, 1, 1]
+#guard fanOutChainStats.map (·.eligibleExpansions) == [0, 1, 1, 1, 1]
+#guard fanOutStarStats.map (·.frontierRows) == [1, 1, 5, 1]
+#guard fanOutStarStats.map (·.eligibleExpansions) == [0, 5, 2, 0]
+#guard fanOutStarStats.map (·.freshRows) == [1, 5, 1, 0]
+
+/-! ## Formal Theorem Examples (All Databases) -/
+
+theorem transition_prune_all_db (db : DB) :
+    (transitionPrune.run wTransitionPrune).eval db = wTransitionPrune.eval db :=
+  transitionPrune.preserves db wTransitionPrune
+
+theorem seed_prune_all_db (db : DB) :
+    (seedPrune.run wSeedPrune).eval db = wSeedPrune.eval db :=
+  seedPrune.preserves db wSeedPrune
+
+theorem unroll_one_all_db (db : DB) :
+    (unrollOne.run wUnrollOne).eval db = wUnrollOne.eval db :=
+  unrollOne.preserves db wUnrollOne
+
+theorem bfs_depth_reuse_all_db (db : DB) :
+    (bfsDepthReuse.run wBfsDepthReuse).eval db = wBfsDepthReuse.eval db :=
+  bfsDepthReuse.preserves db wBfsDepthReuse
+
+theorem anchor_edge_specialize_all_db (db : DB) :
+    (anchorEdgeSpecialize.run wAnchorEdge).eval db = wAnchorEdge.eval db :=
+  anchorEdgeSpecialize.preserves db wAnchorEdge
+
+theorem redundant_label_check_all_db (db : DB) :
+    (redundantLabelCheck.run wRedundantLabel).eval db = wRedundantLabel.eval db :=
+  redundantLabelCheck.preserves db wRedundantLabel
+
+/-! ## Axiom and Architecture Layering Gates -/
+
+open Lean in
+run_cmd do
+  let allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
+  let checkedDecls : List Name :=
+    [ `SummonDB.Rules.Graph.Pruning.exprUnshiftCols_eval,
+      `SummonDB.Rules.Graph.Pruning.predUnshiftCols_eval,
+      `SummonDB.Rules.Graph.Pruning.splitEdgeConjuncts_test,
+      `SummonDB.Rules.Graph.Pruning.iterateRows_go_congr_width,
+      `SummonDB.Rules.Graph.Pruning.iteration_run_transition_prune,
+      `SummonDB.Rules.Graph.Pruning.transitionPruneRule,
+      `SummonDB.Rules.Graph.Pruning.emptySeedRule,
+      `SummonDB.Rules.Graph.Pruning.conjunctsEntail_sound,
+      `SummonDB.Rules.Graph.Pruning.eraseDups_filter_comm,
+      `SummonDB.Rules.Graph.Pruning.iterateRows_go_filter_seed_prune,
+      `SummonDB.Rules.Graph.Pruning.filter_iteration_run_seed_prune,
+      `SummonDB.Rules.Graph.Pruning.seedPruneRule,
+      `SummonDB.Rules.Graph.Pruning.unguarded_seed_prune_counterexample,
+      `SummonDB.Rules.Graph.BoundedReuse.eraseDups_append,
+      `SummonDB.Rules.Graph.BoundedReuse.eraseDups_flatMap_eraseDups,
+      `SummonDB.Rules.Graph.BoundedReuse.iteration_run_one_eq_union,
+      `SummonDB.Rules.Graph.BoundedReuse.unrollOneRule,
+      `SummonDB.Rules.Graph.BoundedReuse.iteration_run_bfs_depth_reuse,
+      `SummonDB.Rules.Graph.BoundedReuse.bfsDepthReuseRule,
+      `SummonDB.Rules.Graph.Anchor.deriveAnchorEdgePred_sound,
+      `SummonDB.Rules.Graph.Anchor.anchorEdgeSpecializeRule,
+      `SummonDB.Rules.Graph.Anchor.anchor_edge_specialize_depth2_counterexample,
+      `SummonDB.Rules.Graph.Anchor.redundantLabelCheckRule,
+      `SummonDB.Rules.Graph.Anchor.isRedundantFilterCached_sound,
+      `SummonDB.Rules.Graph.graphRules_ids_nodup,
+      `SummonDB.Rules.Graph.graphRules_disjoint_recursion_ids,
+      `SummonDB.Rules.Graph.Metrics.traceIterationWithResult_fst_eq_run ]
+  for decl in checkedDecls do
+    let (_, st) := (Lean.CollectAxioms.collect decl).run (← getEnv) {}
+    for ax in st.axioms do
+      unless allowedAxioms.contains ax do
+        throwError "Unexpected axiom {ax} in {decl}"
+  let env := (← getEnv).header
+  let allowedLayers : List String := ["IR", "DAG", "Semantics", "Metadata", "Rewrite", "Rules"]
+  let graphMods : List Name :=
+    [ `SummonDB.Rules.Graph.Reachability,
+      `SummonDB.Rules.Graph.Pruning,
+      `SummonDB.Rules.Graph.BoundedReuse,
+      `SummonDB.Rules.Graph.Anchor,
+      `SummonDB.Rules.Graph.Registry,
+      `SummonDB.Rules.Graph.Metrics ]
+  for name in env.moduleNames, data in env.moduleData do
+    if graphMods.contains name then
+      for dep in data.imports do
+        if (`SummonDB).isPrefixOf dep.module then
+          let dst := (dep.module.toString.splitOn ".")[1]?.getD ""
+          unless allowedLayers.contains dst do
+            throwError "Invalid Rules dependency {name} → {dep.module}"
+
+end SummonDB.Tests.Graph.Independent

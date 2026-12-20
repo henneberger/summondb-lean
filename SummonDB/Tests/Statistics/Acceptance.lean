@@ -1,8 +1,10 @@
 import SummonDB.Statistics.Collection
 import SummonDB.Statistics.Propagation
+import SummonDB.Tests.Statistics.Calibration
+import SummonDB.Optimizer
 
 namespace SummonDB.Tests.Distributions
-open Statistics DAG
+open SummonDB.Statistics SummonDB.DAG
 
 private def rows : Table := [[1, 5], [1, 5], [2, 8], [.null, 8]]
 private def db : DB := fun n => if n = "A" then rows else [[9], [9]]
@@ -33,5 +35,42 @@ theorem rangeRegression :
 example (g : Graph) (i : Nat) :
     (read (tabulate (rowBoundProperty base).derive g) i).holds (read (tables db g) i) :=
   rowBoundProperty_correct base db (fun _ => rfl) g i
+
+/-!
+## Product-Path Optimizer Decision Fixture (Uniform vs Skewed Equal-Row Tables)
+-/
+
+private def unif20 : Table :=
+  [[1], [1], [2], [2], [3], [3], [4], [4], [5], [5],
+   [6], [6], [7], [7], [8], [8], [9], [9], [10], [10]]
+
+private def skew20 : Table :=
+  (List.replicate 16 [Cell.num 1]) ++ [[2], [3], [4], [5]]
+
+private def prodDB (leftTbl : Table) : DB := fun n =>
+  if n == "left" then leftTbl else List.replicate 10 [Cell.num 1]
+
+private def prodPlan : MultiRoot :=
+  ⟨[.join .inner (.eq (.col 0) (.col 1)) 0 1,
+    .filter (.eq (.col 0) (.lit 1)) 1,
+    .scan "left",
+    .scan "right"], [0, 1, 0]⟩
+
+private def prodReq : OptimizationRequest :=
+  { plan := prodPlan, sources := fun _ => some [.number] }
+
+private def prodOpt (leftTbl : Table) : Optimizer :=
+  let sp := StatsProvider.ofDB (prodDB leftTbl) ["left", "right"] 4 2 0
+  { stats := sp.toStats (some "left") }
+
+#guard unif20.length == 20 && skew20.length == 20
+#guard Id.run do
+  let some ru := (prodOpt unif20).optimize prodReq | return false
+  let some rs := (prodOpt skew20).optimize prodReq | return false
+  -- Both selected plans execute identically to `prodPlan.eval` on their respective DBs
+  -- while the skewed table yields a strictly higher modeled join cost than the equal-size uniform table.
+  return ru.execute (prodDB unif20) == prodPlan.eval (prodDB unif20) &&
+    rs.execute (prodDB skew20) == prodPlan.eval (prodDB skew20) &&
+    ru.cost < rs.cost
 
 end SummonDB.Tests.Distributions

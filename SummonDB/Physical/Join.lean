@@ -183,18 +183,25 @@ theorem execInnerJoin_correct (width : Nat) (p : Pred) (left right : Table)
           h.1.1 (hIdx idx hPre) h.1.2
       · exact nestedLoopInnerJoin_eq_joinRows p left right
 
+theorem selectInnerJoin_algo_mem (w : Weights) (caps : JoinCapabilities)
+    (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) :
+    (selectInnerJoin w caps leftSchema leftRows rightRows p).algo ∈
+      [.nestedLoop, .hashIndex (extractEquiSpec leftSchema.length p),
+       .indexLookup (extractEquiSpec leftSchema.length p)] := by
+  let spec := extractEquiSpec leftSchema.length p
+  unfold selectInnerJoin
+  dsimp only
+  unfold cheaper
+  split_ifs <;> simp [candidate, spec]
+
 theorem selectInnerJoin_sound (w : Weights) (caps : JoinCapabilities)
     (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) (left right : Table)
     (prebuilt : Option EquiIndex)
     (hIdx : ∀ idx, prebuilt = some idx → idx.Matches right) :
     execInnerJoin (selectInnerJoin w caps leftSchema leftRows rightRows p).algo
-      prebuilt p left right = joinRows .inner p left right := by
-  let spec := extractEquiSpec leftSchema.length p
-  apply execInnerJoin_correct leftSchema.length p left right prebuilt hIdx
-  unfold selectInnerJoin
-  dsimp only
-  unfold cheaper
-  split_ifs <;> simp [candidate, spec]
+      prebuilt p left right = joinRows .inner p left right :=
+  execInnerJoin_correct leftSchema.length p left right prebuilt hIdx _
+    (selectInnerJoin_algo_mem w caps leftSchema leftRows rightRows p)
 
 /-- End-to-end refinement against frozen `DAG.Node.exec` for selected physical inner joins. -/
 theorem selectInnerJoin_node_exec_eq (db : DB) (get : Nat → Table)

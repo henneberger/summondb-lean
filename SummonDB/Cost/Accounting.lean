@@ -318,6 +318,9 @@ structure SharingOverhead where
   materializeBytesPerRow : Nat := 64
   readBytesPerRow : Nat := 64
   retainPeakMemory : Bool := true
+  materializeSeqIOPerPage : Nat := 0
+  readSeqIOPerPage : Nat := 0
+  pageBytes : Nat := 4096
   deriving Repr, DecidableEq, Inhabited
 
 namespace SharingOverhead
@@ -329,22 +332,38 @@ def zero : SharingOverhead where
   materializeBytesPerRow := 0
   readBytesPerRow := 0
   retainPeakMemory := false
+  materializeSeqIOPerPage := 0
+  readSeqIOPerPage := 0
+  pageBytes := 4096
+
+/-- Paged spool sharing overhead: models materializing and reading shared intermediates through paged storage. -/
+def paged : SharingOverhead where
+  materializeWorkPerRow := 1
+  readWorkPerRow := 1
+  materializeBytesPerRow := 64
+  readBytesPerRow := 64
+  retainPeakMemory := true
+  materializeSeqIOPerPage := 1
+  readSeqIOPerPage := 1
+  pageBytes := 4096
 
 def le (a b : SharingOverhead) : Prop :=
   a.materializeWorkPerRow ≤ b.materializeWorkPerRow ∧
   a.readWorkPerRow ≤ b.readWorkPerRow ∧
   a.materializeBytesPerRow ≤ b.materializeBytesPerRow ∧
   a.readBytesPerRow ≤ b.readBytesPerRow ∧
-  (a.retainPeakMemory = true → b.retainPeakMemory = true)
+  (a.retainPeakMemory = true → b.retainPeakMemory = true) ∧
+  a.materializeSeqIOPerPage ≤ b.materializeSeqIOPerPage ∧
+  a.readSeqIOPerPage ≤ b.readSeqIOPerPage ∧
+  a.pageBytes = b.pageBytes
 
 end SharingOverhead
 
-/-- Charge a reachable node once:
+/-- One-time producer charge for a node:
     - `consumers = 0`: dead node, zero resources
     - `consumers = 1`: single consumer, streamed directly (`loc`)
-    - `consumers > 1`: shared producer — build charged once (`loc`), materialization charged once,
-      and each of the `consumers` readers pays a read cost. -/
-def sharedNodeResources (ov : SharingOverhead) (out : Nat) (loc : ResourceVector)
+    - `consumers > 1`: build charged once (`loc`) plus one-time materialization overhead. -/
+def producerNodeResources (ov : SharingOverhead) (out : Nat) (loc : ResourceVector)
     (consumers : Nat) : ResourceVector :=
   if consumers = 0 then
     .zero
@@ -352,69 +371,158 @@ def sharedNodeResources (ov : SharingOverhead) (out : Nat) (loc : ResourceVector
     loc
   else
     let matWork := out * ov.materializeWorkPerRow
-    let rdWork := consumers * (out * ov.readWorkPerRow)
     let matBytes := out * ov.materializeBytesPerRow
-    let rdBytes := consumers * (out * ov.readBytesPerRow)
+    let matIO := ceilDiv matBytes (max 1 ov.pageBytes) * ov.materializeSeqIOPerPage
     let matMem := if ov.retainPeakMemory then matBytes else 0
     { loc with
-      work := loc.work + matWork + rdWork
-      bytes := loc.bytes + matBytes + rdBytes
+      work := loc.work + matWork
+      seqIO := loc.seqIO + matIO
+      bytes := loc.bytes + matBytes
       peakMemory := loc.peakMemory + matMem
       materialization := loc.materialization + matBytes
-      latency := loc.latency + matWork + rdWork }
+      latency := loc.latency + matWork + matIO }
+
+/-- Per-consumer read unit for a materialized shared intermediate of `out` rows. -/
+def consumerReadUnit (ov : SharingOverhead) (out : Nat) : ResourceVector :=
+  let rdWork := out * ov.readWorkPerRow
+  let rdBytes := out * ov.readBytesPerRow
+  let rdIO := ceilDiv rdBytes (max 1 ov.pageBytes) * ov.readSeqIOPerPage
+  { work := rdWork
+    seqIO := rdIO
+    bytes := rdBytes
+    latency := rdWork + rdIO }
+
+/-- Total per-consumer read charge across `consumers` readers (0 unless `consumers > 1`). -/
+def consumerNodeResources (ov : SharingOverhead) (out : Nat) (consumers : Nat) : ResourceVector :=
+  if consumers ≤ 1 then .zero else (consumerReadUnit ov out).repeatSerial consumers
+
+/-- Charge a reachable node once with separate producer and per-consumer charges:
+    - `consumers = 0`: dead node, zero resources
+    - `consumers = 1`: single consumer, streamed directly (`loc`)
+    - `consumers > 1`: shared producer — build & materialization charged once,
+      plus per-consumer read cost scaled by `consumers`. -/
+def sharedNodeResources (ov : SharingOverhead) (out : Nat) (loc : ResourceVector)
+    (consumers : Nat) : ResourceVector :=
+  (producerNodeResources ov out loc consumers).serial (consumerNodeResources ov out consumers)
+
+theorem sharedNodeResources_eq_producer_serial_consumer (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) (consumers : Nat) :
+    sharedNodeResources ov out loc consumers =
+      (producerNodeResources ov out loc consumers).serial (consumerNodeResources ov out consumers) :=
+  rfl
+
+theorem sharedNodeResources_zero_consumers (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) :
+    sharedNodeResources ov out loc 0 = .zero := by
+  simp [sharedNodeResources, producerNodeResources, consumerNodeResources, ResourceVector.serial_zero_left]
+
+theorem sharedNodeResources_one_consumer (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) :
+    sharedNodeResources ov out loc 1 = loc := by
+  simp [sharedNodeResources, producerNodeResources, consumerNodeResources, ResourceVector.serial_zero_right]
 
 theorem sharedNodeResources_zero_overhead (out : Nat) (loc : ResourceVector) (c : Nat) :
     sharedNodeResources .zero out loc c = if c = 0 then .zero else loc := by
-  unfold sharedNodeResources SharingOverhead.zero
-  split
-  · rfl
-  · split
-    · rfl
-    · cases loc; simp
+  unfold sharedNodeResources producerNodeResources consumerNodeResources consumerReadUnit SharingOverhead.zero
+  by_cases h0 : c = 0
+  · simp [h0, ResourceVector.serial_zero_left]
+  · by_cases h1 : c = 1
+    · simp [h1, ResourceVector.serial_zero_right]
+    · have hgt : ¬ c ≤ 1 := by omega
+      cases loc
+      simp [h0, h1, hgt, ResourceVector.repeatSerial, ResourceVector.serial]
 
-theorem sharedNodeResources_mono_overhead {ov₁ ov₂ : SharingOverhead}
+theorem producerNodeResources_mono_overhead {ov₁ ov₂ : SharingOverhead}
     (h : SharingOverhead.le ov₁ ov₂) (out : Nat) (loc : ResourceVector) (c : Nat) :
-    sharedNodeResources ov₁ out loc c ≤ sharedNodeResources ov₂ out loc c := by
-  rcases h with ⟨hmw, hrw, hmb, hrb, hret⟩
-  unfold sharedNodeResources
+    producerNodeResources ov₁ out loc c ≤ producerNodeResources ov₂ out loc c := by
+  rcases h with ⟨hmw, _, hmb, _, hret, hmio, _, hpg⟩
+  unfold producerNodeResources
   split
   · exact ResourceVector.le_refl _
   · split
     · exact ResourceVector.le_refl _
-    · refine ⟨?_, Nat.le_refl _, Nat.le_refl _, ?_, ?_, Nat.le_refl _, Nat.le_refl _, ?_, ?_, Nat.le_refl _⟩
-      · dsimp only
-        have h1 := Nat.mul_le_mul_left out hmw
-        have h2 := Nat.mul_le_mul_left c (Nat.mul_le_mul_left out hrw)
-        omega
-      · dsimp only
-        have h1 := Nat.mul_le_mul_left out hmb
-        have h2 := Nat.mul_le_mul_left c (Nat.mul_le_mul_left out hrb)
-        omega
+    · have hmw' := Nat.mul_le_mul_left out hmw
+      have hmb' := Nat.mul_le_mul_left out hmb
+      have hpages : ceilDiv (out * ov₁.materializeBytesPerRow) (max 1 ov₁.pageBytes) ≤
+          ceilDiv (out * ov₂.materializeBytesPerRow) (max 1 ov₂.pageBytes) := by
+        rw [hpg]; exact ceilDiv_mono_left hmb'
+      have hmio' := Nat.mul_le_mul hpages hmio
+      refine ⟨?_, ?_, Nat.le_refl _, ?_, ?_, Nat.le_refl _, Nat.le_refl _, ?_, ?_, Nat.le_refl _⟩
+      · dsimp only; omega
+      · dsimp only; omega
+      · dsimp only; omega
       · dsimp only
         by_cases h1 : ov₁.retainPeakMemory = true
         · have h2 := hret h1
           simp only [h1, h2, ↓reduceIte]
-          exact Nat.add_le_add_left (Nat.mul_le_mul_left out hmb) _
+          exact Nat.add_le_add_left hmb' _
         · simp only [h1, ↓reduceIte, Nat.add_zero]
           exact Nat.le_add_right _ _
-      · dsimp only
-        have h1 := Nat.mul_le_mul_left out hmw
-        have h2 := Nat.mul_le_mul_left c (Nat.mul_le_mul_left out hrw)
-        omega
-      · dsimp only
-        exact Nat.add_le_add_left (Nat.mul_le_mul_left out hmb) _
+      · dsimp only; omega
+      · dsimp only; omega
 
-theorem sharedNodeResources_mono_loc (ov : SharingOverhead) (out : Nat)
+theorem consumerReadUnit_mono_overhead {ov₁ ov₂ : SharingOverhead}
+    (h : SharingOverhead.le ov₁ ov₂) (out : Nat) :
+    consumerReadUnit ov₁ out ≤ consumerReadUnit ov₂ out := by
+  rcases h with ⟨_, hrw, _, hrb, _, _, hrio, hpg⟩
+  unfold consumerReadUnit
+  have hrw' := Nat.mul_le_mul_left out hrw
+  have hrb' := Nat.mul_le_mul_left out hrb
+  have hpages : ceilDiv (out * ov₁.readBytesPerRow) (max 1 ov₁.pageBytes) ≤
+      ceilDiv (out * ov₂.readBytesPerRow) (max 1 ov₂.pageBytes) := by
+    rw [hpg]; exact ceilDiv_mono_left hrb'
+  have hrio' := Nat.mul_le_mul hpages hrio
+  exact ⟨hrw', hrio', Nat.le_refl _, hrb', Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
+         Nat.add_le_add hrw' hrio', Nat.le_refl _, Nat.le_refl _⟩
+
+theorem consumerNodeResources_mono_overhead {ov₁ ov₂ : SharingOverhead}
+    (h : SharingOverhead.le ov₁ ov₂) (out : Nat) (c : Nat) :
+    consumerNodeResources ov₁ out c ≤ consumerNodeResources ov₂ out c := by
+  unfold consumerNodeResources
+  split
+  · exact ResourceVector.le_refl _
+  · exact ResourceVector.repeatSerial_le_repeatSerial (Nat.le_refl _)
+      (consumerReadUnit_mono_overhead h out)
+
+theorem sharedNodeResources_mono_overhead {ov₁ ov₂ : SharingOverhead}
+    (h : SharingOverhead.le ov₁ ov₂) (out : Nat) (loc : ResourceVector) (c : Nat) :
+    sharedNodeResources ov₁ out loc c ≤ sharedNodeResources ov₂ out loc c :=
+  ResourceVector.serial_le_serial
+    (producerNodeResources_mono_overhead h out loc c)
+    (consumerNodeResources_mono_overhead h out c)
+
+theorem producerNodeResources_mono_loc (ov : SharingOverhead) (out : Nat)
     {loc₁ loc₂ : ResourceVector} (h : loc₁ ≤ loc₂) (c : Nat) :
-    sharedNodeResources ov out loc₁ c ≤ sharedNodeResources ov out loc₂ c := by
+    producerNodeResources ov out loc₁ c ≤ producerNodeResources ov out loc₂ c := by
   rcases h with ⟨w, s, r, bys, p, sp, st, l, m, mn⟩
-  unfold sharedNodeResources
+  unfold producerNodeResources
   split
   · exact ResourceVector.le_refl _
   · split
     · exact ⟨w, s, r, bys, p, sp, st, l, m, mn⟩
-    · exact ⟨by dsimp only; omega, s, r, by dsimp only; omega, by dsimp only; omega,
-             sp, st, by dsimp only; omega, by dsimp only; omega, mn⟩
+    · exact ⟨by dsimp only; omega, by dsimp only; omega, r, by dsimp only; omega,
+             by dsimp only; omega, sp, st, by dsimp only; omega, by dsimp only; omega, mn⟩
+
+theorem sharedNodeResources_mono_loc (ov : SharingOverhead) (out : Nat)
+    {loc₁ loc₂ : ResourceVector} (h : loc₁ ≤ loc₂) (c : Nat) :
+    sharedNodeResources ov out loc₁ c ≤ sharedNodeResources ov out loc₂ c :=
+  ResourceVector.serial_le_serial
+    (producerNodeResources_mono_loc ov out h c)
+    (ResourceVector.le_refl _)
+
+theorem loc_le_sharedNodeResources (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) {c : Nat} (hc : 0 < c) :
+    loc ≤ sharedNodeResources ov out loc c := by
+  have hne : c ≠ 0 := Nat.ne_of_gt hc
+  have hprod : loc ≤ producerNodeResources ov out loc c := by
+    unfold producerNodeResources
+    rw [if_neg hne]
+    split
+    · exact ResourceVector.le_refl _
+    · exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, Nat.le_refl _,
+             Nat.le_add_right _ _, Nat.le_add_right _ _, Nat.le_refl _,
+             Nat.le_refl _, by dsimp only; omega, Nat.le_add_right _ _, Nat.le_refl _⟩
+  exact ResourceVector.le_trans hprod (ResourceVector.le_serial_left _ _)
 
 /-- Mode 3: Shared DAG resource accounting starting from direct consumer demand `d`. -/
 def sharedFrom (s : Stats) (w : Weights) (sz : RowSizing := {})
@@ -527,13 +635,12 @@ theorem shared_eq_serial_of_tree (s : Stats) (w : Weights) (sz : RowSizing)
       omega
     simp only [sharedFrom_cons, serialFrom_cons]
     congr 1
-    · unfold sharedNodeResources
-      by_cases hzero : d₁ 0 = 0
+    · by_cases hzero : d₁ 0 = 0
       · have hzero2 : d₂ 0 = 0 := by omega
-        simp [hzero, hzero2, ResourceVector.repeatSerial_zero]
+        rw [hzero, hzero2, sharedNodeResources_zero_consumers, ResourceVector.repeatSerial_zero]
       · have hone1 : d₁ 0 = 1 := by omega
         have hone2 : d₂ 0 = 1 := by omega
-        simp [hone1, hone2, ResourceVector.repeatSerial_one]
+        rw [hone1, hone2, sharedNodeResources_one_consumer, ResourceVector.repeatSerial_one]
     · exact ih _ _
         (stepDirectDemand_le_stepPathDemand hle n)
         (stepDirectDemand_zero_iff hz n)

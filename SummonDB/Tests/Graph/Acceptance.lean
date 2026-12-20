@@ -3,6 +3,7 @@ import SummonDB.Optimizer
 import SummonDB.Statistics.Collection
 import SummonDB.Metadata.Schema
 import SummonDB.Rules.Graph.Reachability
+import SummonDB.Tests.Graph.Independent
 
 namespace SummonDB.Tests.Graph.Acceptance
 

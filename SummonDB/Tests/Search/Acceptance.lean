@@ -1,4 +1,7 @@
 import SummonDB.Search.Certificate
+import SummonDB.Search.Exploration.Budget
+import SummonDB.Tests.Search.Alternatives
+import SummonDB.Tests.Search.Budget
 import SummonDB.Verification.Report
 import SummonDB.Verification.Exhaustive
 import SummonDB.Tests.Fixtures
@@ -271,5 +274,39 @@ private def checkSmallDAG (c : MultiRoot → Nat) (rs : List Pass) (g : Graph) :
 #guard (DAG.search dagScore (.single q) schedule (some 1)).certificate.complete == false
 #guard (DAG.search dagScore (.single q) schedule (some 1)).certificate.totalDropped > 0
 #guard (DAG.search dagScore (.single q) schedule (some 1)).relativeGap == .unknown
+
+/-! ### 7. Multi-root repeated roots & shared diamond with finite-choice `DP.choose` + resumable budget -/
+
+private def repeatedRootsDiamond : MultiRoot :=
+  ⟨.union true 0 1 :: q, [0, 1, 0]⟩
+
+private def multiRootChoices : List (MultiRoot → List MultiRoot) :=
+  schedule.map fun p m => [m.step p]
+
+private def mrExact := DP.choose dagScore multiRootChoices repeatedRootsDiamond none
+private def mrW1 := DP.choose dagScore multiRootChoices repeatedRootsDiamond (some 1)
+private def mrFit :=
+  DP.choose dagScore multiRootChoices repeatedRootsDiamond (some mrExact.certificate.maxPreTrimFrontier)
+private def mrResumed :=
+  (DP.resumeChoose dagScore (some mrExact.certificate.maxPreTrimFrontier) none
+      (multiRootChoices.length - 2)
+    (DP.resumeChoose dagScore (some mrExact.certificate.maxPreTrimFrontier) none 2
+      (DP.startChoose multiRootChoices repeatedRootsDiamond none))).finish
+    dagScore repeatedRootsDiamond (some mrExact.certificate.maxPreTrimFrontier)
+
+-- Repeated roots `[0, 1, 0]` and shared diamond preserve root multiplicity and semantics,
+-- and resumed search matches uninterrupted bounded & exact search.
+#guard mrExact.certificate.complete == true
+#guard mrFit.certificate.complete == true
+#guard mrFit.cost == mrExact.cost
+#guard mrFit.plan.roots == [0, 1, 0]
+#guard MultiRoot.eval db mrFit.plan == MultiRoot.eval db repeatedRootsDiamond
+#guard MultiRoot.eval db mrW1.plan == MultiRoot.eval db repeatedRootsDiamond
+#guard mrResumed.plan == mrFit.plan
+#guard mrResumed.cost == mrFit.cost
+#guard mrResumed.certificate == mrFit.certificate
+#guard mrExact.cost == dagScore (DAG.perfect dagScore schedule repeatedRootsDiamond)
+#guard mrExact.certificate.totalScoreCalls == 1 + mrExact.frontier.length
+#guard mrFit.certificate.totalScoreCalls ≥ mrExact.certificate.totalScoreCalls
 
 end SummonDB.Tests.Search.Acceptance

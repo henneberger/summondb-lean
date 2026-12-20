@@ -130,5 +130,86 @@ theorem Refines.propagate_set {P : DB → Prop} (ctx g₁ g₂ : Graph) (roots :
     Refines P .set ⟨ctx ++ g₁, roots⟩ ⟨ctx ++ g₂, roots⟩ :=
   Refines.propagate_ctx ctx g₁ g₂ roots hctx hbase
 
+/-! ## Single-Node and Subplan Local Replacement Combinators -/
+
+/-- Replace a single node `n` with `n'` at the boundary of a shared prefix `ctx` and suffix `g`
+when every reachable consumer in `ctx` preserves `obs`. -/
+theorem Refines.local_replace_obs {P : DB → Prop} {obs : Observation}
+    (ctx : Graph) (n n' : Node) (g : Graph) (roots : List Nat)
+    (hctx : ∀ q, q < ctx.length → ReachFrom (ctx ++ (n :: g)) roots q →
+      ∀ m, ctx[q]? = some m → m.preservesObs obs = true)
+    (hnode : RelUnder P obs
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P obs ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ := by
+  apply Refines.propagate_ctx_reachable ctx (n :: g) (n' :: g) roots hctx
+  intro j _
+  cases j with
+  | zero => exact hnode
+  | succ k =>
+    intro db _
+    exact obs.rel_equivalence.refl (read (tables db g) k)
+
+theorem Refines.local_replace_exact {P : DB → Prop}
+    (ctx : Graph) (n n' : Node) (g : Graph) (roots : List Nat)
+    (hnode : RelUnder P .exact
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P .exact ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ :=
+  Refines.local_replace_obs ctx n n' g roots (fun _ _ _ _ _ => rfl) hnode
+
+theorem Refines.local_replace_bag {P : DB → Prop}
+    (ctx : Graph) (n n' : Node) (g : Graph) (roots : List Nat)
+    (hctx : ∀ q, q < ctx.length → ReachFrom (ctx ++ (n :: g)) roots q →
+      ∀ m, ctx[q]? = some m → m.preservesBag = true)
+    (hnode : RelUnder P .bag
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P .bag ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ :=
+  Refines.local_replace_obs ctx n n' g roots hctx hnode
+
+theorem Refines.local_replace_set {P : DB → Prop}
+    (ctx : Graph) (n n' : Node) (g : Graph) (roots : List Nat)
+    (hctx : ∀ q, q < ctx.length → ReachFrom (ctx ++ (n :: g)) roots q →
+      ∀ m, ctx[q]? = some m → m.preservesSet = true)
+    (hnode : RelUnder P .set
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P .set ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ :=
+  Refines.local_replace_obs ctx n n' g roots hctx hnode
+
+private theorem read_tables_append_ge (db : DB) (xs ys : Graph) {j : Nat} (hj : xs.length ≤ j) :
+    read (tables db (xs ++ ys)) j = read (tables db ys) (j - xs.length) := by
+  induction xs generalizing j with
+  | nil => simp
+  | cons _ xs ih =>
+    cases j with
+    | zero => simp at hj
+    | succ j =>
+      simp only [List.length_cons] at hj
+      simpa [tables_cons, read_cons, Nat.succ_sub_succ] using ih (by omega)
+
+/-- Replace an equal-length subplan `sub₁` with `sub₂` between a shared consumer prefix `ctx`
+and shared producer suffix `tail`. Only offsets in `sub₁` need to be compared under `obs`. -/
+theorem Refines.replace_subplan_obs {P : DB → Prop} {obs : Observation}
+    (ctx sub₁ sub₂ tail : Graph) (roots : List Nat)
+    (hlen : sub₁.length = sub₂.length)
+    (hctx : ∀ q, q < ctx.length → ReachFrom (ctx ++ (sub₁ ++ tail)) roots q →
+      ∀ m, ctx[q]? = some m → m.preservesObs obs = true)
+    (hsub : ∀ j, j < sub₁.length → ReachFrom (ctx ++ (sub₁ ++ tail)) roots (j + ctx.length) →
+      RelUnder P obs
+        (fun db => read (tables db (sub₁ ++ tail)) j)
+        (fun db => read (tables db (sub₂ ++ tail)) j)) :
+    Refines P obs ⟨ctx ++ (sub₁ ++ tail), roots⟩ ⟨ctx ++ (sub₂ ++ tail), roots⟩ := by
+  apply Refines.propagate_ctx_reachable ctx (sub₁ ++ tail) (sub₂ ++ tail) roots hctx
+  intro j hreach
+  by_cases hj : j < sub₁.length
+  · exact hsub j hj hreach
+  · have hge₁ : sub₁.length ≤ j := Nat.le_of_not_lt hj
+    have hge₂ : sub₂.length ≤ j := hlen ▸ hge₁
+    intro db _
+    dsimp only
+    rw [read_tables_append_ge db sub₁ tail hge₁, read_tables_append_ge db sub₂ tail hge₂, hlen]
+    exact obs.rel_equivalence.refl _
 
 end SummonDB.DAG

@@ -1,10 +1,10 @@
-import SummonDB.Rules.Predicate.Contradiction
+import SummonDB.Rules.Predicate.Range
 
 namespace SummonDB
 
 /-- Single conjunct implication check `c ⊢ q` in filter context. -/
 def Pred.conjunctImplies (c q : Pred) : Bool :=
-  c == q || match q with
+  c == q || c.rangeImplies q || match q with
   | .const true => true
   | .neg p =>
     match p with
@@ -122,8 +122,9 @@ theorem Pred.conjunctImplies_sound (c q : Pred) (r : Row)
     test q r = true := by
   unfold conjunctImplies at hi
   simp only [Bool.or_eq_true, beq_iff_eq] at hi
-  rcases hi with rfl | hm
+  rcases hi with (rfl | hrange) | hm
   · exact hc
+  · exact Pred.rangeImplies_sound c q r hrange hc
   · have hc' := (testTrue_iff c r).mp hc
     cases q with
     | const b =>

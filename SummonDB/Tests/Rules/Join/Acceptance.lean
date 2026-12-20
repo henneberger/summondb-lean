@@ -2,6 +2,8 @@ import SummonDB.Verification.Scheduling
 import SummonDB.Tests.Driver
 import SummonDB
 import SummonDB.Rules.Join.Reduce
+import SummonDB.Rules.Join.CandidateRegistry
+import SummonDB.Tests.Rules.Join.Wave09
 
 namespace SummonDB.Tests.Rules.Join.Acceptance
 open DAG
@@ -308,5 +310,8 @@ run_cmd do
     for ax in s.axioms do
       unless allowed.contains ax do
         throwError "Unexpected axiom {ax} used by {n}"
+
+-- Verify wave-09 candidate registry fragments compose with `joinRules` with unique non-empty IDs.
+#guard (Registry.create (joinRules ++ joinCandidateRules ++ joinOrderCandidateRules)).isSome
 
 end SummonDB.Tests.Rules.Join.Acceptance

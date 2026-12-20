@@ -31,4 +31,23 @@ theorem pick_spec (c : α → Nat) (xs : List α) (x : α) :
       simp only [List.mem_cons] at *
       tauto
 
+theorem pick_tie_keeps_input (c : α → Nat) (xs : List α) (x : α)
+    (h : ∀ y ∈ xs, c x ≤ c y) : (pick c xs x).2 = x := by
+  induction xs with
+  | nil => rfl
+  | cons z zs ih =>
+    have hzs : (pick c zs x).2 = x := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have hcost : (pick c zs x).1 = c x := by
+      have hspec := (pick_spec c zs x).2.1
+      rwa [hzs] at hspec
+    have hz : c x ≤ c z := h z List.mem_cons_self
+    rw [pick]
+    simp only [hcost, show ¬ c z < c x by omega, ↓reduceIte, hzs]
+
+theorem pick_eq_of_score_eq {c₁ c₂ : α → Nat} (h : ∀ a, c₁ a = c₂ a) (xs : List α) (x : α) :
+    pick c₁ xs x = pick c₂ xs x := by
+  induction xs with
+  | nil => simp [pick, h]
+  | cons z zs ih => simp [pick, ih, h]
+
 end SummonDB.DP

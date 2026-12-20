@@ -1,4 +1,5 @@
 import SummonDB.Cost.Bounds.Lower
+import SummonDB.Cost.Operators.Physical
 
 namespace SummonDB.Cost
 
