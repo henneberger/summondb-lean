@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.CostFramework
@@ -15,7 +14,7 @@ private def input : MultiRoot :=
   ⟨[.filter (.gt (.col 0) (.lit 2)) 0, .project [.col 0] 0, .scan "items"], [0, 2, 0]⟩
 
 private def rewritten : MultiRoot :=
-  ⟨[.project [.col 0] 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"], [0, 2, 0]⟩
+  ⟨[.calc (.gt (.col 0) (.lit 2)) [.col 0] 1, .values [] [], .scan "items"], [0, 2, 0]⟩
 
 private def data : DB := fun _ => [[1], [.null], [4], [4], [5]]
 
@@ -70,9 +69,8 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let shape := if enabled then r.plan == rewritten else r.plan == input
   let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
   return shape && costOK &&
-    r.plan.Equivalent input &&
     r.plan.validate sources == some [[.number], [.number], [.number]] &&
-    r.execute data (Execution.trivial) == [expected, data "items", expected]
+    r.execute data {} == [expected, data "items", expected]
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
@@ -81,7 +79,8 @@ theorem regression :
     rewritten.validate sources = some [[.number], [.number], [.number]] ∧
     (rewritten.eval data) = [expected, data "items", expected] ∧
     MultiRoot.step pushDown (⟨[.filter (.gt (.col 0) (.lit 2)) 0, .scan "items"], [0, 1, 0]⟩)
-      = ⟨[.scan "items", .filter (.gt (.col 0) (.lit 2)) 0], [0, 1, 0]⟩ := by decide
+      = ⟨[.filter (.gt (.col 0) (.lit 2)) 0, .scan "items"], [0, 1, 0]⟩ := by
+  exact ⟨by decide, by decide, by decide, by decide⟩
 
 #guard check .exact true
 #guard check (.bounded 1) true

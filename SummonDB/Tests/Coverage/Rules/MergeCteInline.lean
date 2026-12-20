@@ -1,11 +1,10 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.MergeCteInline
-open DAG Verification
+open DAG Verification Rules.Materialization
 
 private def rules :=
-  explorationRules.filter (·.id == "materialize.spool-inline")
+  standardRegistry.rules.filter (·.id == "materialize.spool-inline")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -22,9 +21,8 @@ private def data : DB := fun name =>
 spool over a scan, consumed by a filter: inlining the body lets the filter meet
 the scan. -/
 private def input : MultiRoot :=
-  ⟨[.filter (.eq (.col 0) (.lit 7)) 0, .tableSpool 1, .scan "orders"], [0, 2, 0]⟩
+  ⟨[.filter (.eq (.col 0) (.lit 7)) 0, .tableSpool 0, .scan "orders"], [0, 2, 0]⟩
 
-/-- The inlined plan: the spool node disappears and the filter reads the scan. -/
 private def inlined : MultiRoot :=
   ⟨[.filter (.eq (.col 0) (.lit 7)) 0, .scan "orders"], [0, 1, 0]⟩
 
@@ -45,7 +43,7 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem sound :
     "materialize.spool-inline" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (g : Graph) (db : DB), (spoolInline.apply g).eval db = g.eval db) ∧
+    (∀ (m : MultiRoot) (db : DB), (spoolInline.run m).eval db = m.eval db) ∧
     (∀ (src : Schemas) (g : Graph) (s : Schema),
       validate src g = some s → validate src (spoolInline.apply g) = some s) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
@@ -55,8 +53,8 @@ theorem sound :
         input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun g db => spoolInline.sound db g,
-    fun src g s h => spoolInline_typed.validate_apply "materialize.spoolInline" none src g s h, ?_⟩
+  refine ⟨registered, fun m db => spoolInline.preserves db m,
+    fun src g s h => spoolInline_validate src g s h, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
@@ -65,9 +63,9 @@ theorem sound :
 /-- General semantic contract of the production expansion: bypassing a spool preserves
 rows, and non-spool nodes are untouched. -/
 theorem spoolInline_rule_shape :
-    (∀ (i : Nat) (g : Graph), (spoolInlineRule.apply g (.tableSpool i)) = .bypass i) ∧
-    (∀ (g : Graph), ∀ n, (∃ i, n = .tableSpool i) → True) := by
-  refine ⟨fun i g => rfl, fun g n _ => trivial⟩
+    (∀ (i : Nat) (g : Graph), spoolInlineRule.apply g (.tableSpool i) = .bypass i) ∧
+    (∀ (g : Graph), spoolInlineRule.apply g (.scan "orders") = .keep (.scan "orders")) :=
+  ⟨fun _ _ => rfl, fun _ => rfl⟩
 
 /-- Recursive and materialization barriers: a `.tableSpool` read is the only node the
 rule bypasses; recursive fixpoints and scans are structurally unchanged. -/
@@ -110,20 +108,20 @@ theorem optimizer_selected :
 #guard check (.hep 1) true
 #guard check .exact false
 
-/-- Disabled control keeps the spool node and the un-rewritten plan. -/
+/- Disabled control keeps the spool node and the un-rewritten plan. -/
 #guard (request .exact false).disabled == ["materialize.spool-inline"]
 #guard (MultiRoot.step spoolInline input).validate sources == some [schema, schema, schema]
 
-/-- Empty producer: inlining an empty spool still yields empty filtered output. -/
+/- Empty producer: inlining an empty spool still yields empty filtered output. -/
 #guard
   let emptyData : DB := fun _ => []
   inlined.eval emptyData == [[], [], []]
 
-/-- Nulls, duplicates and a repeated root are preserved exactly. -/
+/- Nulls, duplicates and a repeated root are preserved exactly. -/
 #guard (inlined.eval data).length == 3
 #guard (inlined.eval data).head! == [[7, 1], [7, 1]]
-#guard (spoolInlineRule.apply [] (.tableSpool 0)) == .bypass 0
-#guard (spoolInlineRule.apply [] (.scan "orders")) == .keep (.scan "orders")
+theorem apply_spool_bypass : spoolInlineRule.apply [] (.tableSpool 0) = .bypass 0 := rfl
+theorem apply_scan_keep : spoolInlineRule.apply [] (.scan "orders") = .keep (.scan "orders") := rfl
 
 def evidence : Evidence :=
   ⟨"merge.cte-inline", ``spoolInlineRule, ``sound, ``Optimizer.optimize, ``regression,

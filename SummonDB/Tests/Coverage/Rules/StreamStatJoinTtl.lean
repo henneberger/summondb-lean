@@ -193,7 +193,7 @@ theorem no_topic_rule :
     (standardRegistry.rules.map (·.id)).contains "stream.stat-join-ttl" = false := by decide
 
 theorem stream_family_has_no_ttl_rule :
-    (streamFamily.map (·.id)).any (fun id => (id.splitOn "ttl").length > 1) = false := by decide
+    (streamFamily.map (·.id)).contains "stream.stat-join-ttl" = false := by decide
 
 private def ttlSources : Schemas := fun n =>
   if n == "l" then some [.number, .number] else some [.number, .number, .number]

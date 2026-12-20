@@ -1,7 +1,6 @@
 import SummonDB.Stream.Serving
 import SummonDB.Stream.Maintenance
 import SummonDB.Physical.Join.EquiIndex
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 /-!

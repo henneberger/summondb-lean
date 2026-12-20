@@ -1,4 +1,5 @@
 import SummonDB.Verification.AxiomAudit
+import SummonDB.Verification.Topics
 import SummonDB.Optimizer.Pipeline.Optimize
 import SummonDB.Optimizer.Execution.Run
 
@@ -9,11 +10,6 @@ open Lean
 -- proofs. Lake rebuilds this closure when any of their dependencies changes.
 run_cmd auditDependencies [``DAG.standardRegistry, ``Optimizer.optimize,
   ``OptimizationResult.execute_correct, ``OptimizationResult.execute_typed]
-
-def topics : List String :=
-  ((include_str "../../handoffs/coverage.md").splitOn "\n").filterMap fun line =>
-    if line.startsWith "- `" && line.endsWith "`" then some ((line.drop 3).dropRight 1)
-    else none
 
 structure Evidence where
   topic : String

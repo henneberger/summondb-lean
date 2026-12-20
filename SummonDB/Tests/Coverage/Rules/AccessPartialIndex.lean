@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 import SummonDB.Storage.Access
 import SummonDB.Storage.AdvancedIndex

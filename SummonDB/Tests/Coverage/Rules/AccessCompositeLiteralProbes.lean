@@ -1,5 +1,4 @@
 import SummonDB.Physical.Access.IndexScan
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 import SummonDB.Storage.Access
 

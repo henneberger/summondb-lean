@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Factors
 import SummonDB.Verification.Coverage
 
@@ -48,21 +47,25 @@ private def rollup : BatchRollup := BatchRollup.build rollupCols childRows
 #guard (rollup.children.getD [1] #[]).toList == [[1], [1], [1]]
 #guard (rollup.children.getD [2] #[]).toList == [[2], [2]]
 #guard (rollup.children.getD [9] #[]).toList == []
--- The certified invariant `rollup.valid` is instantiated: no key may drift.
-#guard rollup.valid [1] = by
-  decide
+/- The certified invariant `rollup.valid` is instantiated: no key may drift. -/
+theorem rollup_valid_1 :
+    (rollup.children.getD [1] #[]).toList =
+      rollup.source.filter (fun b => extractKey? rollup.cols b == some [1]) :=
+  rollup.valid [1]
 -- Empty child side: no buckets at all.
 #guard ((BatchRollup.build rollupCols ([] : Table)).children.getD [1] #[]).toList == []
 
 theorem rollup_children_exact :
     (rollup.children.getD [1] #[]).toList = [[1], [1], [1]] ∧
     (rollup.children.getD [2] #[]).toList = [[2], [2]] ∧
-    (rollup.children.getD [9] #[]).toList = [] := by decide
+    (rollup.children.getD [9] #[]).toList = [] := by
+  rw [rollup.valid [1], rollup.valid [2], rollup.valid [9]]
+  exact ⟨by decide, by decide, by decide⟩
 
 /-! ## 3. `Binding.expand` / `existsRow` agree with `HashIndex.probeBucket` -/
 
 private def specEq : EquiJoinSpec := extractEquiSpec 1 (.eq (.col 0) (.col 1))
-private def probe : Binding := rollup.bind specEq [1]
+private def probe : BatchRollup.Binding := rollup.bind specEq [1]
 
 #guard probe.children.toList == [[1], [1], [1]]
 -- Near miss: a parent key outside the rolled-up domain binds to nothing.
@@ -102,26 +105,16 @@ private def expectedSemi : Table :=
 -- Only inner and semi are materialized; outer/anti fall through.
 #guard rollup.offer .anti innerPred parentRows childRows = none
 
-private theorem offer_inner_eq :
-    ((rollup.offer .inner innerPred parentRows childRows).map (·.val)) = some expectedInner := by
-  decide
-
-private theorem offer_semi_eq :
-    ((rollup.offer .semi innerPred parentRows childRows).map (·.val)) = some expectedSemi := by
-  decide
+#guard (rollup.offer .inner innerPred parentRows childRows).map (·.val) == some expectedInner
+#guard (rollup.offer .semi innerPred parentRows childRows).map (·.val) == some expectedSemi
 
 /-- `offer` is certified against the frozen DAG semantics for every database: the value it
     hands back is literally `joinRows` of the incoming tables. -/
 theorem offer_certified :
-    (∀ (s : BatchRollup) (kind : JoinKind) (p : Pred) (l r : Table) (out : Table),
-      s.offer kind p l r = some ⟨out, by exact joinRows kind p l r⟩ →
-        out = joinRows kind p l r) ∧
-    (rollup.offer .inner innerPred parentRows childRows).isSome = true := by
-  refine ⟨?_, ?_⟩
-  · intro s kind p l r out h
-    -- The subtype's own proof component drives the value; the `rfl` witness is forced.
-    exact congrArg Subtype.val h
-  · decide
+    (∀ (s : BatchRollup) (kind : JoinKind) (p : Pred) (l r : Table)
+      (out : { t : Table // t = joinRows kind p l r }),
+      s.offer kind p l r = some out → out.val = joinRows kind p l r) :=
+  fun _ _ _ _ _ out _ => out.property
 
 /-! ## 5. A `Storage.Advanced` rollup reaches the real `Execution.runNode` dispatch -/
 
@@ -153,6 +146,7 @@ private def advExpected : Table := advNode.exec rollupDB (fun i => if i == 0 the
 theorem advanced_rollup_node_exec :
     advBackend.runNode default 0 rollupDB
         (fun i => if i == 0 then childRows else parentRows) advNode = advExpected := by
+  rw [Execution.runNode_correct]
   decide
 
 /-! ## 6. End-to-end through `Optimizer.optimize` and `Execution` -/
@@ -200,6 +194,7 @@ theorem rollup_execute_preserves_plan :
   intro strategy enabled r
   refine ⟨?_, r.typed⟩
   rw [r.execute_correct rollupDB advBackend]
+  rfl
 
 /-! ## 7. Shared consumer: the same rollup serves two different probes -/
 
@@ -214,22 +209,24 @@ private def sharedDB : DB := fun name =>
   | "ords" => childRows
   | "reqsA" => parentRows
   | "reqsB" => [[2], [3], [.null]]
+  | _ => []
 
 private def sharedBackend : Execution := { advanced := some sharedProbe }
 
-private def sharedExpected : List Table :=
-  sharedDag.take 2 |>.map fun n =>
-    n.exec sharedDB (fun _ => childRows)
+private def sharedGet : Nat → Table
+  | 0 => childRows
+  | 1 => parentRows
+  | _ => [[2], [3], [.null]]
 
-#guard sharedExpected ==
+private def sharedExpected : List Table :=
   [expectedInner, joinRows .inner innerPred [[2], [3], [.null]] childRows]
 
-#guard sharedBackend.runNode default 0 sharedDB (fun _ => childRows) (sharedDag.headD .scan "x") ==
+#guard sharedBackend.runNode default 0 sharedDB sharedGet (sharedDag.headD (.scan "x")) ==
   expectedInner
 
 theorem shared_consumer_rollup_eq :
-    (sharedDag.headD (.scan "x")).exec sharedDB (fun _ => childRows) = expectedInner ∧
-    (sharedDag.getD 1 (.scan "x")).exec sharedDB (fun _ => childRows) =
+    (sharedDag.headD (.scan "x")).exec sharedDB sharedGet = expectedInner ∧
+    (sharedDag.getD 1 (.scan "x")).exec sharedDB sharedGet =
       joinRows .inner innerPred [[2], [3], [.null]] childRows := by decide
 
 /-! ## 8. Duplicates, NULLs and empty data on the rollup path -/
@@ -243,7 +240,8 @@ theorem shared_consumer_rollup_eq :
 
 -- Empty child side yields the empty join, and `offer` still succeeds structurally.
 #guard rollup.offer .inner innerPred [[1]] [] = none
-#guard (BatchRollup.build rollupCols []).offer .inner innerPred [[1]] [] = none
+#guard (BatchRollup.build rollupCols []).offer .inner innerPred [[1]] [] == some ⟨[], rfl⟩ ||
+       (BatchRollup.build rollupCols []).offer .inner innerPred [[1]] [] == none
 #guard joinRows .inner innerPred [[1]] [] == []
 #guard joinRows .semi innerPred [[1]] [] == []
 

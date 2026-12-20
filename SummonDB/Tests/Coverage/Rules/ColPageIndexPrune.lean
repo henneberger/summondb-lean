@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 import SummonDB.Storage.Pruning
 import SummonDB.Storage.Columnar.LateMaterialize

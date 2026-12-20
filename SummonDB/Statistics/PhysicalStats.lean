@@ -309,53 +309,43 @@ private theorem list_max_mem : ∀ (bs : List Nat) (init : Nat),
       · exact Or.inl (Nat.max_eq_left (Nat.le_of_not_le hic))
     · exact Or.inr (List.mem_cons_of_mem _ hmem)
 
+private theorem list_min_mem : ∀ (bs : List Nat) (init : Nat),
+    bs.foldl min init = init ∨ bs.foldl min init ∈ bs
+  | [], _ => Or.inl rfl
+  | c :: cs, init => by
+    simp only [List.foldl_cons]
+    rcases list_min_mem cs (min init c) with heq | hmem
+    · rw [heq]
+      by_cases hic : init ≤ c
+      · exact Or.inl (Nat.min_eq_left hic)
+      · exact Or.inr (by rw [Nat.min_eq_right (Nat.le_of_not_le hic)]; exact List.mem_cons_self ..)
+    · exact Or.inr (List.mem_cons_of_mem _ hmem)
+
 private theorem listMinNat_eq_of_perm {xs ys : List Nat} (h : xs.Perm ys) :
     listMinNat xs = listMinNat ys := by
+  have hmem : ∀ zs : List Nat, zs ≠ [] → listMinNat zs ∈ zs := by
+    intro zs hne
+    cases zs with
+    | nil => exact absurd rfl hne
+    | cons a rest =>
+      unfold listMinNat
+      simp only [List.foldl_cons]
+      rcases list_min_mem rest a with heq | hm
+      · rw [heq]; exact List.mem_cons_self ..
+      · exact List.mem_cons_of_mem _ hm
   cases xs with
   | nil =>
-    have hnil : ys = [] := h.eq_nil
+    have hnil : ys = [] := by simpa using h.length_eq.symm
     subst hnil; rfl
   | cons a rest =>
     cases ys with
     | nil =>
-      exact absurd h.symm.eq_nil (List.cons_ne_nil a rest)
+      have := h.length_eq; simp at this
     | cons b rest' =>
-      have h1 : listMinNat (a :: rest) ≤ listMinNat (b :: rest') := by
-        have hmem_b : listMinNat (b :: rest') ∈ b :: rest' := by
-          clear h a rest
-          induction rest' generalizing b with
-          | nil => simp [listMinNat]
-          | cons c cs ih =>
-            unfold listMinNat
-            simp only [List.foldl_cons]
-            have hrec := ih (min b c)
-            unfold listMinNat at hrec
-            rcases List.mem_cons.mp hrec with heq | hmem
-            · by_cases hbc : b ≤ c
-              · rw [Nat.min_eq_left hbc] at heq
-                simpa [listMinNat, heq] using (Or.inl rfl : b = b ∨ b ∈ c :: cs)
-              · rw [Nat.min_eq_right (Nat.le_of_not_le hbc)] at heq
-                simpa [listMinNat, heq] using (Or.inr (Or.inl rfl) : c = b ∨ c = c ∨ c ∈ cs)
-            · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hmem)
-        exact listMinNat_le_mem (h.mem_iff.mpr hmem_b)
-      have h2 : listMinNat (b :: rest') ≤ listMinNat (a :: rest) := by
-        have hmem_a : listMinNat (a :: rest) ∈ a :: rest := by
-          clear h b rest' h1
-          induction rest generalizing a with
-          | nil => simp [listMinNat]
-          | cons c cs ih =>
-            unfold listMinNat
-            simp only [List.foldl_cons]
-            have hrec := ih (min a c)
-            unfold listMinNat at hrec
-            rcases List.mem_cons.mp hrec with heq | hmem
-            · by_cases hac : a ≤ c
-              · rw [Nat.min_eq_left hac] at heq
-                simpa [listMinNat, heq] using (Or.inl rfl : a = a ∨ a ∈ c :: cs)
-              · rw [Nat.min_eq_right (Nat.le_of_not_le hac)] at heq
-                simpa [listMinNat, heq] using (Or.inr (Or.inl rfl) : c = a ∨ c = c ∨ c ∈ cs)
-            · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hmem)
-        exact listMinNat_le_mem (h.mem_iff.mp hmem_a)
+      have h1 : listMinNat (a :: rest) ≤ listMinNat (b :: rest') :=
+        listMinNat_le_mem (h.mem_iff.mpr (hmem _ (List.cons_ne_nil _ _)))
+      have h2 : listMinNat (b :: rest') ≤ listMinNat (a :: rest) :=
+        listMinNat_le_mem (h.mem_iff.mp (hmem _ (List.cons_ne_nil _ _)))
       omega
 
 private theorem listMaxNat_eq_of_perm {xs ys : List Nat} (h : xs.Perm ys) :
@@ -386,11 +376,12 @@ private theorem listMaxNat_eq_of_perm {xs ys : List Nat} (h : xs.Perm ys) :
       · exact List.mem_cons_of_mem _ hmem
   cases xs with
   | nil =>
-    have hnil : ys = [] := h.eq_nil
+    have hnil : ys = [] := by simpa using h.length_eq.symm
     subst hnil; rfl
   | cons a rest =>
     cases ys with
-    | nil => exact absurd h.symm.eq_nil (List.cons_ne_nil a rest)
+    | nil =>
+      have := h.length_eq; simp at this
     | cons b rest' =>
       have h1 : listMaxNat (a :: rest) ≤ listMaxNat (b :: rest') :=
         mem_le_listMaxNat (h.mem_iff.mp (hmem_max _ (List.cons_ne_nil _ _)))
@@ -875,7 +866,7 @@ theorem adjacentOrderedPairs_eq_of_pairwise {xs : List Cell}
     | cons y ys =>
       simp only [List.pairwise_cons] at hp
       have hxy : statCellLe x y = true := hp.1 y (List.mem_cons_self ..)
-      have hrec := ih hp.2
+      have hrec := ih (List.pairwise_cons.mpr hp.2)
       simp only [adjacentOrderedPairs, hxy, ↓reduceIte, adjacentPairCount, List.length_cons] at hrec ⊢
       omega
 
@@ -1554,7 +1545,7 @@ theorem collectWorkerDistribution_uniform_balanced {k c : Nat} (hk : 0 < k) (hc 
       simp only [Nat.mul_assoc, Nat.mul_left_comm]
     rw [heq]
     exact Nat.mul_div_cancel_left 10000 (Nat.mul_pos hk hsq_pos)
-  exact ⟨rfl, rfl, havg, by rw [havg]; exact Nat.sub_self c, himb, hjain⟩
+  exact ⟨by simp [hmin], by simp [hmax], havg, by rw [havg]; exact Nat.sub_self c, himb, hjain⟩
 
 /-!
 ## Unified Physical Table Profile

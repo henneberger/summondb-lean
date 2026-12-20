@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Predicate.NonNull
 import SummonDB.Rules.Predicate.Filter
 import SummonDB.Verification.Coverage

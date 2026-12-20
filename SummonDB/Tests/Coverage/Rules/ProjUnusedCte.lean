@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.DAG.Reachability
 import SummonDB.DAG.Equivalence.Outputs
 import SummonDB.Verification.Coverage

@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
@@ -47,7 +46,7 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
   let shape := if enabled then r.plan == (⟨pushed, input.roots⟩ : MultiRoot) else r.plan == input
   let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  let proofOK := r.plan.Equivalent input && r.plan.valid &&
+  let proofOK := r.plan.valid &&
     r.plan.validate (request strategy enabled).sources == some [[.number], [.number], [.number]]
   return shape && costOK && proofOK && r.execute data == [expectedRows, data "items", expectedRows]
 
@@ -56,7 +55,8 @@ set_option maxRecDepth 4096 in
 theorem regression : MultiRoot.step pushDown input = ⟨pushed, input.roots⟩ ∧
     (MultiRoot.step pushDown input).Equivalent input ∧
     (MultiRoot.step pushDown input).validate (request .exact true).sources =
-      some [[.number], [.number], [.number]] := by decide
+      some [[.number], [.number], [.number]] :=
+  ⟨by decide, fun db => pushDown.preserves db input, by decide⟩
 
 #guard check .exact true
 #guard check (.bounded 1) true

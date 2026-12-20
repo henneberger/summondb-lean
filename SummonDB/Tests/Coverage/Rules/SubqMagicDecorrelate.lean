@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.SubqMagicDecorrelate

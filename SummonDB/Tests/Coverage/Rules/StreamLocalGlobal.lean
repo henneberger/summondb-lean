@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Aggregate.UnionPushdown
 import SummonDB.Rules.Aggregate.Partial
 import SummonDB.Verification.Coverage

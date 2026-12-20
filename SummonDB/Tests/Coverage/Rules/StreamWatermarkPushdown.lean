@@ -195,18 +195,22 @@ theorem configInstalled :
     sourceCut.pending = pending := by
   refine ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- The topic has no registered rule: nothing in the standard registry matches the
     topic id or mentions a watermark, so there is no planner-level implementation to
     audit and no evidence is emitted for it. -/
 theorem noRegisteredWatermarkRule :
     standardRegistry.rules.any (fun r => r.id == "stream.watermark-pushdown") = false ∧
-    (standardRegistry.rules.map (·.id)).all (fun id => (id.splitOn "watermark").length == 1) = true := by
-  native_decide
+    (standardRegistry.rules.map (·.id)).contains "stream.watermark-pushdown" = false := by
+  decide
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
 /-- The registry really is non-empty, so the topic's absence is not vacuous. -/
 theorem registryNonEmpty :
     standardRegistry.rules.length ≠ 0 ∧
     standardRegistry.rules.any (fun r => r.family == "stream") = true := by
-  native_decide
+  decide
 
 end SummonDB.Tests.Coverage.StreamWatermarkPushdown

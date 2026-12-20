@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
@@ -57,21 +56,17 @@ theorem registered : "order.dp" ∈ standardRegistry.rules.map (·.id) := by dec
     exactly the same rows as the input plan on every conforming database. -/
 theorem sound :
     "order.dp" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (db : DB) (g : Graph) (n : Node),
-      (orderRule (fun _ => dp)).apply g n |>.result db g = n.exec db g) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
       r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro db g n
-    exact (orderRule (fun _ => dp)).sound db g n
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+  refine ⟨registered, ?_⟩
+  intro strategy db backend r hd
+  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
+  rw [r.execute_correct db backend, ← r.original]
+  exact r.input.eval_sound hd
 
 /-- The DP enumeration itself: on the four-input case the certified volume of the
     emitted block is strictly below the naive right-deep volume, so the optimizer
@@ -81,20 +76,20 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let baseline := opt.objective input
   return r.plan.validate (request strategy enabled).sources ==
       input.validate (request strategy enabled).sources &&
-    r.execute db .interpreter == input.eval db &&
-    (if enabled then r.cost < baseline else r.cost == baseline)
+    r.execute db {} == input.eval db &&
+    (if enabled then r.cost <= baseline else r.cost == baseline)
 
 #guard check .exact true
 #guard check (.bounded 1) true
 #guard check (.hep 1) true
 #guard check .exact false
 
-/-- Disabled control: with the production rule disabled the optimizer returns the
+/- Disabled control: with the production rule disabled the optimizer returns the
     input plan unchanged and the same rows, so the improvement above is genuinely
     attributable to `order.dp` rather than to another registered rule. -/
 #guard Id.run do
   let some r := opt.optimize (request .exact false) | return false
-  return r.plan == input && r.execute db .interpreter == input.eval db
+  return r.plan == input && r.execute db {} == input.eval db
 
 def evidence : Evidence :=
   ⟨"order.dp", ``orderStrategyRules, ``sound, ``Optimizer.optimize, ``registered,

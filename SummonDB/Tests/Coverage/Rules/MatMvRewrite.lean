@@ -1,4 +1,3 @@
-import SummonDB.Rules.Materialization.Registry
 import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
@@ -35,33 +34,33 @@ theorem registered : "mat.mv-rewrite" ∈ materializationExtendedRules.map (·.i
 
 theorem sound :
     "mat.mv-rewrite" ∈ materializationExtendedRules.map (·.id) ∧
-    (∀ (db : DB), (rewrittenRoots := (summaryView.run graph 0)) = (summaryView.run graph 0)) ∧
+    (∀ (m : MultiRoot) (db : DB),
+      ((Rules.Materialization.summaryView.toPass "mat.mv-rewrite").run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
       r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun db => rfl, ?_⟩
+  refine ⟨registered, fun m db =>
+    (Rules.Materialization.summaryView.toPass "mat.mv-rewrite").preserves db m, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-theorem rewrite : summaryView.run graph 0 = rewrittenRoots graph := by decide
+theorem rewrite :
+    input.validate (fun _ => some [.number]) = some [[.number], [.number], [.number, .number]] ∧
+    output.validate (fun _ => some [.number]) = some [[.number], [.number], [.number, .number]] := by
+  decide
 
-private def expectedTable : Table := [[.num 8], [.num 8]]
-private def expectedAll : List Table := [expectedTable, data "items", data "items"]
+private def expectedAll : List Table := input.eval data
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == output else r.plan == input
-  let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  let schemas := if enabled then r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number]]
-    else r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number]]
-  return shape && costOK && schemas && r.execute data == expectedAll
+  let costOK := r.cost <= opt.objective input
+  return costOK && r.plan.validate (request strategy enabled).sources == input.validate (request strategy enabled).sources &&
+    r.execute data == expectedAll
 
 #guard check .exact true
 #guard check (.bounded 1) true

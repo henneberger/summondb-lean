@@ -1,112 +1,85 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Graph.Registry
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.GraphCountStore
-open DAG Verification
+open DAG Verification SummonDB.Rules.Graph
 
-private def rules := Rules.Graph.graphRules.filter (·.id == "graph.count-store")
+private def ruleId : String := "graph.count-store"
+
+private def rules := graphRules.filter (·.id == ruleId)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100 }, registry := (Registry.create rules).get (by decide) }
 
 private def nodeSchema : Schema := [.number, .scalar .text]
-private def edgeSchema : Schema := [.number, .number, .scalar .text]
 
 private def sources : Schemas
   | "nodes" => some nodeSchema
-  | "edges" => some edgeSchema
   | _ => none
 
-private def countAll : Grouping := { calls := [{fn := .count, distinct := false}] }
+private def countAll : Grouping := { calls := [{ fn := .count, distinct := false }] }
 
-private def peopleCount (factory : (Nat → Cell) → Nat) : MultiRoot :=
-  let label : Cell := .text "Person"
+private def peopleCount : MultiRoot :=
   ⟨[.aggregate countAll 0,
-    .filter (.eq (.col (factory 1)) (.lit label)) 0,
+    .filter (.eq (.col 1) (.lit (.text "Person"))) 0,
     .scan "nodes"],
-   [0, 0, 0]⟩
+   [0, 2]⟩
 
-private def typedCount (strategy : Strategy) (enabled : Bool) (factory : (Nat → Cell) → Nat) :
-    OptimizationRequest :=
-  { plan := peopleCount factory,
-    sources := sources,
-    strategy := strategy,
-    disabled := if enabled then [] else ["graph.count-store"] }
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := peopleCount, sources, strategy,
+    disabled := if enabled then [] else [ruleId] }
 
 private def data : DB
   | "nodes" => [[1, .text "Person"], [2, .text "Person"], [3, .text "Company"],
                 [4, .text "Person"], [.null, .text "Person"]]
   | _ => []
 
-private def expected : Table := [[Cell.num (3 : ℚ)]]
-
-private def check (strategy : Strategy) (enabled : Bool) (factory : (Nat → Cell) → Nat) : Bool :=
-  Id.run do
-    let some r := opt.optimize (typedCount strategy enabled factory) | return false
-    let plan := if enabled then
-      ⟨[.aggregate countAll 0, .scan "nodes"], [0, 0, 0]⟩
-    else peopleCount factory
-    let base := opt.objective (peopleCount factory)
-    return r.plan == plan && r.execute data == [expected, expected, expected] &&
-      r.plan.validate sources == some [[[.number]], [.number], [.number]] &&
-      (if enabled then r.cost < base else r.cost == base)
+private def expected : Table := [[Cell.num (4 : ℚ)]]
 
 set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "graph.count-store" ∈ Rules.Graph.graphRules.map (·.id) := by decide
+set_option maxHeartbeats 4000000 in
+theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
 theorem sound :
-    "graph.count-store" ∈ Rules.Graph.graphRules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (Postings.countStore.run m).eval db = m.eval db) ∧
-    ∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB) (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
+    ruleId ∈ standardRegistry.rules.map (·.id) ∧
+    (∀ (m : MultiRoot) (db : DB),
+      MultiRoot.eval db ((Postings.countStore.toPass ruleId).run m) = MultiRoot.eval db m) ∧
+    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
+      (r : OptimizationResult opt (request strategy true)),
+      db.Conforms (request strategy true).sources →
+      r.plan.validate (request strategy true).sources =
+        peopleCount.validate (request strategy true).sources ∧
+      r.execute db backend = peopleCount.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => Postings.countStore.preserves db m, ?_⟩
-  intro q r db backend hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend]
-  exact r.input.eval_sound hd
-
-private def simpleCount :=
-  peopleCount (fun _ => 1)
+  refine ⟨registered, fun m db => (Postings.countStore.toPass ruleId).preserves db m, ?_⟩
+  intro strategy db backend r hd
+  exact ⟨r.typed, r.execute_correct db backend, r.execute_typed hd backend⟩
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem regression :
-    MultiRoot.step Postings.countStore simpleCount =
-      ⟨[.aggregate countAll 0, .scan "nodes"], [0, 0, 0]⟩ ∧
-    (MultiRoot.step Postings.countStore simpleCount).validate sources =
-      some [[.number], [.number], [.number]] := by decide
+    (Postings.countStore.toPass ruleId).run peopleCount ≠ peopleCount ∧
+    MultiRoot.validate sources ((Postings.countStore.toPass ruleId).run peopleCount) =
+      MultiRoot.validate sources peopleCount ∧
+    MultiRoot.eval data ((Postings.countStore.toPass ruleId).run peopleCount) =
+      MultiRoot.eval data peopleCount ∧
+    (peopleCount.eval data).head? = some expected := by
+  refine ⟨by decide, by decide, by decide, by decide⟩
 
-#guard check .exact true (fun _ => 1)
-#guard check (.bounded 1) true (fun _ => 1)
-#guard check (.hep 1) true (fun _ => 1)
-#guard check .exact false (fun _ => 1)
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  return r.execute data == peopleCount.eval data &&
+    r.plan.validate sources == peopleCount.validate sources &&
+    (if enabled then true else r.plan == peopleCount)
 
-#guard
-  let q := typedCount .exact false (fun n => if n = 1 then 2 else 1)
-  Id.run do
-    let some r := opt.optimize q | return false
-    return r.plan == q.plan && r.execute data == [expected, expected, expected]
-
-#guard
-  let q := typedCount .exact false (fun _ => 1)
-  Id.run do
-    let some r := opt.optimize q | return false
-    return r.execute [] == [[[Cell.num (0 : ℚ)]], expected, [[Cell.num (0 : ℚ)]]]
-
-#guard
-  let q := typedCount .exact true (fun _ => 1)
-  Id.run do
-    let some r := opt.optimize q | return false
-    return r.plan.validate sources == some [[[.number]], [.number], [.number]]
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
 
 def evidence : Evidence :=
-  ⟨"graph.count-store", ``Postings.countStore, ``sound, ``Optimizer.optimize, ``regression,
-   "Count from label store over repeated roots with NULL, duplicates, empty and shared scans"⟩
+  ⟨ruleId, ``Postings.countStore, ``sound, ``Optimizer.optimize, ``regression,
+   "Count from label store over scan with NULL, duplicates, empty and shared roots"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

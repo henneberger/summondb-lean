@@ -9,10 +9,24 @@ variable {o : Optimizer} {q : OptimizationRequest} (r : OptimizationResult o q)
 def maintenanceModes : List DBSP.Mode :=
   r.plan.graph.zipIdx.map fun (n, i) => modeAt (o.maintenancePolicy r.policy) i n
 
+/-- Fallback operators force ordered reads of their inputs even for a delta-only sink. -/
+def maintenanceCoverage (ordered := false) : List DBSP.Coverage :=
+  let modes := r.maintenanceModes
+  let forced := modes.zipIdx.filterMap fun (m, i) => if m.isFallback then some i else none
+  let exactNodes := DAG.reachableFrom r.plan.graph (forced ++ if ordered then r.plan.roots else [])
+  modes.mapIdx fun i mode => mode.coverage (exactNodes.contains i)
+
+private def producerWidth (i : Nat) :=
+  ((r.selected.logical.output.analysis.schemaAt i).map List.length).getD 0
+
+def arrangementKeys := DBSP.arrangementKeys r.plan (o.maintenancePolicy r.policy) r.producerWidth
+
+def arrangements := DBSP.arrangements r.plan (o.maintenancePolicy r.policy) r.producerWidth
+
 def initStream (s : DB) (backend : Execution := {}) : State :=
   let ports := DAG.tabulateAt (fun i =>
     seedWith (backend.runNode r.policy i s)) r.plan.graph 0
-  ⟨s, DBSnapshot.ofDB s, ports, o.maintenancePolicy r.policy⟩
+  ⟨s, DBSnapshot.ofDB s, attach r.arrangements ports, o.maintenancePolicy r.policy⟩
 
 def maintain (s : State) (changes : DBDelta) := step r.plan s changes
 
@@ -34,7 +48,8 @@ theorem initStream_sound (s : DB)
       funext fun g => funext fun node => backend.runNode_correct _ _ _ g node
     rw [eq]
     rfl)]
-  exact init_sound r.plan s
+  exact ⟨⟨DBSnapshot.valid_ofDB s, fun _ => Snapshot.weight_ofTable _⟩,
+    fun i => attach_ready _ _ i (seeded s r.plan.graph i)⟩
 
 theorem materialized_correct {s : State} (hs : Sound r.plan s) :
     r.materialized s = q.plan.eval s.db :=

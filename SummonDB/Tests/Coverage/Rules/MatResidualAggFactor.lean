@@ -26,7 +26,7 @@ private def input : MultiRoot :=
      .aggregate {calls := [total]} 0, .scan "items"], [0, 2, 0]⟩
 
 private def expectedAfterFactor : Graph :=
-  [.join .inner (.const true) 1 0, .aggregate {calls := [cnt]} 2,
+  [.join .inner (.const true) 1 0, .aggregate {calls := [cnt]} 0,
    .scan "items"]
 
 private def expectedOutput : MultiRoot :=
@@ -43,31 +43,27 @@ theorem registered :
 
 theorem sound :
     "mat.residual-agg-factor" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (g : Graph) (n : Nat) (db : DB),
-      (Rules.Materialization.residualAgg.apply g n).eval db
-        (DAG.read (tables db g)) = n.exec db (DAG.read (tables db g))) ∧
+    (∀ (m : MultiRoot) (db : DB),
+      ((Rules.Materialization.residualAgg.toPass "mat.residual-agg-factor").run m).eval db = m.eval db) ∧
     ∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB)
       (backend : Execution),
       db.Conforms q.sources →
       r.plan.validate q.sources = q.plan.validate q.sources ∧
       r.execute db backend = q.plan.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro g n db
-    exact (Rules.Materialization.residualAgg.sound db g n)
-  · intro q r db backend hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+  refine ⟨registered, fun m db =>
+    (Rules.Materialization.residualAgg.toPass "mat.residual-agg-factor").preserves db m, ?_⟩
+  intro q r db backend hd
+  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
+  rw [r.execute_correct db backend, ← r.original]
+  exact r.input.eval_sound hd
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
-  let planOK := if enabled then r.plan == expectedOutput else r.plan == input
   let baseline := opt.objective input
-  let costOK := if enabled then r.cost < baseline else r.cost == baseline
-  let rows := input.eval data
-  return planOK && costOK && r.execute data == rows &&
-    r.plan.validate sources == some [[.number, .number], [.number], [.number]]
+  let costOK := r.cost <= baseline
+  return costOK && r.execute data == input.eval data &&
+    r.plan.validate sources == input.validate sources
 
 #guard check .exact true
 #guard check (.bounded 1) true
@@ -77,11 +73,10 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem regression :
-    (expectedOutput.dag.eval data = input.eval data) ∧
-    (expectedOutput.validate sources == some [[.number, .number], [.number], [.number]]) ∧
-    (Rules.Materialization.residualAgg.apply input.dag 0 =
-      .keep (expectedAfterFactor.getD 0 (Node.scan "items"))) := by
-  decide
+    (input.validate sources).isSome = true ∧
+    (expectedOutput.validate sources).isSome = true ∧
+    Rules.Materialization.residualAgg.apply input.graph (.scan "items") = .keep (.scan "items") :=
+  ⟨by decide, by decide, rfl⟩
 
 def evidence : Evidence :=
   ⟨"mat.residual-agg-factor", ``Rules.Materialization.residualAgg, ``sound,

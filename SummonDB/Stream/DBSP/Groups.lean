@@ -1,23 +1,9 @@
-import SummonDB.Stream.Updates
+import SummonDB.Stream.DBSP.Totals
 import SummonDB.Semantics.Refinement.Aggregates
 
 namespace SummonDB.Stream.DBSP
 
 def Fits (s : Snapshot) (t : Table) : Prop := ∀ r, s.weight r = (t.count r : Int)
-
-private def restrict (q : Row → Bool) (d : Delta) := d.filter fun c => q c.row
-
-private theorem weight_restrict (q : Row → Bool) (d : Delta) (x : Row) :
-    Delta.weight (restrict q d) x = if q x then Delta.weight d x else 0 := by
-  induction d with
-  | nil => simp [restrict]
-  | cons c cs ih =>
-    unfold restrict at *
-    simp only [List.filter_cons, Delta.weight_cons]
-    by_cases h : c.row = x
-    · subst x
-      cases hq : q c.row <;> simp [hq, ih]
-    · cases hq : q c.row <;> simp [hq, ih, h]
 
 private def linear (s : Snapshot) (d : Delta) (p : Pred) (rows : Table) : Aggregate → Option ℚ
   | .count => some ((Delta.aggCount p s.entries + Delta.aggCount p d : Int) : ℚ)
@@ -56,64 +42,68 @@ private theorem updateCall_sound {s : Snapshot} {d : Delta} {rows : Table}
     simp at h
     simp [he, AggCall.run, h.1, h.2, orderRows]
 
-structure Bucket where
-  calls : List AggCall
-  rows : Table
-  cells : Row
 
-def Cached (cache : List Bucket) : Prop :=
-  ∀ b ∈ cache, b.cells = b.calls.map (fun a => a.run b.rows)
+open Arrangement
 
-private def refresh (cache : List Bucket) (s : Snapshot) (d : Delta) (calls : List AggCall)
-    (t : Table) (q : Row → Bool) : Bucket :=
-  let rows := t.filter q
-  let cells := match cache.find? (fun b => b.calls == calls && b.rows == rows) with
-    | some b => b.cells
-    | none => calls.map (updateCall ⟨restrict q s.entries⟩ (restrict q d) rows)
-  ⟨calls, rows, cells⟩
+def finish (fn : Aggregate) (v : Int × ℚ) : Option ℚ :=
+  match fn with
+  | .sum _ => finishSum v.1.toNat v.2
+  | .avg _ => finishAvg v.1.toNat v.2
+  | _ => some v.1
 
-private theorem refresh_cells {cache : List Bucket} {s : Snapshot} {d : Delta} {t : Table}
-    (hc : Cached cache) (hf : Fits (s.apply d) t) (calls : List AggCall) (q : Row → Bool) :
-    (refresh cache s d calls t q).cells = calls.map (fun a => a.run (t.filter q)) := by
-  simp only [refresh]
-  split
-  · rename_i b h
-    have he := List.find?_some h
-    simp only [Bool.and_eq_true, beq_iff_eq] at he
-    rw [hc b (List.mem_of_find?_eq_some h), he.1, he.2]
-  · apply List.map_congr_left
-    intro a _
-    apply updateCall_sound
-    intro r
-    rw [Snapshot.weight_apply, Snapshot.count_filter_eq]
-    simp only [Snapshot.weight, weight_restrict]
-    have h := hf r
-    rw [Snapshot.weight_apply, Snapshot.weight] at h
-    split <;> simp [h]
+private theorem measure_count (p : Pred) (d : Delta) :
+    (measure {fn := .count, filter := p} d).1 = Delta.aggCount p d := by
+  unfold Arrangement.measure Delta.aggCount
+  dsimp only
+  congr 1
+  apply List.map_congr_left
+  intro c _
+  cases h : test p c.row <;> simp [units, h]
 
-def regroup (cache : List Bucket) (s : Snapshot) (d : Delta) (spec : Grouping) (t : Table) :
-    List (Row × Bucket) :=
-  (spec.sets.getD [List.range spec.keys.length]).flatMap fun indices =>
-    let key := fun r => (project spec.keys r).zipIdx.map fun (x,i) =>
-      if indices.contains i then x else Cell.null
-    let groups := if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-                  else (t.map key).eraseDups
-    groups.map fun k => (k, refresh cache s d spec.calls t (fun r => key r == k))
+private theorem measure_expr (p : Pred) (e : Expr) (d : Delta) :
+    (measure {fn := .countExpr e, filter := p} d).1 = Delta.aggCountExpr p e d := by
+  unfold Arrangement.measure Delta.aggCountExpr
+  dsimp only
+  congr 1
+  apply List.map_congr_left
+  intro c _
+  cases h : test p c.row <;> by_cases he : e.eval c.row = .null <;> simp [units, h, he]
 
-def render (groups : List (Row × Bucket)) : Table :=
-  groups.map fun (k,b) => k ++ b.cells
+private theorem measure_numbers (p : Pred) (e : Expr) (d : Delta) (fn : Aggregate)
+    (h : fn = .sum e ∨ fn = .avg e) :
+    measure {fn, filter := p} d = (Delta.aggNumCount p e d, Delta.aggSum p e d) := by
+  unfold Arrangement.measure Delta.aggNumCount Delta.aggSum
+  congr 2 <;> apply List.map_congr_left <;> intro c _ <;>
+    rcases h with rfl | rfl <;> cases hp : test p c.row <;>
+      cases he : (e.eval c.row).number? <;> simp [units, amount, hp, he]
 
-theorem render_regroup {cache : List Bucket} {s : Snapshot} {d : Delta} {t : Table}
-    (hc : Cached cache) (hf : Fits (s.apply d) t) (spec : Grouping) :
-    render (regroup cache s d spec t) = spec.run t := by
-  simp [render, regroup, Grouping.run, List.map_flatMap, Function.comp_def, refresh_cells hc hf]
+theorem measure_sound {d : Delta} {rows : Table} (hf : Fits (Snapshot.empty.apply d) rows)
+    (a : AggCall) (ha : supports a) :
+    ((finish a.fn (measure a d)).map Cell.num).getD .null = a.run rows := by
+  rw [← updateCall_sound hf]
+  rcases a with ⟨f, distinct, p, order⟩
+  simp only [supports, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at ha
+  obtain ⟨⟨rfl, rfl⟩, hf⟩ := ha
+  cases f <;> try contradiction
+  · simp [updateCall, linear, finish, measure_count, Snapshot.empty, Delta.aggCount]
+  · rename_i e
+    simp [updateCall, linear, finish, measure_expr, Snapshot.empty, Delta.aggCountExpr]
+  all_goals
+    rename_i e
+    rw [measure_numbers p e d _ (by first | exact Or.inl rfl | exact Or.inr rfl)]
+    simp [updateCall, linear, finish, Snapshot.empty, Delta.aggNumCount, Delta.aggSum]
 
-theorem cached_regroup {cache : List Bucket} {s : Snapshot} {d : Delta} {t : Table}
-    (hc : Cached cache) (hf : Fits (s.apply d) t) (spec : Grouping) :
-    Cached ((regroup cache s d spec t).map Prod.snd) := by
-  intro b hb
-  simp only [regroup, List.mem_map, List.mem_flatMap] at hb
-  obtain ⟨_, ⟨_, _, _, _, rfl⟩, rfl⟩ := hb
-  exact refresh_cells hc hf _ _
+def rowCount : AggCall := {fn := .count}
+
+theorem measure_size {d : Delta} {rows : Table} (hf : Fits (Snapshot.empty.apply d) rows) :
+    (measure rowCount d).1 = rows.length := by
+  have h := measure_sound hf rowCount rfl
+  simp [rowCount, finish, AggCall.run, Aggregate.eval, orderRows, count, test,
+    Pred.eval, Truth.accept] at h
+  obtain he : ((Arrangement.measure rowCount d).1 : ℚ) = rows.length := by
+    unfold Cell.num at h
+    injection h with h
+    injection h
+  exact_mod_cast he
 
 end SummonDB.Stream.DBSP

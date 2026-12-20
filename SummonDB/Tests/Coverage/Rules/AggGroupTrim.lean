@@ -40,8 +40,8 @@ private def trimmed : Table := topKSlice revDesc 0 2 localGroups
 -- Trimming strictly reduces the shipped table (2 rows out of 5).
 #guard trimmed.length == 2 && localGroups.length == 5 && trimmed.length < localGroups.length
 
--- A cap `M >= |table|` is a no-op (all 5 groups survive).
-#guard topKSlice revDesc 0 10 localGroups == localGroups
+-- A cap `M >= |table|` keeps all 5 groups, ordered by `rev DESC`.
+#guard topKSlice revDesc 0 10 localGroups == orderRows revDesc localGroups
 #guard (topKSlice revDesc 0 10 localGroups).length == 5
 
 -- A cap of 0 trims everything away.
@@ -61,10 +61,10 @@ private def dupVals : Table := [[1, 300], [2, 300], [3, 40]]
 #guard topKSlice revDesc 0 2 dupVals == [[1, 300], [2, 300]]
 #guard topKSlice revDesc 0 3 dupVals == [[1, 300], [2, 300], [3, 40]]
 
-/-- An empty input trims to the empty table for any cap. -/
+/- An empty input trims to the empty table for any cap. -/
 #guard topKSlice revDesc 0 3 ([] : Table) == ([] : Table)
 
-/-- The verified engine `boundedTopK` on a total preorder equals the take of the sort. -/
+/- The verified engine `boundedTopK` on a total preorder equals the take of the sort. -/
 #guard TopFetch.boundedTopK (· ≤ ·) 3 [5, 1, 4, 2, 3] == [1, 2, 3]
 #guard TopFetch.boundedTopK (· ≤ ·) 0 [1, 2, 3] == []
 #guard TopFetch.boundedTopK (· ≤ ·) 4 [1, 2, 3] == [1, 2, 3]

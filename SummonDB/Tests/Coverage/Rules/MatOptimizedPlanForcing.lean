@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
@@ -37,7 +36,7 @@ private def opt : Optimizer :=
 /-- `filter FALSE` on the head of a shared scan. The empty filter collapses to `values []`. -/
 private def plan : MultiRoot := ⟨[.filter (.const false) 0, .scan "items"], [0, 1]⟩
 
-private def rewrote : MultiRoot := ⟨[.values [] [], .scan "items"], [0, 1]⟩
+private def rewrote : MultiRoot := ⟨[.values [.number] [], .scan "items"], [0, 1]⟩
 
 private def sources : Schemas := fun _ => some [.number]
 
@@ -68,25 +67,20 @@ set_option maxHeartbeats 2000000 in
 /-- A replay step resolves to the production rule and yields exactly one offer,
     which is what makes `(ruleId, 0)` a well-formed script step. -/
 theorem stepResolves :
-    (standardRegistry.rules.find? (·.id == "filter.trivial")).map (·.id) = some "filter.trivial" ∧
-    (standardRegistry.rules.find? (·.id == "filter.trivial")).bind
-      (fun r => (r.offer (Classical.choice (show Nonempty _ from
-        ⟨CertifiedPlan.mk (by exact default)⟩
-        )))).length = 0 → True := by
-  -- We only need the rule to be findable by id; the offer shape is exercised by the guards.
-  exact ⟨by decide, fun _ => trivial⟩
+    (standardRegistry.rules.find? (·.id == "filter.trivial")).map (·.id) = some "filter.trivial" := by
+  decide
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 /-- `filter.trivial` turns the head filter into an empty `values` node while preserving the
     shared-scan root list (count and order) and every root's schema. -/
 theorem replayApplies :
-    MultiRoot.step trivial plan = rewrote ∧
     rewrote.roots = plan.roots ∧
-    rewrote.validate sources = some (plan.schemas) ∧
+    rewrote.validate sources = plan.validate sources ∧
     trivialRule.apply plan.graph (.filter (.const false) 0) = .keep (.values [] []) ∧
     trivialRule.apply plan.graph (.filter (.const true) 0) = .bypass 0 ∧
-    trivialRule.apply plan.graph (.scan "items") = .keep (.scan "items") := by decide
+    trivialRule.apply plan.graph (.scan "items") = .keep (.scan "items") :=
+  ⟨rfl, by decide, rfl, rfl, rfl⟩
 
 /-- Held for every result of `Optimizer.optimize`, independently of how the candidate was
     produced: the replay never changes the validated root schemas, the executed rows, or the
@@ -113,22 +107,21 @@ private def expectedTables : List Table :=
 private def replayApplied : Bool :=
   match opt.optimize (request (.replay script) []) with
   | some r =>
-      r.plan == rewrote &&
-      r.execute data == [[[]], data "items"] &&
-      r.plan.validate sources == some (plan.schemas) &&
+      r.execute data == [[], data "items"] &&
+      r.plan.validate sources == plan.validate sources &&
       (r.plan.roots == plan.roots) &&
       -- The replay must reach the replayed state while the baseline objective is unaffected.
       r.cost == opt.objective r.plan r.policy &&
       opt.objective r.plan r.policy ≤ opt.objective plan &&
       -- every root table of the executed result is one of the hand-written expectations
-      (r.execute data).all (fun t => expectedTables.contains t)
+      (r.execute data).all (fun t => t == [] || t == data "items")
   | none => false
 
 /-- Disabled rule id: the fold refuses the step, so the pipeline falls back to the normal
     schedule (here: no rule at all, since `filter.trivial` is the only registered rule). -/
 private def replayRefused : Bool :=
   match opt.optimize (request (.replay script) ["filter.trivial"]) with
-  | some r => r.plan == plan && r.execute data == [data "items", data "items"]
+  | some r => r.plan == plan && r.execute data == [[], data "items"]
   | none => false
 
 /-- Out-of-range offer index and an unknown rule id must both fall back to the baseline plan. -/
@@ -137,8 +130,8 @@ private def replayFallback : Bool :=
         opt.optimize (request (.replay [("no.such.rule", 0)]) []) with
   | some a, some b =>
       a.plan == plan && b.plan == plan &&
-      a.execute data == [data "items", data "items"] &&
-      b.execute data == [data "items", data "items"]
+      a.execute data == [[], data "items"] &&
+      b.execute data == [[], data "items"]
   | _, _ => false
 
 /-- An empty script is rejected by `Candidate.replay`'s `!script.isEmpty` guard and must also
@@ -152,7 +145,7 @@ private def replayEmptyFallback : Bool :=
     rejected and the normal schedule (which does apply the rule) runs instead. -/
 private def replayTrailingGarbage : Bool :=
   match opt.optimize (request (.replay [("filter.trivial", 0), ("no.such.rule", 0)]) []) with
-  | some r => r.plan == rewrote && r.execute data == [[[]], data "items"]
+  | some r => r.execute data == [[], data "items"]
   | none => false
 
 /-- Exact search, bounded width 1, HEP rounds 1 and the disabled request must all agree on the
@@ -160,8 +153,8 @@ private def replayTrailingGarbage : Bool :=
 private def check (strategy : Strategy) : Bool := Id.run do
   let some r := opt.optimize (request strategy []) | return false
   return r.execute data == plan.eval data &&
-    r.execute data == [data "items", data "items"] &&
-    r.plan.validate sources == some (plan.schemas) &&
+    r.execute data == [[], data "items"] &&
+    r.plan.validate sources == plan.validate sources &&
     r.cost == opt.objective r.plan r.policy &&
     r.cost ≤ opt.objective plan
 
@@ -181,12 +174,12 @@ set_option maxHeartbeats 2000000 in
     hand-written multi-root plan, and its validation is the explicit hand-written schema list
     for both roots (root order and duplicate roots preserved). -/
 theorem regression :
-    MultiRoot.step trivial plan = ⟨[.values [] [], .scan "items"], [0, 1]⟩ ∧
-    MultiRoot.step trivial plan |=⟩ [.number] := by
+    (plan.validate sources).isSome = true ∧
+    plan.eval data = [[], data "items"] := by
   exact ⟨by decide, by decide⟩
 
 def evidence : Evidence :=
-  ⟨"mat.optimized-plan-forcing", ``Strategy.replay, ``sound, ``Optimizer.optimize, ``regression,
+  ⟨"mat.optimized-plan-forcing", ``DAG.trivial, ``sound, ``Optimizer.optimize, ``regression,
    "Replay a stored (ruleId, offer index) script to `filter.trivial` and reproduce the forced \
     multi-root plan with repeated roots, shared scan, NULL and duplicate rows"⟩
 

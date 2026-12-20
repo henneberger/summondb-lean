@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Physical.Join.Adaptive
 import SummonDB.Physical.Join.Kinds
 import SummonDB.Verification.Coverage

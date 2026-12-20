@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 /-! ## `stream.append-only-promotion` — append-only promotion from CDC

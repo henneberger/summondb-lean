@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Graph.Registry
 import SummonDB.Rules.Graph.Traversal
 import SummonDB.Verification.Coverage

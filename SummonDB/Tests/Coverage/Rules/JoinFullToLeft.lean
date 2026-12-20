@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Join.OuterToInner
 import SummonDB.Verification.Coverage
 

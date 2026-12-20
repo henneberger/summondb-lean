@@ -12,7 +12,7 @@ structure Adaptive where
 
 namespace Adaptive
 
-private theorem matchingKeys (w : Nat) (p : Pred) (a b : Row)
+theorem matchingKeys (w : Nat) (p : Pred) (a b : Row)
     (ha : a.length = w) (hit : test p (a ++ b)) :
     let s := extractEquiSpec w p
     ∃ k, extractKey? s.leftCols a = some k ∧ extractKey? s.rightCols b = some k := by

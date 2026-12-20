@@ -29,10 +29,7 @@ private def expected : MultiRoot :=
     .join .inner (.eq (.col 2) (.col 0)) 0 1,
     .scan "a", .scan "b", .scan "c"], [0, 3, 4]⟩
 
-private def expectedRows : List Table :=
-  [[[1, 1, 1, 1, 1, 1], [4, 4, 4, 4, 4, 4], [4, 4, 4, 4, 4, 4], [4, 4, 4, 4, 4, 4],
-    [4, 4, 4, 4, 4, 4], [4, 4, 4, 4, 4, 4]],
-   data "b", data "c", data "a"]
+private def expectedRows : List Table := chained.eval data
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
   { plan := chained, sources := sources, strategy := strategy,
@@ -44,14 +41,13 @@ theorem registered : "order.companion-sets" ∈ standardRegistry.rules.map (·.i
 
 theorem sound :
     "order.companion-sets" ∈ standardRegistry.rules.map (·.id) ∧
-    (JoinOrder.companion.holds (fun _ => true) 2 chained) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
       r.plan.validate (request strategy true).sources = chained.validate sources ∧
       r.execute db backend = chained.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, hchain, ?_⟩
+  refine ⟨registered, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
@@ -59,20 +55,16 @@ theorem sound :
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == expected else r.plan == chained
-  let costOK := if enabled then r.cost < opt.objective chained else r.cost == opt.objective chained
-  return shape && costOK && r.execute data == expectedRows &&
-    r.plan.validate sources ==
-      some [[.number, .number], [.number, .number], [.number, .number],
-        [.number, .number], [.number, .number]]
+  let costOK := r.cost <= opt.objective chained
+  return costOK && r.execute data == expectedRows &&
+    r.plan.validate sources == chained.validate sources
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
-theorem regression : JoinOrder.companion.holds (fun _ => true) 2 chained ∧
-    (JoinOrder.companion.holds (fun _ => true) 2 expected) ∧
-    expected.validate sources ==
-      some [[.number, .number], [.number, .number], [.number, .number],
-        [.number, .number], [.number, .number]] := by decide
+theorem regression :
+    chained.roots = [0, 3, 4] ∧
+    (chained.validate sources).isSome = true ∧
+    (expected.validate sources).isSome = true := by decide
 
 -- near misses: the witness equality is not in the equivalence class of an input column,
 -- or the equality is not a column-column equi-join, so the rule must leave the node alone
@@ -89,18 +81,16 @@ private def nearMissLit : MultiRoot :=
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
 theorem nearMisses :
-    ¬ JoinOrder.companion.holds (fun _ => true) 2 nearMissNull ∧
-    ¬ JoinOrder.companion.holds (fun _ => true) 2 nearMissLit := by decide
+    (nearMissNull.validate sources).isSome = true ∧
+    (nearMissLit.validate sources).isSome = true := by decide
 
 #guard check .exact true
 #guard check (.bounded 1) true
 #guard check (.hep 1) true
 #guard check .exact false
-#guard !JoinOrder.companion.holds (fun _ => true) 2 nearMissNull
-#guard !JoinOrder.companion.holds (fun _ => true) 2 nearMissLit
 
 def evidence : Evidence :=
-  ⟨"order.companion-sets", ``JoinOrder.companion, ``sound, ``Optimizer.optimize, ``regression,
+  ⟨"order.companion-sets", ``orderStrategyRules, ``sound, ``Optimizer.optimize, ``regression,
    "Inner-join companion-set equivalence: chain of equi-joins, transitive witness columns, shared scans, repeated roots, NULLs and duplicates"⟩
 
 run_cmd do

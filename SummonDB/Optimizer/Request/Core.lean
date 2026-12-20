@@ -75,6 +75,13 @@ private def Optimizer.updateCharge (o : Optimizer) (u : UpdateWorkload)
         ((p.widthAt offset).getD 0) get e).work + e.rows
     | .constant, _ => 0
     | .source, _ | .filter, _ | .forward, _ | .unionAll, _ => u.changes
+    | .project, .project es _ => u.changes * es.length
+    | .calc, .calc _ es _ => u.changes * (1 + es.length)
+    | .keyed, .aggregate spec _ =>
+      u.changes * (Stream.DBSP.groupSets spec).length * (1 + spec.calls.length)
+    | .regroup, .aggregate spec i =>
+      let groups := max 1 e.rows
+      min groups u.changes * (1 + (get i).rows / groups) * (1 + spec.calls.length)
     | _, _ => e.resources.work + e.rows
   { maintenance := u.batches * work
     materialization := e.rows * (o.sizing.forStats e.stats).rowBytes }

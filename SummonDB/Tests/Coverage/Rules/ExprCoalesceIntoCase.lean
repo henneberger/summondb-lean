@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Rules.Expression.Normalize
 import SummonDB.Verification.Coverage
 

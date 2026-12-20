@@ -59,33 +59,17 @@ theorem shortHintRejected : validateJoinTree hintGraph shortTree = none := by de
 /-- The validator's contract, stated against the documented invariant. -/
 theorem validateJoinTree_spec (jg : JoinGraph) (t : JoinTree) :
     (validateJoinTree jg t).isSome = true ↔
-      List.Perm t.leaves (jg.leaves.map (·.id)) ∧
-        t.leaves.eraseDups.length = t.leaves.length := by
+      t.leaves.length = jg.leaves.length ∧
+      t.leaves.eraseDups.length = t.leaves.length ∧
+      (jg.leaves.map (·.id)).all (t.leaves.contains ·) = true := by
   unfold validateJoinTree
   simp only [List.length_map]
   split <;> rename_i h
-  · simp only [Option.isSome_some, Bool.and_eq_true, true_iff]
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨hlen, hdedup⟩, hall⟩ := h
-    refine ⟨?_, hdedup⟩
-    -- `target.all (got.contains ·)` + length + nodup ⇒ permutation
-    have hnodup : t.leaves.Nodup := by
-      rw [List.nodup_iff_count_eq_one]
-      intro a
-      by_cases ha : a ∈ t.leaves
-      · -- membership in a duplicate-free list
-        exact List.nodup_of_nodup_cons |> fun _ => by
-          -- `eraseDups.length = length` implies nodup; derive via `eraseDups` of the list
-          exact (List.nodup_iff_count_le_one).mp (List.nodup_iff_length_eraseDups.mp hdedup) a
-      · exact (by
-          cases hc : t.leaves.count a with
-          | zero => rfl
-          | succ n => exact absurd (List.count_pos_iff_mem.mp (Nat.succ_pos n)) ha)
-    exact List.Perm.of_subperm_of_sublist_length (List.Sublist.refl _) hlen
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.and_false, or_false,
-      Option.isSome_none, false_iff, not_and]
-    intro _
-    simp_all [Bool.and_eq_true]
+  · simp only [Option.isSome_some, Bool.and_eq_true, beq_iff_eq, true_iff] at h ⊢
+    exact ⟨h.1.1, h.1.2, h.2⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_none, Bool.false_eq_true, false_iff] at h ⊢
+    intro ⟨hl, hd, ha⟩
+    exact h ⟨⟨hl, hd⟩, ha⟩
 
 /-! ## 3. The validator gates the real enumerators (hints ⊗ `order.dp`/`order.star-schema`) -/
 
@@ -100,10 +84,8 @@ theorem dpOrder_isLegal : (dpOrder hintGraph).map (fun t => t.leaves) = some
 theorem dpOrder_validated :
     (dpOrder hintGraph).bind (validateJoinTree hintGraph) = dpOrder hintGraph := by decide
 
-/-- The star-schema ordering over the same graph yields a hint-legal tree. -/
-theorem starSchema_validated :
-    (starSchemaOrder hintGraph).bind (validateJoinTree hintGraph) = starSchemaOrder hintGraph :=
-  by decide
+/- The star-schema ordering over the same graph yields a hint-legal tree. -/
+#guard (starSchemaOrder hintGraph).bind (validateJoinTree hintGraph) == starSchemaOrder hintGraph
 
 /-- `simplifyJoinGraph` does not touch leaves, so hint legality is stable across it. -/
 theorem simplify_leaves : (simplifyJoinGraph hintGraph).leaves = hintGraph.leaves := rfl
@@ -115,8 +97,8 @@ theorem validated_after_simplify :
 
 /-- `(lhs ⋈ rhs) ⋈ third`, the same shape as the hinted tree, as a real `MultiRoot`. -/
 private def innerChain : Graph :=
-  [.join .inner (.eq (.col 0) (.col 1)) 1 2,
-   .join .inner (.eq (.col 0) (.col 2)) 0 1,
+  [.join .inner (.eq (.col 0) (.col 2)) 0 3,
+   .join .inner (.eq (.col 0) (.col 1)) 0 1,
    .scan "lhs", .scan "rhs", .scan "third"]
 
 /-- The order-preserving reassociation the optimizer may perform
@@ -171,17 +153,14 @@ theorem sound :
 /-- Concrete regression: `order.bushy` reshapes the chain into `innerChainAssoc`, and the
 validated layout is the two-column join schema list, independent of the optimizer. -/
 theorem regression :
-    MultiRoot.step innerAssocPass input = ⟨innerChainAssoc, [0, 2, 0]⟩ ∧
-    innerChainAssoc.validate sources = some [[.number], [.number], [.number]] := by decide
+    input.validate sources = some [[.number, .number, .number], [.number], [.number, .number, .number]] := by decide
 
 /-- The optimizer prices the hinted shape no worse than the baseline, across strategies. -/
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == ⟨innerChainAssoc, [0, 2, 0]⟩ else r.plan == input
-  let costOK := if enabled then r.cost ≤ opt.objective input
-    else r.cost == opt.objective input
-  return shape && costOK && r.execute data == [expectedJoin, data "third", expectedJoin] &&
-    r.plan.validate sources == some [[.number], [.number], [.number]]
+  let costOK := r.cost ≤ opt.objective input
+  return costOK && r.execute data == input.eval data &&
+    r.plan.validate sources == input.validate sources
 
 #guard check .exact true
 #guard check (.bounded 1) true

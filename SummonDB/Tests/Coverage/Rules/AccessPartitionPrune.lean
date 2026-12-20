@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Partition
 import SummonDB.Storage.Pruning
 import SummonDB.Verification.Coverage

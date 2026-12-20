@@ -1,4 +1,5 @@
 import SummonDB.Statistics.Provider.Keys
+import SummonDB.Statistics.Provider.Storage
 import SummonDB.Metadata.Width
 
 namespace SummonDB.Statistics
@@ -72,13 +73,43 @@ def StatsProvider.predicted (sp : StatsProvider) (s : Stats) (get : Nat → Plan
       (sp.joinRows? s (get i) (get j) k p).getD fallback
     | _ => fallback
 
+private def mergeChanges (obs : ObservedCost) (chg? : Option Changes) : ObservedCost :=
+  match chg? with
+  | none => obs
+  | some c => { obs with stateBytes := c.peak, changes := c.maintenance }
+
 def StatsProvider.planStep (sp : StatsProvider) (s : Stats) (get : Nat → PlanStats)
     (n : Node) (fallback : Nat) : PlanStats :=
   let e := sp.layout get n
   let bytes := match e.rowBytes with
     | some b => some b
     | none => sp.bytes? e
-  { e with rows := sp.predicted s get n fallback, rowBytes := bytes }
+  let rows := sp.predicted s get n fallback
+  let base : PlanStats := { e with rows := rows, rowBytes := bytes }
+  let chg? := sp.changes n []
+  match n with
+  | .scan name =>
+    let obs := match (sp.access name (.const true)).map readCost with
+      | some o => mergeChanges o chg?
+      | none => mergeChanges base.observed chg?
+    { base with
+      sample := sp.sample name
+      uncertainty := sp.uncertainty name
+      observed := obs }
+  | .filter p i | .calc p _ i =>
+    let sample := (get i).sample.map fun smp =>
+      { smp with data := smp.data.filter (test p) }
+    let obs := match sourcePredicate (get i) p with
+      | some (name, q) =>
+        match (sp.access name q).map readCost with
+        | some o => mergeChanges o chg?
+        | none => mergeChanges base.observed chg?
+      | none => mergeChanges base.observed chg?
+    { base with
+      sample := sample
+      observed := obs }
+  | _ =>
+    { base with observed := mergeChanges base.observed chg? }
 
 theorem StatsProvider.planStep_filter_le (sp : StatsProvider) (s : Stats)
     (get : Nat → PlanStats) (p : Pred) (i fallback : Nat)

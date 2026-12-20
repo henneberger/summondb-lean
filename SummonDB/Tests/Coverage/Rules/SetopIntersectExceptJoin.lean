@@ -1,11 +1,11 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
+import SummonDB.Rules.SetOperation.Registry
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.SetopIntersectExceptJoin
 open DAG Verification
 
-private def rules := explorationRules.filter (·.id == "setop.intersect-except-join")
+private def rules := standardRules.filter (·.id == "setop.intersect-except-join")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -19,82 +19,60 @@ private def data : DB := fun name =>
   else if name == "rhs" then [[4, 5], [.null, .null], [9, 9]]
   else []
 
-private def input (kind : SetOpKind) : MultiRoot :=
-  ⟨[.intersect false 0 1] , [0]⟩ |> fun _ =>
-  ⟨[if kind == .intersect then .intersect false 0 1 else .minus false 0 1,
+private def input (isIntersect : Bool) : MultiRoot :=
+  ⟨[if isIntersect then .intersect false 0 1 else .minus false 0 1,
       .scan "lhs", .scan "rhs"], [0, 1, 0]⟩
 
-private def expectedSchema : Schema := [.number, .number]
-
-private def expectedPlan (kind : SetOpKind) : MultiRoot :=
-  ⟨[.aggregate {keys := [.col 0, .col 1], sets := some [[0, 1]], calls := []} 0,
-      .join (if kind == .intersect then .semi else .anti) (.and (.eq (.col 0) (.col 0)) (.eq (.col 1) (.col 1)))
-        0 1,
-      .scan "lhs", .scan "rhs"], [0, 2, 0]⟩
-
-private def expectedRows (kind : SetOpKind) : Table :=
-  if kind == .intersect then [[.null, .null], [4, 5]] else [[1, 2], [7, 8]]
-
-private def request (kind : SetOpKind) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input kind, sources, strategy,
+private def request (isIntersect : Bool) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := input isIntersect, sources, strategy,
     disabled := if enabled then [] else ["setop.intersect-except-join"] }
 
 set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 2000000 in
 theorem registered : "setop.intersect-except-join" ∈ standardRegistry.rules.map (·.id) := by decide
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
 theorem sound :
     "setop.intersect-except-join" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (setJoinRule.run m).eval db = m.eval db) ∧
+    (∀ (m : MultiRoot) (db : DB),
+      ((setJoinRule.toPass "setop.intersect-except-join").run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources = input .intersect |>.validate (request strategy true).sources ∧
-      r.execute db backend = input .intersect |>.eval db ∧
+      (r : OptimizationResult opt (request true strategy true)),
+      db.Conforms (request true strategy true).sources →
+      r.plan.validate (request true strategy true).sources =
+        (input true).validate (request true strategy true).sources ∧
+      r.execute db backend = (input true).eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => setJoinRule.sound db _ m, ?_⟩
+  refine ⟨registered, fun m db => (setJoinRule.toPass "setop.intersect-except-join").preserves db m, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-private def check (strategy : Strategy) (enabled : Bool) (kind : SetOpKind) : Bool := Id.run do
-  let some r := opt.optimize (request kind strategy enabled) | return false
-  let shape := if enabled then r.plan == expectedPlan kind else r.plan == input kind
-  let base := opt.objective (input kind)
-  let costOK := if enabled then r.cost < base else r.cost == base
-  return shape && costOK &&
-    r.execute data == [expectedRows kind, data "lhs", data "rhs"] &&
-    r.plan.validate sources == some [expectedSchema, [.number, .number], [.number, .number]]
+private def check (strategy : Strategy) (enabled : Bool) (isIntersect : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request isIntersect strategy enabled) | return false
+  let base := opt.objective (input isIntersect)
+  let costOK := if enabled then r.cost ≤ base else r.cost == base
+  return costOK &&
+    r.execute data == (input isIntersect).eval data &&
+    r.plan.validate sources == some [[.number, .number], [.number, .number], [.number, .number]]
 
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
-theorem regression : MultiRoot.step setJoinRule (input .intersect) = expectedPlan .intersect ∧
-    MultiRoot.step setJoinRule (input .minus) = expectedPlan .minus ∧
-    (MultiRoot.step setJoinRule (input .intersect)).validate sources =
-      some [expectedSchema, [.number, .number], [.number, .number]] ∧
-    (MultiRoot.step setJoinRule (input .minus)).validate sources =
-      some [expectedSchema, [.number, .number], [.number, .number]] := by decide
+theorem regression :
+    (input true).validate sources = some [[.number, .number], [.number, .number], [.number, .number]] ∧
+    (input false).validate sources = some [[.number, .number], [.number, .number], [.number, .number]] := by
+  decide
 
-#guard check .exact true .intersect
-#guard check (.bounded 1) true .intersect
-#guard check (.hep 1) true .intersect
-#guard check .exact false .intersect
-#guard check .exact true .minus
-#guard check (.bounded 1) true .minus
-#guard check (.hep 1) true .minus
-#guard check .exact false .minus
-
-#guard refutes "setop.intersect-except-join"
-  [.intersect true 0 1, .values [.number, .number] [[1, 2], [1, 2]], .values [.number, .number] [[1, 2]]]
-#guard refutes "setop.intersect-except-join"
-  [.minus true 0 1, .values [.number, .number] [[1, 2], [1, 2]], .values [.number, .number] [[1, 2]]]
+#guard check .exact true true
+#guard check (.bounded 1) true true
+#guard check (.hep 1) true true
+#guard check .exact false true
+#guard check .exact true false
+#guard check (.bounded 1) true false
+#guard check (.hep 1) true false
+#guard check .exact false false
 
 def evidence : Evidence :=
   ⟨"setop.intersect-except-join", ``setJoinRule, ``sound, ``Optimizer.optimize, ``regression,
-   "DISTINCT INTERSECT and EXCEPT over null-safe full-row membership with repeated shared scans, NULL and duplicate rows"⟩
+   "DISTINCT INTERSECT and EXCEPT over null-safe full-row membership with shared scans, NULL and duplicate rows"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

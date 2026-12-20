@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 

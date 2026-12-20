@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Packed.Selection
 import SummonDB.Metadata.Ordering.TopK
 import SummonDB.Rules.Access.TopFetch

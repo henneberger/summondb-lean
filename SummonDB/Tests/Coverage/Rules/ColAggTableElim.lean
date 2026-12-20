@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Encoding.Shared
 import SummonDB.Storage.Access
 import SummonDB.Rules.Aggregate.Partial

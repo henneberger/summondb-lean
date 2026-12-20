@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Columnar.Batch
 import SummonDB.Storage.Columnar.LateMaterialize
 import SummonDB.Storage.Columnar.Capability

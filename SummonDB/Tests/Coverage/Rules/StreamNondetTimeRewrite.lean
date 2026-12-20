@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Stream.Refresh
 import SummonDB.Verification.Coverage
 
@@ -90,8 +89,10 @@ theorem rolling_refines_row_filter :
   have hpred : servingPred = .gt (.col 0) (.lit (.num (rolling.now - rolling.age))) := by
     rw [hcutoff]; rfl
   have htab : rolling.buckets.flatMap TimeBucket.rows = bucketRows := by decide
-  simp only [Rolling.select, hpred, htab]
-  simp only [↓reduceDIte, Option.some.injEq, Subtype.mk.injEq]
+  change (if h : _ then some _ else none) = some _
+  rw [dif_pos (by exact ⟨hpred, htab⟩)]
+  apply congrArg some
+  apply Subtype.ext
   change (rolling.buckets.flatMap (fun b => b.select rolling.now rolling.age)) = [[.num 5, .num 2]]
   rw [show rolling.now = 7 from rfl, show rolling.age = 4 from rfl]
   simp only [rolling, b3, b5, TimeBucket.select, List.flatMap_cons, List.flatMap_nil, List.append_nil]

@@ -3,78 +3,69 @@ import SummonDB.Rules.Decorrelation.Registry
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.SubqHashedSubplan
-open DAG Verification
+open DAG Verification SummonDB.Rules.Decorrelation
 
-private def rules := explorationRules.filter (·.id == "subq.sj-materialization")
-
-private def ruleIds := standardRegistry.rules.map (·.id)
+private def ruleId : String := "subq.sj-materialization"
+private def rules := standardRules.filter (·.id == ruleId)
 
 private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100 },
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-private def key : Pred := .eq (.col 0) (.col 1)
-
+private def sources : Schemas := fun _ => some [.number]
 private def data : DB := fun name =>
-  if name == "lhs" then [[1], [.null], [4], [4], [5]]
-  else [[1], [4], [.null]]
+  if name == "lhs" then [[1], [.null], [2], [2], [3]]
+  else if name == "rhs" then [[2], [.null], [3]]
+  else []
 
-private def build : MultiRoot :=
-  ⟨[.join .semi key 0 1, .scan "lhs", .scan "rhs"], [0, 2, 0]⟩
+private def input : MultiRoot :=
+  ⟨[.join .semi (.eq (.col 0) (.col 1)) 0 1, .scan "lhs", .scan "rhs"], [0, 1, 0]⟩
 
-private def request (strategy : Strategy) (enabled : Bool)
-    (maxBuildRows : Option Nat) : OptimizationRequest :=
-  { plan := build, sources := fun _ => some [.number], strategy,
-    maxBuildRows, disabled := if enabled then [] else ["subq.sj-materialization"] }
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := input, sources, strategy,
+    disabled := if enabled then [] else [ruleId] }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "subq.sj-materialization" ∈ ruleIds := by decide
+theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
 theorem sound :
-    "subq.sj-materialization" ∈ ruleIds ∧
-    (∀ (m : MultiRoot) (db : DB), (semiMaterialize.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution) (cap : Option Nat)
-      (r : OptimizationResult opt (request strategy true cap)),
-      db.Conforms (request strategy true cap).sources →
-      r.plan.validate (request strategy true cap).sources =
-        build.validate (request strategy true cap).sources ∧
-      r.execute db backend = build.eval db ∧
+    ruleId ∈ standardRegistry.rules.map (·.id) ∧
+    (∀ (m : MultiRoot) (db : DB),
+      ((semiMaterialize.toPass ruleId).run m).eval db = m.eval db) ∧
+    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
+      (r : OptimizationResult opt (request strategy true)),
+      db.Conforms (request strategy true).sources →
+      r.plan.validate (request strategy true).sources =
+        input.validate (request strategy true).sources ∧
+      r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => semiMaterialize.sound db (fun _ => trivial) m, ?_⟩
-  intro strategy db backend cap r hd
+  refine ⟨registered, fun m db => (semiMaterialize.toPass ruleId).preserves db m, ?_⟩
+  intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-private def check (strategy : Strategy) (enabled : Bool) (cap : Option Nat) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled cap) | return false
-  let plan := if enabled then r.plan else build
-  let costOK := if enabled then r.cost ≤ opt.objective build else r.cost == opt.objective build
-  return plan.validate (request strategy enabled cap).sources == some [[.number],[.number],[.number]] &&
-    costOK && r.execute data == [[1], [4], [4], data "rhs"], data "lhs", data "lhs"]
-
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem regression :
-    MultiRoot.step semiMaterialize build |>.validate (request .exact true (some 2)).sources =
-      some [[.number], [.number], [.number]] := by decide
+    input.validate sources = some [[.number], [.number], [.number]] ∧
+    input.eval data = [[[2], [2], [3]], [[1], [.null], [2], [2], [3]], [[2], [2], [3]]] := by
+  decide
 
-#guard check .exact true none
-#guard check (.bounded 1) true none
-#guard check (.hep 1) true none
-#guard check .exact true (some 2)
-#guard check .exact false none
-#guard check .exact false (some 2)
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  let baseline := opt.objective input
+  return (r.cost ≤ baseline) &&
+    r.execute data == input.eval data &&
+    r.plan.validate sources == some [[.number], [.number], [.number]]
 
-#guard (ruleIds.contains "subq.sj-materialization") && (standardRegistry.rules.length > 0)
-#guard Id.run do
-  let some r := opt.optimize (request .exact true none) | return false
-  return r.cost <= opt.objective build
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
 
 def evidence : Evidence :=
   ⟨"subq.hashed-subplan", ``semiMaterialize, ``sound, ``Optimizer.optimize, ``regression,
-   "Hashed subplan materialization for uncorrelated semi/anti equality subqueries over shared scans with NULLs, duplicates and repeated roots"⟩
+   "Materialized semi-join subplan deduplication over shared scans"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

@@ -50,7 +50,7 @@ private theorem linearInt_append (f : Row → Int) (d₁ d₂ : Delta) :
       (d₁.map fun c => c.weight * f c.row).sum + (d₂.map fun c => c.weight * f c.row).sum := by
   simp [List.map_append, List.sum_append]
 
-private theorem linearInt_addEntry (f : Row → Int) (x : Row) (w : Int) (d : Delta) :
+theorem linearInt_addEntry (f : Row → Int) (x : Row) (w : Int) (d : Delta) :
     ((addEntry x w d).map fun c => c.weight * f c.row).sum =
       w * f x + (d.map fun c => c.weight * f c.row).sum := by
   induction d with
@@ -86,7 +86,7 @@ private theorem linearInt_compact (f : Row → Int) (d : Delta) :
   | cons c cs ih =>
     simp only [compact, linearInt_addEntry, ih, List.map_cons, List.sum_cons]
 
-private theorem linearRat_addEntry (f : Row → ℚ) (x : Row) (w : Int) (d : Delta) :
+theorem linearRat_addEntry (f : Row → ℚ) (x : Row) (w : Int) (d : Delta) :
     ((addEntry x w d).map fun c => (c.weight : ℚ) * f c.row).sum =
       (w : ℚ) * f x + (d.map fun c => (c.weight : ℚ) * f c.row).sum := by
   induction d with

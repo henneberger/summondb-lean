@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Stream.Updates
 import SummonDB.Verification.Coverage
 

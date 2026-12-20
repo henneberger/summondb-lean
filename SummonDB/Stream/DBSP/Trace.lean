@@ -4,12 +4,13 @@ import SummonDB.Stream.DBSP.Plan
 namespace SummonDB.Stream.DBSP
 open DAG
 
+def initialPort (out : Output) : Port :=
+  ⟨Snapshot.empty, out, Snapshot.ofTable out.ordered.get, [], []⟩
+
 def seedWith (exec : (Nat → Table) → Node → Table) (get : Nat → Port) (n : Node) : Port :=
   let rows := fun i => (get i).out.ordered.get
-  let out := match n with
-    | .aggregate spec i => grouped {} Snapshot.empty (Delta.ofTable (rows i)) spec (rows i)
-    | _ => replace {} .initialize (exec rows n)
-  ⟨Snapshot.empty, out, Snapshot.ofTable out.ordered.get⟩
+  let out := replace Snapshot.empty .initialize (exec rows n)
+  initialPort out
 
 def seed (db : DB) := seedWith (fun get n => n.exec db get)
 
@@ -17,9 +18,10 @@ def advance (policy : Physical.Policy) (db : DB) (d : DBDelta) : Nat → Graph �
   | _, [], _ => []
   | offset, n :: g, prev =>
     let tail := advance policy db d (offset+1) g prev.tail
-    let old := (read prev 0).save
+    let old := (read prev 0).current
     let out := refresh policy offset db d old (read tail) n
-    ⟨old.bag, out, old.bag.apply out.delta⟩ :: tail
+    let indexes := (read prev 0).indexes
+    ⟨old, out, old.apply out.delta, indexes, indexes.map (Arrangement.Index.update out.delta)⟩ :: tail
 
 theorem advance_modes (p : Physical.Policy) (db : DB) (d : DBDelta)
     (offset : Nat) (g : Graph) (prev : List Port) :
@@ -35,8 +37,37 @@ structure State where
   ports : List Port
   policy : Physical.Policy := default
 
+def arrangementKeys (m : MultiRoot) (policy : Physical.Policy) (widthAt : Nat → Nat)
+    (producer : Nat) : List (List Expr) :=
+  (m.graph.zipIdx.flatMap fun (n, i) => match n with
+    | .join .inner pred l j =>
+      let width := widthAt (i+1+l)
+      let spec := Physical.extractEquiSpec width pred
+      if spec.eligible && modeAt policy i n == .inner then
+        (if producer == i+1+l then [leftKey spec] else []) ++
+        (if producer == i+1+j then [rightKey spec] else [])
+      else []
+    | .aggregate spec j =>
+      if producer == i+1+j then (groupSets spec).map (groupKeys spec) else []
+    | _ => []).eraseDups
+
+def arrangements (m : MultiRoot) (policy : Physical.Policy) (widthAt : Nat → Nat)
+    (producer : Nat) :=
+  (arrangementKeys m policy widthAt producer).map fun keys =>
+    let calls := m.graph.zipIdx.flatMap fun (n, i) => match n with
+      | .aggregate spec j =>
+        if producer == i+1+j && ((groupSets spec).map (groupKeys spec)).contains keys
+        then rowCount :: spec.calls.filter Arrangement.supports else []
+      | _ => []
+    (keys, calls.eraseDups)
+
+def attach (keys : Nat → List (List Expr × List AggCall)) (ports : List Port) :=
+  ports.mapIdx fun i p => { p with indexes := (keys i).map fun (es, calls) => Arrangement.build es p.current calls }
+
 def init (m : MultiRoot) (db : DB) : State :=
-  ⟨db, DBSnapshot.ofDB db, tabulate (seed db) m.graph, default⟩
+  let ports := tabulate (seed db) m.graph
+  let width := fun i => ((read ports i).out.ordered.get.head?.map List.length).getD 0
+  ⟨db, DBSnapshot.ofDB db, attach (arrangements m default width) ports, default⟩
 
 def step (m : MultiRoot) (s : State) (d : DBDelta) : State :=
   let next := applyDB s.db d
@@ -49,15 +80,14 @@ structure Ready (p : Port) (t : Table) : Prop where
   fits : Fits p.current t
   valid : p.current.Valid
   ordered : p.out.ordered.get = t
-  cached : Cached p.out.buckets
 
 def Sound (m : MultiRoot) (s : State) : Prop :=
   (s.input.Valid ∧ ∀ k, Fits (s.input k) (s.db k)) ∧ ∀ i, Ready (read s.ports i) (read (tables s.db m.graph) i)
 
-private theorem seeded (db : DB) (g : Graph) (i : Nat) :
+theorem seeded (db : DB) (g : Graph) (i : Nat) :
     Ready (read (tabulate (seed db) g) i) (read (tables db g) i) := by
   induction g generalizing i with
-  | nil => exact ⟨fun _ => rfl, Snapshot.valid_empty, rfl, cached_nil⟩
+  | nil => exact ⟨fun _ => rfl, Snapshot.valid_empty, rfl⟩
   | cons n g ih =>
     cases i with
     | succ i => exact ih i
@@ -67,17 +97,18 @@ private theorem seeded (db : DB) (g : Graph) (i : Nat) :
       change Ready (seed db (read (tabulate (seed db) g)) n) (n.exec db (read (tables db g)))
       unfold seed at he ih
       simp only [seed, seedWith, he]
-      split
-      · rename_i spec i
-        have hf : Fits (Snapshot.empty.apply (Delta.ofTable (read (tables db g) i)))
-            (read (tables db g) i) := Snapshot.weight_ofTable _
-        simp only [(ih i).ordered, grouped, replace, render_regroup cached_nil hf]
-        exact ⟨Snapshot.weight_ofTable _, Snapshot.valid_ofTable _, rfl,
-          cached_regroup cached_nil hf spec⟩
-      · exact ⟨Snapshot.weight_ofTable _, Snapshot.valid_ofTable _, rfl, cached_nil⟩
+      exact ⟨Snapshot.weight_ofTable _, Snapshot.valid_ofTable _, rfl⟩
+
+theorem attach_ready (keys : Nat → List (List Expr × List AggCall)) (ports : List Port) (i : Nat)
+    {t : Table} (hp : Ready (read ports i) t) : Ready (read (attach keys ports) i) t := by
+  simp only [attach, DAG.read, List.getElem?_mapIdx] at *
+  cases h : ports[i]? <;> rw [h] at hp
+  · exact hp
+  · exact ⟨hp.fits, hp.valid, hp.ordered⟩
 
 theorem init_sound (m : MultiRoot) (db : DB) :
-    Sound m (init m db) := ⟨⟨DBSnapshot.valid_ofDB db, fun _ => Snapshot.weight_ofTable _⟩, seeded _ _⟩
+    Sound m (init m db) := ⟨⟨DBSnapshot.valid_ofDB db, fun _ => Snapshot.weight_ofTable _⟩,
+      fun i => attach_ready _ _ i (seeded db m.graph i)⟩
 
 private theorem propagated {db db' : DB} {d : DBDelta}
     (hd : ∀ name, Delta.Equiv (d name) (Delta.diffTable (db name) (db' name)))
@@ -85,24 +116,23 @@ private theorem propagated {db db' : DB} {d : DBDelta}
     (hp : ∀ i, Ready (read prev i) (read (tables db g) i)) (i : Nat) :
     Edge (read (advance policy db' d offset g prev) i) (read (tables db g) i) (read (tables db' g) i) := by
   induction g generalizing offset prev i with
-  | nil => exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, Snapshot.valid_empty, rfl, cached_nil⟩
+  | nil => exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, Snapshot.valid_empty, rfl⟩
   | cons n g ih =>
     have ht := ih (offset+1) prev.tail (fun j => by
       simpa [DAG.read, List.getElem?_tail, tables_cons, Nat.add_comm] using hp (j+1))
     cases i with
     | succ j => exact ht j
     | zero =>
-      let old := (read prev 0).save
+      let old := (read prev 0).current
       let out := refresh policy offset db' d old (read (advance policy db' d (offset+1) g prev.tail)) n
-      have ho : Fits old.bag (n.exec db (read (tables db g))) := (hp 0).fits
-      have hc := refresh_sound policy offset hd ht n (hp 0).cached ho
-      have hw (r : Row) : old.bag.weight r + Delta.weight out.delta r =
+      have ho : Fits old (n.exec db (read (tables db g))) := (hp 0).fits
+      have hc := refresh_sound policy offset hd ht n ho
+      have hw (r : Row) : old.weight r + Delta.weight out.delta r =
           ((n.exec db' (read (tables db' g))).count r : Int) := by
-        rw [ho, show Delta.weight out.delta r = _ from hc.2.1 r, Delta.weight_diffTable]
+        rw [ho, show Delta.weight out.delta r = _ from hc.2 r, Delta.weight_diffTable]
         omega
-      exact ⟨ho, hc.2.1, fun r => (Snapshot.weight_apply old.bag out.delta r).trans (hw r),
-        Snapshot.apply_valid (s := old.bag) (d := out.delta) (fun r => by rw [hw]; simp), hc.1,
-        hc.2.2⟩
+      exact ⟨ho, hc.2, fun r => (Snapshot.weight_apply old out.delta r).trans (hw r),
+        Snapshot.apply_valid (s := old) (d := out.delta) (fun r => by rw [hw]; simp), hc.1⟩
 
 theorem step_edge {m : MultiRoot} {s : State} {d : DBDelta} (hs : Sound m s)
     (hd : DBSnapshot.Applicable d s.input) (i : Nat) :
@@ -119,7 +149,7 @@ theorem step_sound {m : MultiRoot} {s : State} {d : DBDelta} (hs : Sound m s)
     (hd : DBSnapshot.Applicable d s.input) : Sound m (step m s d) := by
   refine ⟨⟨DBSnapshot.apply_valid hd, fun k => fits_apply (hs.1.2 k) (hd k)⟩, fun i => ?_⟩
   have h := step_edge hs hd i
-  exact ⟨h.current, h.valid, h.ordered, h.cached⟩
+  exact ⟨h.current, h.valid, h.ordered⟩
 
 theorem roots_exact {m : MultiRoot} {s : State} (hs : Sound m s) :
     roots m s = m.eval s.db :=

@@ -808,22 +808,22 @@ theorem frechetConjEqInterval_sound
 ## #18 Range Overlap Distributions
 -/
 
-structure NumericRange where
+structure NumericInterval where
   lo : ℚ
   hi : ℚ
   deriving Repr, DecidableEq
 
-def NumericRange.WF (r : NumericRange) : Prop :=
+def NumericInterval.WF (r : NumericInterval) : Prop :=
   r.lo ≤ r.hi
 
 /-- Exact intersection of two numeric ranges, or `none` if disjoint. -/
-def rangeOverlap (a b : NumericRange) : Option NumericRange :=
+def rangeOverlap (a b : NumericInterval) : Option NumericInterval :=
   let lo := max a.lo b.lo
   let hi := min a.hi b.hi
   if lo ≤ hi then some ⟨lo, hi⟩ else none
 
 /-- Fraction of range `a` covered by its overlap with `b`, in `[0, 1]`. -/
-def rangeOverlapFraction (a b : NumericRange) : ℚ :=
+def rangeOverlapFraction (a b : NumericInterval) : ℚ :=
   match rangeOverlap a b with
   | none => 0
   | some o =>
@@ -831,9 +831,9 @@ def rangeOverlapFraction (a b : NumericRange) : ℚ :=
     else (o.hi - o.lo) / (a.hi - a.lo)
 
 structure RangeOverlapStats where
-  leftRange : Option NumericRange
-  rightRange : Option NumericRange
-  overlapRange : Option NumericRange
+  leftRange : Option NumericInterval
+  rightRange : Option NumericInterval
+  overlapRange : Option NumericInterval
   leftRowsInOverlap : Nat
   rightRowsInOverlap : Nat
   leftCoverage : Option ℚ
@@ -843,15 +843,15 @@ structure RangeOverlapStats where
   provenance : StatProvenance := {}
   deriving Repr, DecidableEq
 
-private def tableNumericRange? (t : Table) (col : Nat) : Option NumericRange := do
+private def tableNumericInterval? (t : Table) (col : Nat) : Option NumericInterval := do
   let lo ← lowerNum? t col
   let hi ← upperNum? t col
   pure ⟨lo, hi⟩
 
 /-- Collect range overlap statistics between `l.i` and `r.j`, reusing `rangeCoverage`. -/
 def collectRangeOverlap (l r : Table) (i j : Nat) (epoch : Nat := 0) : RangeOverlapStats :=
-  let lr := tableNumericRange? l i
-  let rr := tableNumericRange? r j
+  let lr := tableNumericInterval? l i
+  let rr := tableNumericInterval? r j
   let ov := do
     let a ← lr
     let b ← rr
@@ -875,7 +875,7 @@ def collectRangeOverlap (l r : Table) (i j : Nat) (epoch : Nat := 0) : RangeOver
     disjoint := ov.isNone
     provenance := { method := .exact, epoch := epoch, stale := false } }
 
-theorem rangeOverlap_wf {a b o : NumericRange} (h : rangeOverlap a b = some o) : o.WF := by
+theorem rangeOverlap_wf {a b o : NumericInterval} (h : rangeOverlap a b = some o) : o.WF := by
   unfold rangeOverlap at h
   dsimp only at h
   split at h
@@ -883,11 +883,11 @@ theorem rangeOverlap_wf {a b o : NumericRange} (h : rangeOverlap a b = some o) :
     assumption
   · cases h
 
-theorem rangeOverlap_symm (a b : NumericRange) : rangeOverlap a b = rangeOverlap b a := by
+theorem rangeOverlap_symm (a b : NumericInterval) : rangeOverlap a b = rangeOverlap b a := by
   unfold rangeOverlap
   simp only [max_comm, min_comm]
 
-theorem rangeOverlap_contains_iff {a b o : NumericRange} (h : rangeOverlap a b = some o) (q : ℚ) :
+theorem rangeOverlap_contains_iff {a b o : NumericInterval} (h : rangeOverlap a b = some o) (q : ℚ) :
     (o.lo ≤ q ∧ q ≤ o.hi) ↔ (a.lo ≤ q ∧ q ≤ a.hi) ∧ (b.lo ≤ q ∧ q ≤ b.hi) := by
   unfold rangeOverlap at h
   dsimp only at h
@@ -898,7 +898,7 @@ theorem rangeOverlap_contains_iff {a b o : NumericRange} (h : rangeOverlap a b =
            fun ⟨⟨h1, h2⟩, h3, h4⟩ => ⟨⟨h1, h3⟩, h2, h4⟩⟩
   · cases h
 
-theorem rangeOverlapFraction_bounds {a b : NumericRange} (ha : a.WF) :
+theorem rangeOverlapFraction_bounds {a b : NumericInterval} (ha : a.WF) :
     0 ≤ rangeOverlapFraction a b ∧ rangeOverlapFraction a b ≤ 1 := by
   unfold rangeOverlapFraction
   cases hov : rangeOverlap a b with
@@ -926,7 +926,7 @@ theorem collectRangeOverlap_leftRows_le (l r : Table) (i j epoch : Nat) :
     (collectRangeOverlap l r i j epoch).leftRowsInOverlap ≤ (numericValues l i).length := by
   unfold collectRangeOverlap
   dsimp only
-  cases (do let a ← tableNumericRange? l i; let b ← tableNumericRange? r j; rangeOverlap a b) with
+  cases (do let a ← tableNumericInterval? l i; let b ← tableNumericInterval? r j; rangeOverlap a b) with
   | none => exact Nat.zero_le _
   | some _ => exact List.length_filter_le _ _
 
@@ -969,7 +969,7 @@ theorem disjoint_ranges_no_common_numeric {l r : Table} {i j epoch : Nat}
   have hq4 : q ≤ rhi := upperNum_ge hrhi q hr
   have hle : max llo rlo ≤ min lhi rhi :=
     le_trans (max_le hq1 hq3) (le_min hq2 hq4)
-  unfold collectRangeOverlap tableNumericRange? rangeOverlap at hdisj
+  unfold collectRangeOverlap tableNumericInterval? rangeOverlap at hdisj
   simp [hllo, hlhi, hrlo, hrhi, hle] at hdisj
   have hlt := hdisj (le_trans hq1 hq2) (le_trans hq3 hq2) (le_trans hq1 hq4)
   exact not_lt_of_ge (le_trans hq3 hq4) hlt

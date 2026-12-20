@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Columnar.Batch
 import SummonDB.Storage.Summaries.Bitmap
 import SummonDB.Verification.Coverage

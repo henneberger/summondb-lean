@@ -1,6 +1,5 @@
 import SummonDB.Stream.Serving
 import SummonDB.Stream.Maintenance
-import SummonDB.Optimizer
 import SummonDB.Optimizer.Execution.Run
 import SummonDB.Verification.Coverage
 

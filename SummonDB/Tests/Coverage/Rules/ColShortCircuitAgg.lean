@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Storage.Summaries.MetadataAgg
 import SummonDB.Verification.Coverage
 

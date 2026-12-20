@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.AccessConstraintExclusion
@@ -213,8 +212,7 @@ set_option maxRecDepth 4096 in
 /-- The rule prunes branch A and keeps the surviving branch B: the offered replacement
 is the single filter node `.filter p2021 1` (ref 1 = branch B, 2nd node of the tail). -/
 theorem regression_offered :
-    constraintExclusionRule.apply tail (.filter p2021 0) = ⟨[.filter p2021 1], 0⟩ := by
-  decide
+    constraintExclusionRule.apply tail (.filter p2021 0) = ⟨[.filter p2021 1], 0⟩ := rfl
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in

@@ -281,7 +281,7 @@ private def nmRequest (plan : MultiRoot) (strategy : Strategy := .exact) : Optim
 def evidence : Evidence :=
   ⟨"graph.label-infer", ``SummonDB.Rules.Graph.Planning.labelInfer, ``sound,
    ``Optimizer.optimize, ``regression,
-   "Inner join label inference from schema-proven constants: left- and right-producer constants, shared edge scan, repeated roots, NULL and duplicate rows, optimistic exact/bounded/HEP searches plus near misses"]⟩
+   "Inner join label inference from schema-proven constants: left- and right-producer constants, shared edge scan, repeated roots, NULL and duplicate rows, optimistic exact/bounded/HEP searches plus near misses"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg

@@ -1,4 +1,3 @@
-import SummonDB.Optimizer
 import SummonDB.DAG.MultiRoot
 import SummonDB.Storage.Access
 import SummonDB.Verification.Coverage

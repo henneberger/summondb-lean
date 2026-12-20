@@ -1,5 +1,4 @@
 import SummonDB.Stream.Maintenance
-import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.StreamSplitDistinct
