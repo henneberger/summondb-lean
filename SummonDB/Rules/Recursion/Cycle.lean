@@ -176,7 +176,7 @@ def cycleElideRule : Expansion where
   sound db g n := by
     cases n with
     | repeatUnion spec i j =>
-      simp only [cycleElideRule]
+      dsimp only
       split
       · next h =>
         simp only [Bool.and_eq_true] at h
