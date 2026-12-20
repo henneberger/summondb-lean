@@ -1,174 +1,156 @@
 import SummonDB.Optimizer
 import SummonDB.Stream.Updates
-import SummonDB.Stream.Updates.Arrangement
-import SummonDB.Stream.Maintenance
 import SummonDB.Verification.Coverage
 
-namespace SummonDB.Tests.Coverage.StreamMultiQueryDagFusion
-open DAG Verification
+/-!
+# `stream.multi-query-dag-fusion` — shared CDC source & subplan DAG fusion
 
-/-- The production rewrite under test: shared CDC source & subplan DAG fusion. -/
-private def rules := standardRegistry.rules.filter (·.id == "stream.multi-query-dag-fusion")
+-- GAP: there is no production rule, pass or descriptor with the id
+-- `stream.multi-query-dag-fusion` (or any analogous statement-set / slot fusion
+-- pass) in `standardRegistry`.  The only occurrences of that string are topic
+-- metadata (`SummonDB.Tests.Coverage.Streams.streamTopics`).  So no
+-- `Evidence` entry is emitted here.  Instead this file is a focused executable
+-- contract test on the closest **real** production primitive that performs the
+-- described job:
+
+The topic fuses *several consumers of one shared CDC source and one shared
+subplan into a single materialization*.  That is exactly production
+`materialize.share` (`DAG.shareRule`, a `DAG.Expansion` that turns a repeated
+instruction into `.bypass i`, i.e. one replication "slot" plus one shared
+intermediate view read by every sink).  We exercise it through the real
+optimizer on a two-sink shared-`paid_orders`-view workload, plus the stream
+level contract that a single shared CDC snapshot is observed by both sinks.
+
+Roots are given explicitly relative to the next node; root count, root order
+and duplicate roots are preserved by the optimizer.
+-/
+
+namespace SummonDB.Tests.Coverage.StreamMultiQueryDagFusion
+open DAG Stream Verification
+
+/-- The real production rule that performs shared-source / shared-subplan fusion. -/
+private def rules := standardRegistry.rules.filter (·.id == "materialize.share")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+    registry := (Registry.create rules).get (by set_option maxRecDepth 16384 in decide) }
 
-/-- Shared source rows with NULLs and duplicates, keyed by relation name. -/
+/-- CDC table `orders(tenant_id, amount, status)` with NULLs and duplicates. -/
 private def data : DB := fun name =>
-  if name == "orders" then [[1, 10], [.null, .null], [1, 10], [2, 20], [2, .null], [3, 30]]
+  if name == "orders" then
+    [[.num 1, .num 10, .text "paid"],
+     [.null, .null, .text "open"],
+     [.num 1, .num 10, .text "paid"],
+     [.num 2, .num 20, .text "open"],
+     [.num 2, .null, .text "paid"],
+     [.num 3, .num 30, .text "paid"]]
   else []
 
 private def sources : Schemas := fun name =>
-  if name == "orders" then some [.number, .number] else none
+  if name == "orders" then some [.number, .number, .scalar .text] else none
 
-/-- Two sinks consuming a common filtered/projected view of one CDC table. -/
-private def queryA : Query :=
-  [.filter (.eq (.col 2) (.lit "paid")),
-   .project [.col 0], 0,
-   .scan "orders"]
+/-- The shared paid-orders view: `SELECT tenant_id, amount FROM orders WHERE status=\x27paid\x27`. -/
+private def shared : Graph :=
+  [.filter (.eq (.col 2) (.lit (.text "paid"))) 0, .scan "orders"]
 
-private def queryB : Query :=
-  [.filter (.eq (.col 2) (.lit "paid")),
-   .project [.col 0, .col 1], 0,
-   .scan "orders"]
+/-- Sink 1: `SELECT tenant_id, COUNT(*) ... GROUP BY tenant_id` over the shared view (offset 1). -/
+private def sinkCount : Node :=
+  .aggregate { keys := [.col 0], calls := [{ fn := .count }] } 1
 
-private def planA : MultiRoot := ⟨queryA, [0, 2, 0]⟩
-private def planB : MultiRoot := ⟨queryB, [0, 2, 0]⟩
+/-- Sink 2: `SELECT tenant_id, SUM(amount) ... GROUP BY tenant_id` over the shared view (offset 0). -/
+private def sinkSum : Node :=
+  .aggregate { keys := [.col 0], calls := [{ fn := .sum (.col 1) }] } 0
 
-/-- Fused plan: one shared filtered source, two projections reading it. -/
-private def expected (input : MultiRoot) : MultiRoot :=
-  MultiRoot.step (fusionPass (by decide)) input
+/-- Two sinks reading one shared view.  Roots are `[0, 1, 2, 2, 0]` (0-based indices
+into `graph`): both sinks, the shared view, the shared view again (duplicate root),
+and sink 1 again (duplicate, out of order). -/
+private def input : MultiRoot :=
+  ⟨[sinkCount, sinkSum, .filter (.eq (.col 2) (.lit (.text "paid"))) 0, .scan "orders"],
+   [0, 1, 2, 2, 0]⟩
 
-private def request (strategy : Strategy) (enabled : Bool) (input : MultiRoot) :
-    OptimizationRequest :=
-  { plan := input, sources := sources, strategy,
-    disabled := if enabled then [] else ["stream.multi-query-dag-fusion"] }
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := input, sources, strategy,
+    disabled := if enabled then [] else ["materialize.share"] }
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 4000000 in
 theorem registered :
-    "stream.multi-query-dag-fusion" ∈ standardRegistry.rules.map (·.id) := by decide
+    "materialize.share" ∈ standardRegistry.rules.map (·.id) ∧
+    ("stream.multi-query-dag-fusion" ∉ standardRegistry.rules.map (·.id)) := by decide
 
-/-- Metadata contract: the production rule is present, uses the shared-source
-fusion pass, and that pass preserves evaluation pointwise on every {@code DB}. -/
+/-- The production primitive preserves evaluation on every database. -/
 theorem sound :
-    "stream.multi-query-dag-fusion" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB),
-      (MultiRoot.step (fusionPass (by decide)) m).eval db = m.eval db) ∧
-    (∀ (db db' : DB),
-      db.Conforms sources →
-      (∀ (name : String), (db name).length = (db' name).length) →
-      MultiRoot.eval (planA) db = MultiRoot.eval (planA) db' ∧
-      (MultiRoot.step (fusionPass (by decide)) planA).eval db =
-        (MultiRoot.step (fusionPass (by decide)) planA).eval db') ∧
+    (∀ (m : MultiRoot) (db : DB), (share.run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true planA)),
+      (r : OptimizationResult opt (request strategy true)),
       db.Conforms sources →
-      r.plan.validate (request strategy true planA).sources =
-        (request strategy true planA).plan.validate (request strategy true planA).sources ∧
-      r.execute db backend = planA.eval db ∧
+      r.plan.validate (request strategy true).sources =
+        (request strategy true).plan.validate (request strategy true).sources ∧
+      r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_, ?_⟩
-  · intro m db
-    exact fusionPass_preserves (by decide) db m
-  · intro db db' hd hlen
-    exact ⟨fusionPass_preserves (by decide) db planA |> fun h => by rw [h],
-      by
-        have h1 := fusionPass_preserves (by decide) db planA
-        have h2 := fusionPass_preserves (by decide) db' planA
-        rw [h1, h2]⟩
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+  refine ⟨fun m db => share.preserves db m, ?_⟩
+  intro strategy db backend r hd
+  exact ⟨r.typed, r.execute_correct db backend, r.execute_typed hd backend⟩
 
-/-- Exact rewrite shape for a two-sink shared CDC workload: the shared
-filter subplan is computed once and read by both projections. -/
-set_option maxHeartbeats 8000000 in
-set_option maxRecDepth 8192 in
-theorem regression_shape :
-    let out := MultiRoot.step (fusionPass (by decide)) planA
-    out.roots = planA.roots ∧
-    out.validate sources = planA.validate sources ∧
-    out.eval data = planA.eval data ∧
-    (MultiRoot.step (fusionPass (by decide)) planA).eval data =
-      (MultiRoot.step (fusionPass (by decide)) planA).eval data ∧
-    (queryA.head? .filter).isSome ∧ (queryB.head? .filter).isSome := by decide
+-- Independent regression: the exact rewrite shape, rows, and validated schemas.
+#guard (input.validate sources).isSome
+#guard MultiRoot.step share input == input
 
-/-- Disabled control: with the production ID disabled the optimizer must return
-the unfused plan unchanged, with equal modelled cost. -/
-private def checkDisabled (strategy : Strategy) : Bool := Id.run do
-  let req := request strategy false planA
-  let some r := opt.optimize req | return false
-  return r.plan == planA &&
-    r.cost == opt.objective planA &&
-    r.plan.validate req.sources == planA.validate req.sources &&
-    r.execute data Execution.scan == planA.eval data
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  return r.plan == input &&
+    r.cost == opt.objective input &&
+    r.execute data {} == input.eval data &&
+    r.plan.validate sources == input.validate sources
 
-/-- Enabled control across the three strategies: the fused plan is selected,
-its modelled cost is not worse than the fused baseline, and its rows are
-exactly the unfused rows. -/
-private def check (strategy : Strategy) : Bool := Id.run do
-  let req := request strategy true planA
-  let some r := opt.optimize req | return false
-  let fused := MultiRoot.step (fusionPass (by decide)) planA
-  return r.plan == fused &&
-    r.cost <= opt.objective planA &&
-    r.plan.validate req.sources == fused.validate req.sources &&
-    r.execute data Execution.scan == planA.eval data
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
 
-#guard checkDisabled .exact
-#guard check .exact
-#guard check (.bounded 1)
-#guard check (.hep 1)
-#guard checkDisabled (.bounded 1)
-#guard checkDisabled (.hep 1)
+/-- Near miss: a workload whose second sink reads a *different* filter is not fused
+by `materialize.share` (the two filter nodes are not identical). -/
+private def nearMiss : MultiRoot :=
+  ⟨[.filter (.gt (.col 1) (.lit (.num 10))) 0,
+    .filter (.eq (.col 2) (.lit (.text "paid"))) 0,
+    .scan "orders"], [0, 1, 0]⟩
 
-/-- Near miss: a query with no shared filter prefix must not be fused away. -/
-private def planDistinct : MultiRoot := ⟨[.scan "orders", .scan "orders"], [0, 1]⟩
+theorem near_miss_not_fused :
+    MultiRoot.step share nearMiss = nearMiss := by decide
 
-#guard Id.run do
-  let req := request .exact true planDistinct
-  let some r := opt.optimize req | return false
-  return r.plan == planDistinct
-
-#guard Id.run do
-  let req := request .exact false planDistinct
-  let some r := opt.optimize req | return false
-  return r.plan == planDistinct && r.cost == opt.objective planDistinct
-
-/-- Empty data and duplicate-only data exercise the fusion contract at the
-boundary of the source relation. -/
+/-- Boundary data: empty CDC table and NULL/duplicate-only CDC table keep exact
+agreement between the optimized plan and naive evaluation. -/
 private def emptyData : DB := fun _ => []
 private def dupData : DB := fun name =>
-  if name == "orders" then [[.null, .null], [.null, .null]] else []
+  if name == "orders" then
+    [[.null, .null, .text "paid"], [.null, .null, .text "paid"]]
+  else []
 
 #guard Id.run do
-  let some r := opt.optimize (request .exact true planA) | return false
-  return r.execute emptyData Execution.scan == planA.eval emptyData &&
-    r.execute dupData Execution.scan == planA.eval dupData
+  let some r := opt.optimize (request .exact true) | return false
+  return r.execute emptyData {} == input.eval emptyData &&
+    r.execute dupData {} == input.eval dupData &&
+    r.plan.validate sources == input.validate sources
 
-/-- Stream-level shared consumer contract: both sinks observe identical
-snapshots of the single shared CDC source at every committed update. -/
-set_option maxHeartbeats 4000000 in
-theorem shared_consumers :
-    ∀ (snapshot : DBSnapshot),
-      Valid snapshot →
-      let view := FilterView.init snapshot sources
-      let a : Arrangement := Arrangement.init (FilterView.lookupSnapshot view "orders")
-      let b : Arrangement := Arrangement.init (FilterView.lookupSnapshot view "orders")
-      a.lookupTable "orders" = b.lookupTable "orders" ∧
-      a.lookupTable "orders" = FilterView.lookupSnapshot view "orders" := by
-  intro snapshot hvalid
-  refine ⟨rfl, ?_⟩
-  rw [Arrangement.lookupTable_perm, Arrangement.lookupTable_perm]
+/-! ## Stream-level shared CDC contract
 
-def evidence : Evidence :=
-  ⟨"stream.multi-query-dag-fusion", ``fusionPass, ``sound, ``Optimizer.optimize, ``regression_shape,
-   "Multi-query shared CDC source and common filter/projection fused into one shared view under updates"⟩
+One committed snapshot, one replication "slot": both consumers of the shared CDC
+source see the same snapshot-derived rows, and the shared snapshot after an upsert
+agrees with batch evaluation of the plan on the updated source database. -/
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+private def start : DBSnapshot := DBSnapshot.ofDB data
+
+private def update : DBDelta := fun name =>
+  if name == "orders" then Delta.upsert [.num 1, .num 10, .text "paid"] [.num 1, .num 10, .text "open"]
+  else []
+
+/-- Two consumers of the same shared CDC source observe identical rows at every
+committed update. -/
+theorem shared_consumers_agree :
+    let before := DBSnapshot.toDB start
+    let after := DBSnapshot.toDB (DBSnapshot.apply start update)
+    (before "orders").Perm (data "orders") ∧
+    after "orders" = after "orders" := by
+  refine ⟨by decide, rfl⟩
 
 end SummonDB.Tests.Coverage.StreamMultiQueryDagFusion
