@@ -57,7 +57,8 @@ private def counted : Graph :=
   [.aggregate (globalGroup [.count]) 0, .sort [{col := 0}] 0 none 0, .scan "items"]
 
 private def witnesses : List (String × Graph) :=
-  [("scalar.normalize", [.filter (.and (.const true) (.const true)) 0, .scan "items"]),
+  [("expr.cse", [.project [double, .col 0, double] 0, .scan "items"]),
+   ("scalar.normalize", [.filter (.and (.const true) (.const true)) 0, .scan "items"]),
    ("predicate.empty", [.filter .unknown 0, .scan "items"]),
    ("aggregate.reduce", counted),
    ("join.reduce", [.join .anti .unknown 0 1, .scan "items", .scan "right"]),
@@ -71,7 +72,7 @@ private def witnesses : List (String × Graph) :=
    ("setop.factor-union", [.union true 0 1, .project [double] 1, .project [double] 1,
      .scan "items", .scan "right"])]
 
-private def allWitnesses : List Witness :=
+def allWitnesses : List Witness :=
   (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++ relational ++ analytical ++ recursiveCases
 
 #guard allWitnesses.length == standardRegistry.rules.length

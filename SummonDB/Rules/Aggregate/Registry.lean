@@ -1,3 +1,7 @@
+import SummonDB.Rules.Aggregate.Combine
+import SummonDB.Rules.Aggregate.Distinct
+import SummonDB.Rules.Aggregate.Stack
+import SummonDB.Rules.Aggregate.Filter
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Aggregate.Reduce
 import SummonDB.Rules.Aggregate.Simplify
@@ -18,6 +22,24 @@ def aggregateCandidateRules : List Rule :=
   , .ofExpansion ⟨"aggregate.const-keys", "aggregate", cleanupPhases, 24,
       fun | .aggregate spec _ => spec.hasEliminableConstKey | _ => false⟩ aggConstKeyRule
   , .ofExpansion ⟨"aggregate.union-pushdown", "aggregate", [.explore], 26,
-      fun | .aggregate spec _ => spec.pushableThroughUnionAll | _ => false⟩ aggUnionPushdownRule ]
+      fun | .aggregate spec _ => spec.pushableThroughUnionAll | _ => false⟩ aggUnionPushdownRule
+  , .ofExpansion ⟨"agg.filter-extract", "aggregate", [.normalize, .explore], 21,
+      fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ extractAggregateFilterRule
+  , .ofExpansion ⟨"agg.merge-stacked", "aggregate", cleanupPhases, 26,
+      fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ mergeStackedRule
+  , .ofExpansion ⟨"agg.distinct-to-groupby", "aggregate", [.explore], 28,
+      fun | .union false .. => true | _ => false⟩ distinctToGroupRule
+  , .ofExpansion ⟨"agg.groupby-elim", "aggregate", cleanupPhases, 27,
+      fun | .aggregate spec _ => spec.calls.isEmpty | _ => false⟩ groupElimRule
+  , .ofExpansion ⟨"agg.two-phase", "aggregate", [.explore], 28,
+      fun | .aggregate spec _ => spec.pushableThroughUnionAll | _ => false⟩ partialGatherRule
+  , .ofExpansion ⟨"agg.scalar-aggregate-merge", "aggregate", cleanupPhases, 28,
+      fun | .join .inner (.const true) .. => true | _ => false⟩ scalarMergeRule
+  , .ofExpansion ⟨"agg.state-class-split", "aggregate", [.explore], 28,
+      fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ stateSplitRule
+  , .ofExpansion ⟨"agg.minmax-index", "aggregate", cleanupPhases, 28,
+      fun | .aggregate spec _ => spec == globalGroup [.count] | _ => false⟩ metadataCountRule
+  , .ofExpansion ⟨"agg.grouping-sets", "aggregate", [.explore], 28,
+      fun | .aggregate spec _ => spec.sets.isSome | _ => false⟩ expandGroupingSetsRule ]
 
 end SummonDB.DAG

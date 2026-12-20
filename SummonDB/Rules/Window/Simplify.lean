@@ -91,9 +91,9 @@ theorem Window.run_optimize (w : Window) (t : Table) :
   intro fn _
   exact (fn.run_optimize (dedupSortKeys w.order) _ _ _).trans (fn.run_dedupSortKeys w.order _ _ _)
 
-/-- Unpartitioned, unordered window with no functions is an exact identity. -/
-theorem Window.run_empty_identity (t : Table) :
-    Window.run { partitionBy := [], order := [], functions := [] } t = t := by
+theorem Window.run_unordered (fns : List WindowFn) (t : Table) :
+    Window.run {functions := fns} t =
+      t.zipIdx.map fun (r,i) => r ++ fns.map (WindowFn.run [] t r i) := by
   unfold Window.run
   cases t with
   | nil => rfl
@@ -115,13 +115,6 @@ theorem Window.run_empty_identity (t : Table) :
       List.filter_eq_self.mpr (fun _ _ => rfl)
     simp only [List.map_nil, hmap, List.flatMap_cons, List.flatMap_nil, List.append_nil, hfilt,
       orderRows, List.isEmpty_nil, ↓reduceIte, List.append_nil]
-    have hzip : ∀ (l : Table) (n : Nat), (l.zipIdx n).map (fun x => x.1) = l := by
-      intro l
-      induction l with
-      | nil => intro _; rfl
-      | cons a as ih => intro n; simp [List.zipIdx, ih (n + 1)]
-    exact hzip (r :: rs) 0
-
 /-! ## 2. Window merging (`win.merge`) -/
 
 /-- Whether a `WindowFn` depends only on partition row positions/counts and never inspects
@@ -137,6 +130,13 @@ private theorem zipIdx_map_fst {α : Type} (l : List α) (n : Nat) :
   induction l generalizing n with
   | nil => rfl
   | cons a as ih => simp [List.zipIdx, ih (n + 1)]
+
+/-- Unpartitioned, unordered window with no functions is an exact identity. -/
+theorem Window.run_empty_identity (t : Table) :
+    Window.run { partitionBy := [], order := [], functions := [] } t = t := by
+  rw [Window.run_unordered]
+  simp only [List.map_nil, List.append_nil]
+  exact zipIdx_map_fst t 0
 
 private theorem zipIdx_map_eq {α β : Type} (f : α → β) (l : List α) (n : Nat) :
     (l.map f).zipIdx n = (l.zipIdx n).map (fun (a, i) => (f a, i)) := by
@@ -195,33 +195,10 @@ theorem Window.run_merge_unpartitioned (fns₁ fns₂ : List WindowFn)
       (Window.run { partitionBy := [], order := [], functions := fns₁ } t) =
     Window.run { partitionBy := [], order := [], functions := fns₁ ++ fns₂ } t := by
   simp only [List.all_eq_true] at hind
-  unfold Window.run
+  simp only [Window.run_unordered]
   cases t with
   | nil => rfl
   | cons r rs =>
-    have herase : ∀ (l : Table), l ≠ [] → (l.map (fun _ => ([] : Row))).eraseDups = [[]] := by
-      intro l hne
-      cases l with
-      | nil => exact absurd rfl hne
-      | cons a as =>
-        have hstep := eraseDups_append [[]] (as.map (fun _ => ([] : Row)))
-        rw [List.singleton_append, eraseDups_of_nodup (List.nodup_singleton [])] at hstep
-        have hconst : (a :: as).map (fun _ => ([] : Row)) = [] :: as.map (fun _ => ([] : Row)) := rfl
-        rw [hconst, hstep]
-        have hnil : (as.map (fun _ => ([] : Row))).filter (fun y => !([[]].elem y)) = [] := by
-          apply List.filter_eq_nil_iff.mpr
-          intro y hy
-          rcases List.mem_map.mp hy with ⟨_, _, rfl⟩
-          simp
-        rw [hnil]; rfl
-    have hfilt : ∀ (l : Table), l.filter (fun _ => ([] : Row) == []) = l := fun l =>
-      List.filter_eq_self.mpr (fun _ _ => rfl)
-    have h1_ne : (((r :: rs).zipIdx).map fun (row, i) =>
-        row ++ fns₁.map (WindowFn.run [] (r :: rs) row i)) ≠ [] := by
-      simp [List.zipIdx]
-    simp only [List.map_nil, herase (r :: rs) (List.cons_ne_nil _ _), List.flatMap_cons,
-      List.flatMap_nil, List.append_nil, hfilt, orderRows, List.isEmpty_nil, ↓reduceIte,
-      herase _ h1_ne]
     set rows₁ := ((r :: rs).zipIdx).map fun (row, i) =>
       row ++ fns₁.map (WindowFn.run [] (r :: rs) row i) with hrows₁_def
     have hlen_rows : rows₁.length = (r :: rs).length := by simp [hrows₁_def]

@@ -525,7 +525,49 @@ def candidateWitnesses : List (String × Graph) :=
   , ("sort.key-reduce", sortKeyReduceWitness)
   , ("sort.limit-pushdown", sortLimitPushdownWitness)
   , ("window.frame-optimize", winFrameOptWitness)
-  , ("window.merge", winMergeWitness) ]
+  , ("window.merge", winMergeWitness)
+  , ("setop.join-distribute",
+      [.join .inner (.eq (.col 0) (.col 2)) 0 1, .union true 0 1,
+       .scan "left", .scan "right"])
+  , ("setop.union-distinct",
+      [.union false 0 1, .filter (.gt (.col 0) (.lit 15)) 1,
+       .filter (.neg (.gt (.col 0) (.lit 15))) 0,
+       .union false 0 1, .scan "left", .scan "right"])
+  , ("sort.elim",
+      [.sort [{col := 0}] 0 none 0, .union true 0 1,
+       .values [.number] [[1],[1],[3]], .values [.number] [[3],[4]]])
+  , ("agg.distinct-to-groupby",
+      [.union false 0 1, .project [.col 0] 1, .project [.col 0] 1,
+       .scan "left", .scan "right"])
+  , ("agg.groupby-elim",
+      [.aggregate (distinctGroup 1) 0, .union false 0 1,
+       .project [.col 0] 1, .project [.col 0] 1, .scan "left", .scan "right"])
+  , ("agg.two-phase",
+      [.aggregate (globalGroup [.sum (.col 0)]) 0, .exchange .single 0,
+       .union true 0 1, .scan "left", .scan "right"])
+  , ("agg.scalar-aggregate-merge",
+      [.join .inner (.const true) 0 1, .aggregate (globalGroup [.count]) 1,
+       .aggregate {calls := [{fn := .sum (.col 0), filter := .gt (.col 0) (.lit 5)}]} 0, .scan "nums"])
+  , ("agg.state-class-split",
+      [.aggregate (globalGroup [.count, .max (.col 0)]) 0, .scan "nums"])
+  , ("agg.minmax-index",
+      [.aggregate (globalGroup [.count]) 0, .values [.number] [[1],[1],[.null]]])
+  , ("agg.grouping-sets",
+      [.aggregate {keys := [.col 1], sets := some [[0], [], [0]], calls := [{fn := .count}]} 0,
+       .scan "left"])
+  , ("agg.merge-stacked",
+      [.aggregate (globalGroup [.sum (.col 0)]) 0,
+       .aggregate (globalGroup [.sum (.col 0)]) 0, .scan "nums"])
+  , ("win.to-agg",
+      [.window {functions := [.aggregate {fn := .avg (.col 0)} (.rows none none),
+        .aggregate {fn := .count} (.range none none)]} 0, .scan "nums"])
+  , ("win.prune",
+      [.project [.col 0] 0, .window {order := [{col := 0}], functions := [.rowNumber]} 0,
+       .project [.col 0] 0, .scan "nums"])
+  , ("agg.filter-extract",
+      [.aggregate {keys := [], calls :=
+        [{fn := .count, filter := .gt (.col 0) (.lit 15)},
+         {fn := .sum (.col 0), filter := .gt (.col 0) (.lit 15)}]} 0, .scan "left"]) ]
 
 private def exercisesCandidate (r : DAG.Rule) : Bool := Id.run do
   let some (_, g) := candidateWitnesses.find? (·.1 == r.id) | return false

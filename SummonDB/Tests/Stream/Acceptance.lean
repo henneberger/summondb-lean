@@ -382,6 +382,8 @@ private def joinMeas : TraceMeasurement := measureJoinTrace pEq01 joinL0 joinR0 
 def streamSources : Schemas := fun _ => some [.number]
 def streamDB : DB := fun _ => [[1], [5], [8], [.null]]
 
+private def joinSeed : DAG.Node := .values [.number] [[1], [4], [5], [5], [.null]]
+
 def streamWitnesses : List (String × DAG.Graph) :=
   [ ("stream.filter-fuse",
       [.filter (.gt (.lit 10) (.col 0)) 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"])
@@ -390,7 +392,26 @@ def streamWitnesses : List (String × DAG.Graph) :=
   , ("stream.exchange-elide",
       [.exchange .single 0, .scan "items"])
   , ("stream.calc-trivial",
-      [.calc (.const true) [.col 0] 0, .scan "items"]) ]
+      [.calc (.const true) [.col 0] 0, .scan "items"])
+  , ("stream.streamjoin-on-pushdown",
+      [.join .inner (.and pGt4 pEq01) 0 1, joinSeed, .scan "items"])
+  , ("stream.left-join-redundant-outer-on-elim",
+      [.filter pGt4 0, .join (.left 1) (.and pGt4 pEq01) 0 1, joinSeed, .scan "items"]) ]
+
+#guard Id.run do
+  let rhs := Pred.isNull (.col 1)
+  let g : DAG.Graph := [.filter rhs 0, .join (.left 1) (.and rhs pEq01) 0 1, joinSeed, .scan "items"]
+  let some p := DAG.CertifiedPlan.check streamSources (.single g) | return false
+  let some r := DAG.streamCandidateRules.find? (·.id == "stream.left-join-redundant-outer-on-elim")
+    | return false
+  return (r.offer p.val).all (fun a => a.output.dag == p.val.dag)
+
+#guard Id.run do
+  let g : DAG.Graph := [.join .inner (.and (.isNull (.col 1)) pEq01) 0 1, joinSeed, .scan "items"]
+  let some p := DAG.CertifiedPlan.check streamSources (.single g) | return false
+  let some r := DAG.streamCandidateRules.find? (·.id == "stream.streamjoin-on-pushdown")
+    | return false
+  return (r.offer p.val).all (fun a => a.output.dag == p.val.dag)
 
 private def exercisesStreamRule (r : DAG.Rule) : Bool := Id.run do
   let some (_, g) := streamWitnesses.find? (·.1 == r.id) | return false

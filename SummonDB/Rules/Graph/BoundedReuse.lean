@@ -17,6 +17,73 @@ private theorem advance_eq_flatMap (spec : Iteration) (links delta : Table) :
   | cons a rest ih =>
     simp only [List.flatMap_cons, List.filter_append, List.map_append, ih, stepFn]
 
+
+private theorem step_dedup (spec : Iteration) (links : Table) (a : Row) :
+    (stepFn spec links.eraseDups a).eraseDups = (stepFn spec links a).eraseDups := by
+  let f := fun (b : Row) =>
+    if test spec.condition (a ++ b) then [SummonDB.project spec.project (a ++ b)] else []
+  have hf (xs : Table) : stepFn spec xs a = xs.flatMap f := by
+    unfold stepFn
+    induction xs with
+    | nil => rfl
+    | cons b bs ih =>
+      cases h : test spec.condition (a ++ b) <;> simp [List.filter_cons, h, ih, f]
+  rw [hf, hf, Recursion.eraseDups_flatMap_eraseDups]
+
+private theorem advance_dedup (spec : Iteration) (links delta : Table) :
+    (delta.flatMap (stepFn spec links.eraseDups)).eraseDups =
+      (delta.flatMap (stepFn spec links)).eraseDups := by
+  induction delta with
+  | nil => rfl
+  | cons a tl ih =>
+    simp only [List.flatMap_cons]
+    rw [← Recursion.eraseDups_append_left, step_dedup, Recursion.eraseDups_append_left,
+      ← Recursion.eraseDups_append_right, ih, Recursion.eraseDups_append_right]
+
+theorem distinct_edges (spec : Iteration) (hall : spec.all = false) (seed links : Table) :
+    spec.run seed links.eraseDups = spec.run seed links := by
+  simp only [Iteration.run, hall, iterateRows, advance_eq_flatMap]
+  generalize seed.eraseDups = acc
+  suffices h : ∀ (n : Nat) (a d : Table),
+      iterateRows.go false (·.flatMap (stepFn spec links.eraseDups)) a d n =
+        iterateRows.go false (·.flatMap (stepFn spec links)) a d n by
+    exact h _ _ _
+  intro n
+  induction n with
+  | zero => intros; rfl
+  | succ n ih =>
+    intro a d
+    simp only [iterateRows.go, Bool.false_eq_true, ↓reduceIte, advance_dedup, ih]
+
+def distinctEdgesRule : Expansion where
+  apply g n := match n with
+    | .repeatUnion spec i j =>
+      match prior g j with
+      | .values s rows =>
+        if !spec.all && rows.eraseDups.length < rows.length then
+          ⟨[.repeatUnion spec (i + 1) 0, .values s rows.eraseDups], 0⟩
+        else .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound := by
+    intro db g n
+    cases n with
+    | repeatUnion spec i j =>
+      simp only []
+      cases hp : prior g j with
+      | values s rows =>
+        dsimp only
+        split
+        · next h =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.not_eq_false'] at h
+          simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+            read_cons, Node.exec]
+          have hr : read (tables db g) j = rows := by rw [← prior_exec db g j, hp]; rfl
+          exact (distinct_edges spec h.1 _ _).trans (by rw [hr])
+        · rfl
+      | _ => rfl
+    | _ => rfl
+
 /-! ## Multi-Depth BFS Reuse (`graph.bfs-depth-reuse`) -/
 
 /-- Expose the `(acc, delta)` state reached after `k` steps of `iterateRows.go`. -/

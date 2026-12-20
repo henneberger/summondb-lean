@@ -22,7 +22,10 @@ def graphRules : List Rule :=
      BoundedReuse.bfsDepthReuseRule,
    .ofExpansion ⟨"graph.redundant-label-check", "graph", cleanupPhases, 38,
      fun | .filter .. => true | _ => false⟩
-     Anchor.redundantLabelCheckRule]
+     Anchor.redundantLabelCheckRule,
+   .ofExpansion ⟨"graph.edge-multiplicity-collapse", "graph", cleanupPhases, 39,
+     fun | .repeatUnion spec .. => !spec.all | _ => false⟩
+     BoundedReuse.distinctEdgesRule]
 
 /-- Standalone certified registry for the graph specialization fragment. -/
 def graphRegistry : Registry :=

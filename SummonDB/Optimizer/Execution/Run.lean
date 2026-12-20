@@ -1,3 +1,4 @@
+import SummonDB.Storage.Access
 import SummonDB.DAG.Traversal.Indexed
 import SummonDB.Optimizer.Result.Core
 import SummonDB.Storage.Pruning
@@ -10,15 +11,24 @@ structure Execution where
   segments : (t : Table) → Option {ss : List Segment //
     concatSegments ss = t ∧ ∀ s ∈ ss, s.Valid} := fun _ => none
 
+  columnar : ColumnarProvider := fun _ => none
+  encoded : (rows : Table) → Option (FilterAccess rows) := fun _ => none
+  counts : CountsProvider := fun _ _ => none
+
 namespace Execution
 
 def runNode (x : Execution) (p : Policy) (offset : Nat)
     (db : DB) (get : Nat → Table) (n : Node) : Table :=
   match n with
   | .filter pred i =>
-    match x.segments (get i) with
-    | none => n.exec db get
-    | some ss => scanSegments pred ss.val
+    match x.encoded (get i) with
+    | some access => access.selectRows pred
+    | none =>
+      match x.segments (get i) with
+      | some ss => scanSegments pred ss.val
+      | none => execFilterWithColumnar x.columnar pred (get i)
+  | .calc pred es i => execFilterProjectWithColumnar x.columnar pred es (get i)
+  | .aggregate spec i => metadataAggregate x.counts spec (get i)
   | _ => runNodeWithIndex x.index p offset db get n
 
 theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
@@ -27,10 +37,14 @@ theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
   unfold runNode
   split
   · split
-    · rfl
-    · next ss _ =>
-      rw [scanSegments_eq_filter _ _ ss.property.2, ss.property.1]
-      rfl
+    · exact FilterAccess.correct _ _
+    · split
+      · next ss _ =>
+        rw [scanSegments_eq_filter _ _ ss.property.2, ss.property.1]
+        rfl
+      · exact execFilterWithColumnar_correct _ _ _
+  · exact exec_calc_withColumnar _ _ _ _ _ _
+  · exact metadataAggregate_correct _ _ _
   · exact runNodeWithIndex_correct _ _ _ _ _ _
 
 def materialize (x : Execution) (p : Policy) (db : DB) :=

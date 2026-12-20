@@ -1,3 +1,5 @@
+import SummonDB.Rules.Predicate.Partition
+import SummonDB.Rules.Predicate.Having
 import SummonDB.Rules.Join.Existence
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Predicate.Normalize
@@ -28,7 +30,11 @@ def explorationRules : List Rule :=
    .ofExpansion ⟨"pred.pushdown-join", "predicate", [.explore], 21,
      fun | .filter .. => true | _ => false⟩ filterThroughExistence.expand,
    .ofExpansion ⟨"pred.pushdown-cte", "predicate", [.explore], 22,
-     fun | .filter .. => true | _ => false⟩ filterThroughSpool.expand]
+     fun | .filter .. => true | _ => false⟩ filterThroughSpool.expand,
+   .ofExpansion ⟨"pred.pushdown-agg", "predicate", [.explore], 23,
+     fun | .filter .. => true | _ => false⟩ filterThroughGrouping.expand,
+   .ofExpansion ⟨"pred.pushdown-window", "predicate", [.explore], 24,
+     fun | .filter .. => true | _ => false⟩ filterWindow]
 
 /-- Family registry fragment for Wave 08 scalar, non-null, and projection rules
     (prepared for coordinator 00 to enable together without altering existing registered lists). -/

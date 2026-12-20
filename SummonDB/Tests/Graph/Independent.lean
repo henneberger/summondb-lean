@@ -109,12 +109,23 @@ def wRedundantLabel : MultiRoot :=
            .project [.col 0, .lit (.text "Person")] 0,
            .scan "seeds"]
 
+def parallelEdges (all : Bool) : MultiRoot :=
+  ⟨[.repeatUnion { condition := reachEq, project := [.col 2], all, limit := 3 } 0 1,
+    .values nodeSchema [[1]],
+    .values edgeSchema [[1, 3], [1, 2], [1, 3], [2, 4], [3, 4], [.null, 3], [.null, 3]]],
+   [0, 2, 0]⟩
+
+#guard ((parallelEdges false).eval advDB).head? == some [[1], [3], [2], [4]]
+#guard ((parallelEdges true).eval advDB).head? == some [[1], [3], [2], [3], [4], [4], [4]]
+#guard (parallelEdges true).rebuild distinctEdgesRule none == parallelEdges true
+
 def witnesses : List (String × MultiRoot) :=
   [("graph.transition-prune", wTransitionPrune),
    ("graph.seed-prune", wSeedPrune),
    ("graph.anchor-edge-specialize", wAnchorEdge),
    ("graph.bfs-depth-reuse", wBfsDepthReuse),
-   ("graph.redundant-label-check", wRedundantLabel)]
+   ("graph.redundant-label-check", wRedundantLabel),
+   ("graph.edge-multiplicity-collapse", parallelEdges false)]
 
 private def exercisesRule (r : DAG.Rule) : Bool := Id.run do
   let some (_, m) := witnesses.find? (·.1 == r.id) | return false
@@ -353,6 +364,8 @@ run_cmd do
       `SummonDB.Rules.Recursion.unrollOneRule,
       `SummonDB.Rules.Graph.BoundedReuse.iteration_run_bfs_depth_reuse,
       `SummonDB.Rules.Graph.BoundedReuse.bfsDepthReuseRule,
+      `SummonDB.Rules.Graph.BoundedReuse.distinct_edges,
+      `SummonDB.Rules.Graph.BoundedReuse.distinctEdgesRule,
       `SummonDB.Rules.Graph.Anchor.deriveAnchorEdgePred_sound,
       `SummonDB.Rules.Graph.Anchor.anchorEdgeSpecializeRule,
       `SummonDB.Rules.Graph.Anchor.anchor_edge_specialize_depth2_counterexample,

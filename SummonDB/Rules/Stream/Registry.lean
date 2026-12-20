@@ -1,3 +1,4 @@
+import SummonDB.Rules.Stream.Join
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Stream.Rewrite
 
@@ -13,6 +14,10 @@ def streamCandidateRules : List Rule :=
   , .ofExpansion ⟨"stream.exchange-elide", "stream", cleanupPhases, 62,
       fun | .exchange .. => true | _ => false⟩ Rules.Stream.exchangeElideRule
   , .ofExpansion ⟨"stream.calc-trivial", "stream", cleanupPhases, 63,
-      fun | .calc .. => true | _ => false⟩ Rules.Stream.calcTrivialRule ]
+      fun | .calc .. => true | _ => false⟩ Rules.Stream.calcTrivialRule
+  , .ofExpansion ⟨"stream.streamjoin-on-pushdown", "stream", [.explore], 64,
+      fun | .join .inner (.and ..) .. => true | _ => false⟩ Rules.Stream.onPushRule
+  , .ofExpansion ⟨"stream.left-join-redundant-outer-on-elim", "stream", cleanupPhases, 65,
+      fun | .filter .. => true | _ => false⟩ Rules.Stream.leftRedundantRule ]
 
 end SummonDB.DAG

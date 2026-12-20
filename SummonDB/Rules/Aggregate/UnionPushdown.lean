@@ -529,7 +529,7 @@ private theorem finalRollup_pair (c : AggCall) (hd : c.decomposable = true)
 
 /-! ## Exact `Grouping.run` pushdown through `UNION ALL` -/
 
-private theorem zipIdx_proj_range (es : List Expr) (r : Row) :
+theorem zipIdx_proj_range (es : List Expr) (r : Row) :
     ((project es r).zipIdx.map fun (x, i) =>
       if (List.range es.length).contains i then x else Cell.null) = project es r := by
   apply List.ext_getElem
@@ -757,6 +757,44 @@ def aggUnionPushdownRule : Expansion where
               rw [hinner]
               exact spec.run_unionAll_pushdown hpush _ _
         | _ => rfl
+      · rfl
+    | _ => rfl
+
+def partialGatherRule : Expansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match prior g i with
+      | .exchange .single k =>
+        match prior g k with
+        | .union true a b =>
+          if spec.pushableThroughUnionAll &&
+              !(isAggregateNode (prior g a) && isAggregateNode (prior g b)) then
+            ⟨[.aggregate spec.finalRollup 0, .exchange .single 0, .union true 0 1,
+              .aggregate spec (a+1), .aggregate spec b], 0⟩
+          else .keep n
+        | _ => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    cases n with
+    | aggregate spec i =>
+      dsimp only
+      split
+      · next k hi =>
+        split
+        · next a b hk =>
+          split
+          · next h =>
+            have hi' : read (tables db g) i = read (tables db g) k := by
+              rw [← prior_exec db g i, hi]; rfl
+            change spec.finalRollup.run
+                (spec.run (read (tables db g) a) ++ spec.run (read (tables db g) b)) =
+                spec.run (read (tables db g) i)
+            rw [hi', ← prior_exec db g k, hk]
+            simp only [Bool.and_eq_true] at h
+            exact spec.run_unionAll_pushdown h.1 _ _
+          · rfl
+        · rfl
       · rfl
     | _ => rfl
 

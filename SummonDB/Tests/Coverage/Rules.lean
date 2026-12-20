@@ -1,0 +1,108 @@
+import SummonDB.Tests.Coverage.Subquery
+import SummonDB.Tests.Coverage.Analytical
+import SummonDB.Tests.ArchitecturePipeline
+import SummonDB.Verification.Coverage
+
+namespace SummonDB.Tests.Integration
+open DAG Rules.Join.Wave09
+
+private def scalar (p : Pred) : Witness :=
+  { id := "scalar.normalize", graph := [.filter p 0, lhsNode], roots := [0,1,0] }
+
+private def named (id : String) (g : Graph) : Witness := {id, graph := g, roots := [0,1,0]}
+
+private def c : Expr := .col 0
+
+private def extraCases : List (String × Witness × String) :=
+  [("merge.cte-reuse", {id := "materialize.share", roots := [0,1,0], graph :=
+     [.tableSpool 1, .tableSpool 0, lhsNode]}, "Share identical materialized CTEs across outputs"),
+   ("subq.notin-antijoin", named "decorrelate.unnest"
+      [.correlate .anti (.or eq02 (.or (.isNull c) (.isNull (.col 2)))) (some 1) 0 1, lhsNode, rhsNode],
+      "Lower explicitly null-aware anti correlate with positive fetch"),
+   ("pred.having-grouping-sets", named "pred.pushdown-agg"
+     [.filter (.gt c (.lit 1)) 0,
+      .aggregate {keys := [c, .col 1], sets := some [[0,1],[0],[0]], calls := [{fn := .count}]} 0, lhsNode],
+     "HAVING on a key present in every grouping set"),
+   ("expr.const-fold", scalar (.eq (.add (.lit 2) (.lit 3)) c), "Numeric literal addition"),
+   ("expr.bool-simplify", scalar (.and (.const true) (.eq c (.lit 1))), "AND identity under SQL truth"),
+   ("expr.null-simplify", named "scalar.nonnull-simplify"
+     [.filter (.isNull c) 0, .filter (.gt c (.lit 0)) 0, lhsNode], "Non-null input after comparison"),
+   ("expr.distinct-from-simplify", scalar (.notDistinct c (.lit .null)), "NULL-safe equality to IS NULL"),
+   ("expr.contradiction", scalar (.and (.eq c (.lit 1)) (.eq c (.lit 2))), "Conflicting numeric equalities"),
+   ("expr.redundant-pred", scalar (.and (.eq c (.lit 1)) (.eq c (.lit 1))), "Duplicate conjuncts"),
+   ("expr.transitive-pred", scalar (.and (.eq c (.col 1)) (.eq (.col 1) (.lit 5))), "Column equivalence and literal propagation"),
+   ("expr.range-merge", scalar (.and (.gt c (.lit 1)) (.gt c (.lit 3))), "Stronger strict lower bound"),
+   ("expr.arith-simplify", scalar (.gt (.add c (.lit 1)) (.lit 5)), "Translate numeric comparisons"),
+   ("expr.monotonic", scalar (.gt (.mul c (.lit 2)) (.lit 6)), "Positive scale preserves strict order"),
+   ("pred.pullup", named "setop.factor-union"
+     [.union false 0 1, .filter (.gt c (.lit 0)) 1, .filter (.gt c (.lit 0)) 0, lhsNode],
+     "Common filter above duplicate elimination"),
+   ("join.full-to-left", named "join.outer-to-inner" fullToLeftGraph, "Reject unmatched right rows"),
+   ("join.semi-reduce", named "join.elim-outer-unique" uniqueInnerToSemiGraph, "Unique right side and left-only output"),
+   ("join.elim-fk", named "join.elim-outer-unique" fkExactOneElimGraph, "Exact-one match certified on literal inputs"),
+   ("subq.notexists-antijoin", named "decorrelate.unnest" [.correlate .anti eq02 (some 1) 0 1, lhsNode, rhsNode],
+     "Positive fetch on anti correlate"),
+   ("subq.lateral-decorrelate", named "decorrelate.unnest" [.correlate .inner eq02 none 0 1, lhsNode, rhsNode],
+     "Unbounded lateral join"),
+   ("subq.scalar-decorrelate", named "decorrelate.unnest" [.correlate (.left 2) eq02 (some 1) 0 1, lhsNode, oneNode],
+     "Left correlate over a singleton")]
+
+private def scheduledCases : List (String × String × String) :=
+  subqueryTopics ++ analyticalTopics ++ [("expr.cse", "expr.cse", "Compute repeated expressions once and restore output positions"),
+   ("pred.pushdown-window", "pred.pushdown-window", "Filter on partition keys"),
+   ("phys.distribution", "physical.exchange", "Remove redundant nested exchanges"),
+   ("pred.pushdown-agg", "pred.pushdown-agg", "HAVING on computed grouping key"),
+   ("stream.streamjoin-on-pushdown", "stream.streamjoin-on-pushdown", "Left input conjunct on inner join"),
+   ("stream.left-join-redundant-outer-on-elim", "stream.left-join-redundant-outer-on-elim", "Eliminate duplicated left condition"),
+   ("graph.edge-multiplicity-collapse", "graph.edge-multiplicity-collapse", "Repeated literal edges in distinct iteration"),
+   ("pred.pushdown-join", "pred.pushdown-join", "Left filter through existence join"),
+   ("pred.pushdown-cte", "pred.pushdown-cte", "Consumer filter through spool"),
+   ("pred.pushdown-setop", "setop.filter-pushdown", "Ordered difference with duplicates removed"),
+   ("pred.reorder", "filter.swap", "Exchange adjacent filters"),
+   ("pred.join-derive", "join.transitive-filter", "Transfer constraints through equijoin"),
+   ("proj.merge", "proj.compose", "Compose adjacent expression projections"),
+   ("proj.late-mat", "proj.lift-above-sort", "Defer expression evaluation past slice"),
+   ("join.outer-to-inner", "join.outer-to-inner", "Null rejecting filter"),
+   ("join.cross-to-inner", "join.cross-to-inner", "Move filter into Cartesian join"),
+   ("join.single-row-values", "join.single-row-values", "Inline singleton relation"),
+   ("join.semijoin-idempotence", "join.semijoin-idempotence", "Repeated existence check"),
+   ("join.elim-outer-unique", "join.elim-outer-unique", "Unused unique right side"),
+   ("join.redundant-distinct", "join.redundant-distinct", "Remove right union deduplication under semi"),
+   ("order.bushy", "order.bushy", "Associate inner joins without permuting rows"),
+   ("order.outer-reorder", "order.outer-reorder", "Reorder nested existence joins"),
+   ("subq.exists-semijoin", "decorrelate.unnest", "Lower positive-fetch semi correlate"),
+   ("subq.exists-limit", "subq.exists-limit", "Remove ordering below positive fetch under existence"),
+   ("merge.cte-inline", "materialize.spool-inline", "Inline read-only spool"),
+   ("mat.subplan-reuse", "materialize.share", "Share identical scans"),
+   ("agg.reuse", "aggregate.reuse", "Deduplicate repeated aggregate calls and restore columns"),
+   ("agg.const-keys", "aggregate.const-keys", "Extract constant grouping key"),
+   ("agg.function-rewrite", "aggregate.call-simplify", "Count non-null literal and simplify MIN"),
+   ("setop.agg-pushdown", "aggregate.union-pushdown", "Partial aggregation on UNION ALL branches"),
+   ("setop.distinct-absorption", "setop.distinct-absorption", "Outer union absorbs inner deduplication"),
+   ("setop.to-filter", "setop.to-filter", "INTERSECT ALL of same-source filters"),
+   ("setop.merge", "setop.factor-union", "Pull common projection above UNION ALL"),
+   ("sort.key-reduce", "sort.key-reduce", "Remove repeated keys"),
+   ("sort.limit-pushdown", "sort.limit-pushdown", "Bound UNION ALL children"),
+   ("win.frame-optimize", "window.frame-optimize", "Simplify aggregate frame"),
+   ("win.merge", "window.merge", "Combine compatible windows"),
+   ("rec.unroll", "recursive.unroll-one", "Single iteration"),
+   ("rec.pred-pushdown", "recursive.pred-pushdown", "Invariant filter on recursive input"),
+   ("graph.redundant-label-check", "graph.redundant-label-check", "Repeated label test"),
+   ("graph.filter-into-expand", "graph.seed-prune", "Push safe seed tests into bounded traversal"),
+   ("graph.bfs-depth-reuse", "graph.bfs-depth-reuse", "Reuse bounded distinct traversal"),
+   ("access.prewhere-pushdown", "access.prewhere-split", "Stage conjunctive scan filters")]
+
+def ruleCases : List (String × Witness × String) :=
+  extraCases ++ scheduledCases.filterMap fun (topic, id, scope) =>
+    (ArchitecturePipeline.allWitnesses.find? (·.id == id)).map fun w => (topic, w, scope)
+
+#guard ruleCases.length == extraCases.length + scheduledCases.length
+#guard (ruleCases.filter fun (_, w, _) => !checkWitness w).map Prod.fst == []
+#guard ruleCases.all fun (topic, _, scope) => Verification.topics.contains topic && !scope.isEmpty
+
+#guard checkWitness {id := "expr.cse", roots := [0,1,0], graph :=
+  [.calc (.notDistinct c c) [double, c, double] 0, .values [.number] [[1],[.null],[1]]]}
+#guard !checkWitness {id := "expr.cse", graph := [.project [c,c] 0, lhsNode]}
+#guard !checkWitness {id := "expr.cse", graph := [.project [double,c] 0, lhsNode]}
+
+end SummonDB.Tests.Integration

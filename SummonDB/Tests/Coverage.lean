@@ -1,3 +1,6 @@
+import SummonDB.Tests.Coverage.Storage
+import SummonDB.Tests.Coverage.Planning
+import SummonDB.Tests.Coverage.Rules
 import SummonDB.Verification.Schedule
 import SummonDB.Tests.Driver
 import SummonDB.Tests.Physical.Acceptance
@@ -60,5 +63,14 @@ run_cmd do
   for e in evidence do
     if (audit env [{ e with proof := e.implementation }]).isOk then
       throwError "Non-theorem evidence accepted"
+
+def checkedTopics := evidence.map Evidence.topic ++ Integration.ruleCases.map Prod.fst ++
+  Integration.planningTopics.map Prod.fst ++ Integration.storageTopics.map Prod.fst
+def remainingTopics := topics.filter fun id => !checkedTopics.contains id
+
+#guard checkedTopics.all topics.contains
+#guard checkedTopics.eraseDups.length == checkedTopics.length
+#guard checkedTopics.length + remainingTopics.length == topics.length
+#eval (checkedTopics.length, remainingTopics.length, topics.length, standardRules.length)
 
 end SummonDB.Tests

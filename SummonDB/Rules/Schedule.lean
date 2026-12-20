@@ -1,3 +1,4 @@
+import SummonDB.Rules.Projection.Common
 import SummonDB.Rules.Access.Registry
 import SummonDB.Rules.Decorrelation.Registry
 import SummonDB.Rules.Graph.Registry
@@ -20,7 +21,7 @@ namespace SummonDB.DAG
 
 def standardRules : List Rule :=
   normalizationRules ++ aggregateRules ++ joinRules ++ sortRules ++ recursionRules ++
-    filterRules ++ sharingRules ++ explorationRules ++ [factorUnionAlternative] ++
+    filterRules ++ sharingRules ++ explorationRules ++ [factorUnionAlternative, commonExpressionRule] ++
     scalarWave08Rules ++ accessRules ++ joinCandidateRules ++ joinOrderCandidateRules ++
     Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
     setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++

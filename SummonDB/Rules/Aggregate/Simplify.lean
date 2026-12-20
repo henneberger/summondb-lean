@@ -251,15 +251,6 @@ private theorem splitConstKeysAux_nonempty (ks : List Expr) (base : Nat)
     | abs _ | col _ | add _ _ | mul _ _ =>
       simp [splitConstKeysAux]
 
-private theorem zipIdx_proj_range' (es : List Expr) (r : Row) :
-    ((project es r).zipIdx.map fun (x, i) =>
-      if (List.range es.length).contains i then x else Cell.null) = project es r := by
-  apply List.ext_getElem
-  · simp [project]
-  · intro i hi _
-    have hi' : i < es.length := by simpa [project] using hi
-    simp [project, hi']
-
 theorem Grouping.constKeyPlan_sound (spec : Grouping)
     (h : spec.hasEliminableConstKey = true) (t : Table) :
     let (inner, proj) := spec.constKeyPlan
@@ -279,7 +270,7 @@ theorem Grouping.constKeyPlan_sound (spec : Grouping)
     simp [List.isEmpty_iff, hspec_ne]
   unfold Grouping.run
   simp only [hsets, Option.getD_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    zipIdx_proj_range', hkept_range_ne, hspec_range_ne, Bool.false_eq_true, ↓reduceIte]
+    zipIdx_proj_range, hkept_range_ne, hspec_range_ne, Bool.false_eq_true, ↓reduceIte]
   have heval_key : ∀ r : Row, project keyProj (project kept r) = project spec.keys r := fun r => by
     have := splitConstKeysAux_eval spec.keys 0 r [] [] rfl
     simpa [hkept_def, hkeyProj_def] using this
