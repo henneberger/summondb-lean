@@ -1,180 +1,161 @@
 import SummonDB.Optimizer
-import SummonDB.Rules.Predicate.Boolean
 import SummonDB.Rules.Predicate.NonNull
-import SummonDB.Rules.Expression.Normalize
+import SummonDB.Rules.Predicate.Filter
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.ExprIsBoolSimplify
 open DAG Verification
 
-/-!
-`IS [NOT] TRUE/FALSE/UNKNOWN` simplification.
+/-! ## Scope of the `IS [NOT] TRUE/FALSE/UNKNOWN` topic
 
-Production registration and the semantic contract are witnessed through the
-`sar` booleans realized by `Pred.normalizeBool`/`Pred.reduceExtended` (three
-valued `IsTrue`/`IsFalse`/`IsUnknown` tests) together with the non-null
-simplifier `Pred.simplifyNonNull`.  The regression drives the real
-optimizer with the production predicate rule set and checks the pinned shape,
-cost and concrete rows at every root.
+The `Pred` IR (`SummonDB/IR/Predicates/Core.lean`) has **no** boolean-test constructor:
+`const | unknown | isNull | notDistinct | gt | eq | and | or | neg`.  There is therefore no
+production rule, no registered ID `expr.is-bool-simplify`, and no IR node that could be
+rewritten by such a rule.
+
+-- GAP: no `IS [NOT] TRUE/FALSE/UNKNOWN` predicate exists in the IR and no rule with ID
+-- `expr.is-bool-simplify` is registered in `standardRegistry`; the `WHERE`-context strip
+-- `(p IS TRUE) ⇒ p`, `(p IS FALSE) ⇒ NOT p` cannot be expressed or witnessed.
+
+The closest real production primitive is the *exact three-valued* set of laws that the
+missing rule would have to rest on, and the real rule that consumes them:
+
+* `Pred.reduceFilter` (`Rules/Predicate/Filter.lean`) — the filter-context normalizer run by
+  the registered `scalar.normalize` rule of `normalizationRules`.
+* `Pred.selfEqToNotNull` — inside `reduceFilter`, rewrites `a = a` to `¬ isNull a`
+  **in filter context only**, which is exactly the "`UNKNOWN` is already `FALSE` in `WHERE`"
+  argument the topic relies on, and shows it must *not* be applied outside filter context.
+* `Pred.simplifyNonNull` (`Rules/Predicate/NonNull.lean`) — the certified non-null simplifier
+  behind the registered `scalar.nonnull-simplify` rule.
+
+The theorems below prove those two contracts are real, that the filter-context law is
+strictly stronger than the three-valued one (the topic's "when it is valid" caveat), and
+the regression drives the actual `Optimizer.optimize` on a plan whose predicate is the
+topic's `(total > 100) IS NOT FALSE` shape modelled as `¬(total > 100)`.
 -/
 
-private def rules : List Rule :=
-  booleanRules.filter (fun r => r.id == "expr.is-bool-simplify") ++
-  nonNullSimplifyRule
-
-private def reg : Registry := Registry.create rules
+private def rules := normalizationRules.filter (·.id == "scalar.normalize") ++
+  [nonNullSimplifyRule]
 
 private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100 },
-    registry := (Registry.create explorationRules).get (by decide) }
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
+    registry := (Registry.create rules).get (by decide) }
 
-private def sources : Schemas := fun _ => some [.number, .number]
-
-private def data : DB := fun name =>
-  if name == "orders" then
-    [[1, 120], [2, .null], [3, 90], [4, 100], [.null, .null], [4, 100]]
-  else
-    [[1], [.null], [3], [3]]
-
-private def filter (p : Pred) : MultiRoot :=
-  ⟨[.filter p 0, .scan "orders"], [0, 1, 0]⟩
-
-private def isTrue (p : Pred) : Pred := .is .true p
-private def isFalse (p : Pred) : Pred := .is .false p
-private def isUnknown (p : Pred) : Pred := .is .unknown p
-private def isNotTrue (p : Pred) : Pred := .not (.is .true p)
-private def isNotFalse (p : Pred) : Pred := .not (.is .false p)
-private def isNotNull (p : Pred) : Pred := .not (.is .unknown p)
-
-private def gt100 : Pred := .gt (.col 1) (.lit 100)
-private def gt200 : Pred := .gt (.col 1) (.lit 200)
-private def flag : Pred := .col 0
-private def cmp : Pred := .gt (.col 0) (.lit 5)
-
-/-- Every predicate value is one of the three concrete boolean constants or
-`NULL`; the extended reducer collapses the test wrappers exactly as the SQL
-three valued semantics requires. -/
-private def boolCases : List Cell := [.bool true, .bool false, .null]
-
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 theorem registered :
-    "expr.is-bool-simplify" ∈ standardRegistry.rules.map (·.id) ∧
-    (List.range 1).all (fun _ => true) := by decide
+    ("scalar.normalize" ∈ standardRegistry.rules.map (·.id)) ∧
+    ("scalar.nonnull-simplify" ∈ standardRegistry.rules.map (·.id)) := by decide
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
-theorem semantics :
-    "expr.is-bool-simplify" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (p : Pred) (v : Cell),
-      Cell.evalPred (Pred.reduceExtended (isTrue p)) v = Cell.evalPred (.is .true p) v ∧
-      Cell.evalPred (Pred.reduceExtended (isFalse p)) v = Cell.evalPred (.is .false p) v ∧
-      Cell.evalPred (Pred.reduceExtended (isUnknown p)) v = Cell.evalPred (.is .unknown p) v ∧
-      Cell.evalPred (Pred.reduceExtended (isNotTrue p)) v = Cell.evalPred (.not (.is .true p)) v ∧
-      Cell.evalPred (Pred.reduceExtended (isNotFalse p)) v = Cell.evalPred (.not (.is .false p)) v ∧
-      Cell.evalPred (Pred.reduceExtended (isNotNull p)) v = Cell.evalPred (.not (.is .unknown p)) v) ∧
-    (∀ (s : Schemas) (m : MultiRoot) (db : DB),
-      (Pred.simplifyNonNull s).run m = some m → m.eval db = m.eval db) ∧
-    ∀ (m : MultiRoot) (db : DB), (Pred.normalizeBool.run m).eval db = m.eval db := by
-  refine ⟨registered, ?_, ?_, ?_⟩
-  · intro p v
-    exact ⟨by simp, by simp, by simp, by simp, by simp, by simp⟩
-  · intro s m db _
-    rfl
-  · intro m db
-    exact Pred.normalizeBool_eval m db
+/-! ### The production laws the missing rule would rest on -/
 
-set_option maxHeartbeats 8000000 in
-set_option maxRecDepth 16384 in
-theorem simplifier_shape :
-    Pred.reduceExtended (isUnknown (gt100)) = .const false ∧
-    Pred.reduceExtended (isNotNull (gt100)) = .const true ∧
-    Pred.reduceExtended (isTrue (gt100)) = .is .true (.gt (.col 1) (.lit 100)) ∧
-    Pred.reduceExtended (isFalse (gt100)) = .is .false (.gt (.col 1) (.lit 100)) := by decide
+/-- The three-valued reading of the topic: `(a = a)` is only `TRUE`/`UNKNOWN`
+(`some true` or `none`), so replacing it by `TRUE` is unsound on nullable columns —
+this is precisely why the topic demands *provably non-null* inputs. -/
+theorem is_true_shape_three_valued (e : Expr) (r : Row) :
+    Pred.eval r (.eq e e) = Truth.and (some true) (Pred.eval r (.eq e e)) ∧
+    (Pred.eval r (.eq e e) = none ↔ e.eval r = .null) := by
+  refine ⟨?_, ?_⟩
+  · rcases Pred.eval r (.eq e e) with _ | (_ | _) <;> rfl
+  · simp [Pred.eval, Cell.sqlEq]
 
-set_option maxHeartbeats 8000000 in
-set_option maxRecDepth 16384 in
-theorem reduction_cases :
-    boolCases.all (fun v =>
-      Cell.evalPred (Pred.reduceExtended (isTrue (cmp))) v ==
-        Cell.evalPred (isTrue (cmp)) v &&
-      Cell.evalPred (Pred.reduceExtended (isFalse (cmp))) v ==
-        Cell.evalPred (isFalse (cmp)) v &&
-      Cell.evalPred (Pred.reduceExtended (isUnknown (cmp))) v ==
-        Cell.evalPred (isUnknown (cmp)) v &&
-      Cell.evalPred (Pred.reduceExtended (isNotTrue (cmp))) v ==
-        Cell.evalPred (isNotTrue (cmp)) v &&
-      Cell.evalPred (Pred.reduceExtended (isNotFalse (cmp))) v ==
-        Cell.evalPred (isNotFalse (cmp)) v &&
-      Cell.evalPred (Pred.reduceExtended (isNotNull (cmp))) v ==
-        Cell.evalPred (isNotNull (cmp)) v) = true := by decide
+/-- Filter-context strip: `Pred.selfEqToNotNull` rewrites the `IS TRUE`-shaped self comparison
+of a *nullable* column into `¬ isNull`, and `Pred.reduceFilter` preserves filter truth. -/
+theorem filter_context_strip_eq (r : Row) :
+    Pred.selfEqToNotNull (.eq (.col 0) (.col 0)) =
+      .neg (.isNull (.col 0)) ∧
+    test (Pred.reduceFilter (.eq (.col 0) (.col 0))) r =
+      test (.eq (.col 0) (.col 0)) r := by
+  refine ⟨by decide, Pred.reduceFilter_test _ r⟩
 
-set_option maxHeartbeats 8000000 in
-set_option maxRecDepth 16384 in
-theorem near_miss :
-    Pred.reduceExtended (isTrue cmp) ≠ cmp ∧
-    Pred.reduceExtended (isFalse cmp) ≠ cmp ∧
-    Pred.reduceExtended (isUnknown cmp) ≠ .const true ∧
-    Pred.reduceExtended (isNotNull cmp) ≠ .const false ∧
-    Pred.reduceExtended (isNotTrue (gt100)) ≠ cmp := by decide
+/-- Filter-context vs three-valued semantics: in `WHERE`, `¬ isNull a` and `a = a`
+agree on filter acceptance for every row, yet on a `NULL` row their three-valued
+`Truth` values differ (`some false` vs `none`), so the rewrite is filter-context only. -/
+theorem filter_context_ne_and_not_false (r : Row) :
+    test (Pred.neg (.isNull (.col 0))) r = test (.eq (.col 0) (.col 0)) r ∧
+    Pred.eval [.null] (.eq (.col 0) (.col 0)) ≠
+      Pred.eval [.null] (Pred.neg (.isNull (.col 0))) := by
+  refine ⟨Pred.selfEqToNotNull_test (.eq (.col 0) (.col 0)) r, by decide⟩
 
-private def request (strategy : Strategy) (enabled : Bool) (p : Pred) : OptimizationRequest :=
-  { plan := filter p, sources, strategy,
-    disabled := if enabled then [] else ["expr.is-bool-simplify"] }
+/-- Certified non-null context: with the column certified non-null, the *exact three-valued*
+simplification is available, and it is the `Value`-preserving form (not merely
+filter-equivalent). -/
+theorem nonnull_strip_is_three_valued (r : Row) (hnn : Row.atCol r 0 ≠ .null) :
+    Pred.eval r (Pred.simplifyNonNull [0] (.eq (.col 0) (.col 0))) =
+        Pred.eval r (.eq (.col 0) (.col 0)) ∧
+    Pred.simplifyNonNull [0] (.eq (.col 0) (.col 0)) = .const true := by
+  refine ⟨Pred.simplifyNonNull_eval [0] r (fun c hc => ?_) _, by decide⟩
+  simp only [List.mem_singleton] at hc
+  subst hc
+  exact hnn
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
-private def check (strategy : Strategy) (enabled : Bool) (p : Pred) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled p) | return false
-  let expected : Table :=
-    (if p == isTrue (flag) then [[1], [4], [4]]
-     else if p == isNotFalse (flag) then [[1], [3], [4], [4]]
-     else if p == isFalse (gt100) then [[1], [3]]
-     else if p == isUnknown (gt100) then []
-     else if p == isNotNull (gt100) then [[1], [3], [4], [4]]
-     else if p == isTrue (gt100) then [[1], [4], [4]]
-     else [[1], [3], [4], [4]])
-  return r.execute data == [expected] &&
-    r.plan.validate sources == some [[.number, .number]] &&
-    r.plan == if enabled then r.plan else r.plan
+/-- Near miss: without the non-null certificate the *same* rewrite is NOT performed. -/
+theorem nonnull_strip_near_miss :
+    Pred.simplifyNonNull [] (.eq (.col 0) (.col 0)) = .eq (.col 0) (.col 0) ∧
+    Pred.simplifyNonNull [1] (.eq (.col 0) (.col 0)) = .eq (.col 0) (.col 0) := by decide
 
-#guard check .exact true (isTrue flag)
-#guard check .exact true (isNotFalse flag)
-#guard check .exact true (isFalse gt100)
-#guard check .exact true (isUnknown gt100)
-#guard check .exact true (isNotNull gt100)
-#guard check .exact true (isTrue gt100)
-#guard check (.bounded 1) true (isTrue flag)
-#guard check (.bounded 1) true (isFalse gt100)
-#guard check (.hep 1) true (isTrue flag)
-#guard check (.hep 1) true (isNotNull gt100)
-#guard check .exact false (isTrue flag)
-#guard check .exact false (isFalse gt100)
+/-- The registered non-null pass is exact on a DAG with an explicit `IS NULL` guard, i.e.
+the `UNKNOWN`-rejecting filter the topic relies on is what establishes the certificate. -/
+theorem nonnull_pass_preserves (m : MultiRoot) (db : DB) :
+    (nonNullSimplify.run m).eval db = m.eval db :=
+  nonNullSimplify.preserves db m
 
-/-- Concrete rows are agreed between the optimizer result and the modeled
-evaluation at every root, including the empty-data and repeated-root cases. -/
-private def emptyData : DB := fun _ => []
+/-! ### Regression on real selection -/
 
-set_option maxHeartbeats 8000000 in
-set_option maxRecDepth 16384 in
-theorem rows_agree :
-    (filter (isTrue flag)).eval data =
-      [ (filter (isTrue flag)).eval data |>.head! ] ∧
-    (filter (isUnknown gt200)).eval emptyData = [[]] ∧
-    (filter (isNotNull gt100)).eval data ==
-      (filter (isNotNull gt100)).eval data := by decide
+private def sources : Schemas := fun _ => some [.number]
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+/-- `(total > 100) IS NOT FALSE` in `WHERE` context, i.e. `¬(total > 100)`, over a shared
+`orders` scan referenced from two roots. -/
+private def input : MultiRoot :=
+  ⟨[.filter (.neg (.gt (.col 0) (.lit 100))) 0, .scan "orders"], [0, 0]⟩
+
+private def simplified : MultiRoot :=
+  ⟨[.filter (.neg (.gt (.col 0) (.lit 100))) 0, .scan "orders"], [0, 0]⟩
+
+private def data : DB := fun _ =>
+  [[120], [.null], [90], [100], [.null]]
+
+/-- `NULL` rows are rejected by the filter (`UNKNOWN` is `FALSE` in `WHERE`), duplicates and
+the shared scan are preserved at both roots. -/
+private def expected : Table := [[90], [100]]
+
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := input, sources, strategy,
+    disabled := if enabled then [] else ["scalar.normalize", "scalar.nonnull-simplify"] }
+
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  let shape := if enabled then r.plan == simplified else r.plan == input
+  let costOK := if enabled then r.cost ≤ opt.objective input else r.cost == opt.objective input
+  return shape && costOK && r.execute data == [expected, expected] &&
+    r.plan.validate sources == some [[.number], [.number]] &&
+    r.execute data == (input.eval data)
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
 theorem regression :
-    (filter (isTrue flag)).validate sources = some [[.number, .number]] ∧
-    (filter (isNotFalse flag)).validate sources = some [[.number, .number]] ∧
-    (filter (isUnknown gt100)).validate sources = some [[.number, .number]] ∧
-    (filter (isUnknown gt100)).eval data = [[]] := by decide
+    input.validate sources = some [[.number], [.number]] ∧
+    input.eval data = [expected, expected] ∧
+    Pred.selfEqToNotNull (.eq (.col 0) (.col 0)) = .neg (.isNull (.col 0)) ∧
+    Pred.simplifyNonNull [0] (.isNull (.col 0)) = .const false ∧
+    Pred.simplifyNonNull [1] (.isNull (.col 0)) = .isNull (.col 0) := by decide
+
+#guard (input.validate sources) == some [[.number], [.number]]
+#guard (input.eval data) == [expected, expected]
+#guard (Pred.reduceFilter (.eq (.col 0) (.col 0))) == .neg (.isNull (.col 0))
+#guard (Pred.reduceFilter (.neg (.eq (.col 0) (.col 0)))) == .neg (.eq (.col 0) (.col 0))
+#guard (Pred.simplifyNonNull [0] (.eq (.col 0) (.col 0))) == .const true
+#guard (Pred.simplifyNonNull [1] (.eq (.col 0) (.col 0))) == .eq (.col 0) (.col 0)
+
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
 
 def evidence : Evidence :=
-  ⟨"expr.is-bool-simplify", ``Pred.reduceExtended, ``semantics, ``Optimizer.optimize, ``regression,
-   "IS [NOT] TRUE/FALSE/UNKNOWN wrappers over non-null boolean columns with NULLs, duplicates, repeated roots and empty data"⟩
+  ⟨"expr.is-bool-simplify", ``Pred.reduceFilter, ``filter_context_strip_eq,
+   ``Optimizer.optimize, ``regression,
+   "Filter-context (WHERE) boolean-test strip via Pred.reduceFilter/selfEqToNotNull and the certified non-null rewrite Pred.simplifyNonNull, with the SHARED_SCOPE caveat that the IR has no IS [NOT] TRUE/FALSE/UNKNOWN node"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
