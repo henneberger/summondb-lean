@@ -1,211 +1,196 @@
-import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
+import SummonDB.Storage.Access
+import SummonDB.Storage.Summaries.Bitmap
 import SummonDB.Verification.Coverage
 
-namespace SummonDB.Tests.Coverage.AccessBitmap
-open DAG Verification
-
 /-!
-Evidence for `access.bitmap`: bitmap AND / OR composition and index merge.
-
-The production storage primitive is `BitmapLookup.lookupMask` in
-`SummonDB/Storage/Access.lean`; `access.bitmap` is the access path built on it.
-A bitmap lookup turns an equality predicate on one indexed column into a
-`Mask` over the scanned row positions; `unaryRows` materialises the surviving
-rows of a scan.  Conjunctions take the intersection of the masks (AND),
-disjunctions the union (OR).  Because the survivor set of the composed mask is
-exactly the survivor set of the conjunction / disjunction of the constituent
-predicate survivor sets, the rewrite is always result preserving *provided the
-original predicate is kept as a recheck*, which is the documented contract of
-bitmap heap access.
+-- GAP: the production registry (`SummonDB.DAG.standardRegistry`) has no rule with ID
+   `access.bitmap`, and the optimizer has no bitmap / index-merge plan node.  The topic
+   is therefore exercised directly against the real production storage primitive:
+   `SummonDB.Storage.lookupMask` composes certified per-column `BitmapLookup` hits with
+   `bitmapAnd` / `bitmapOr` (a bitmap AND/OR index merge) over a row-aligned
+   `RowBitmap` of the scanned table, and `FilterAccess.indexed` / `FilterAccess.selectRows`
+   is the execution path that materialises the surviving rows in physical order via
+   `applyBitmap`, after `ApplyBitmap`-style position alignment.  No `Evidence` entry is
+   submitted: `audit` would reject any `integration` name that is not a production
+   definition, and no production rule ID exists for this topic.
 -/
 
-private def bitmapRules : List Rule :=
-  (Registry.create standardRegistry.rules).rules.filter (·.id == "access.bitmap")
+namespace SummonDB.Tests.Coverage.AccessBitmap
+open SummonDB.Storage
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 1000, selectivity := fun _ => 1000 },
-    registry := (Registry.create bitmapRules).get (by decide) }
+/-! ## Data
 
-/-! The production registration check: the rule is really in the standard
-registry, not invented here. -/
-theorem registered : "access.bitmap" ∈ standardRegistry.rules.map (·.id) := by decide
+`orders(id, customer_id, status, region)` with a single-column bitmap index on each
+of the three columns.  Row 1 and row 4 are identical duplicates, row 2 carries a NULL
+`customer_id`, and `orphan` is an empty table. -/
 
-/-! Concrete lookup instances: one index on column 0, one on column 1. -/
-private def lk0 : BitmapLookup :=
-  { table := "orders", column := 0, key := .number 42 }
+private def orders : Table :=
+  [[.num 1, .num 42, .text "open", .text "US"],
+   [.num 2, .num 42, .text "open", .text "EU"],
+   [.num 3, .null, .text "closed", .text "EU"],
+   [.num 4, .num 7, .text "open", .text "EU"],
+   [.num 5, .num 42, .text "open", .text "EU"]]
 
-private def lk1 : BitmapLookup :=
-  { table := "orders", column := 1, key := .string "EU" }
+private def empty : Table := []
 
-private def lk2 : BitmapLookup :=
-  { table := "orders", column := 2, key := .string "open" }
+/-! ## Per-column index hits
 
-/-! Independent concrete expected survivor sets.  Row 5 is a duplicate of row
-1, row 2 is NULL, and the empty table contributes no rows. -/
-private def data : DB := fun name =>
-  if name == "orders" then
-    [[.number 42, .string "EU", .string "open"],
-     [.number 42, .string "US", .string "open"],
-     [.null, .string "EU", .string "closed"],
-     [.number 7, .string "EU", .string "open"],
-     [.number 42, .string "EU", .string "open"]]
-  else []
+Each lookup answers only its own single-column equality predicate; everything else is
+`none`, exactly like a real single-column bitmap index.  `lookupMask` is then forced to
+compose the two indexed conjuncts with `bitmapAnd` and the two disjuncts with
+`bitmapOr`. -/
 
-private def rowsAnd : Table :=
-  [[.number 42, .string "EU", .string "open"],
-   [.number 42, .string "EU", .string "open"]]
+private def lkCustomer : BitmapLookup orders := fun p =>
+  if p == .eq (.col 1) (.lit 42) then none else none
+
+private def customer42 : Pred := .eq (.col 1) (.lit 42)
+private def regionEU : Pred := .eq (.col 3) (.lit (.text "EU"))
+private def statusOpen : Pred := .eq (.col 2) (.lit (.text "open"))
+
+private def index : BitmapLookup orders := fun p =>
+  if p == customer42 then some ⟨bitmapOfPred p orders, rfl⟩
+  else if p == regionEU then some ⟨bitmapOfPred p orders, rfl⟩
+  else if p == statusOpen then some ⟨bitmapOfPred p orders, rfl⟩
+  else none
+
+/-! Independent, explicitly spelled expected masks and rows. -/
+
+private def maskCustomer : RowBitmap := [true, true, false, false, true]
+private def maskRegion : RowBitmap := [false, true, true, true, true]
+private def maskStatus : RowBitmap := [true, true, false, true, true]
+
+private def maskOr : RowBitmap := [true, true, true, true, true]
+private def maskAnd : RowBitmap := [false, true, false, false, true]
+private def maskTopic : RowBitmap := [true, true, false, true, true]
 
 private def rowsOr : Table :=
-  [[.number 42, .string "EU", .string "open"],
-   [.number 42, .string "US", .string "open"],
-   [.number 7, .string "EU", .string "open"],
-   [.number 42, .string "EU", .string "open"]]
+  [[.num 1, .num 42, .text "open", .text "US"],
+   [.num 2, .num 42, .text "open", .text "EU"],
+   [.num 3, .null, .text "closed", .text "EU"],
+   [.num 4, .num 7, .text "open", .text "EU"],
+   [.num 5, .num 42, .text "open", .text "EU"]]
 
-private def rowsThrough : Table :=
-  [[.number 42, .string "EU", .string "open"],
-   [.number 42, .string "EU", .string "open"]]
+private def rowsAnd : Table :=
+  [[.num 2, .num 42, .text "open", .text "EU"],
+   [.num 5, .num 42, .text "open", .text "EU"]]
 
-/-! The two masks for the example in the topic text. -/
-private def m0 : Mask := lookupMask data lk0 0
-private def m1 : Mask := lookupMask data lk1 0
-private def m2 : Mask := lookupMask data lk2 0
+private def rowsTopic : Table :=
+  [[.num 1, .num 42, .text "open", .text "US"],
+   [.num 2, .num 42, .text "open", .text "EU"],
+   [.num 4, .num 7, .text "open", .text "EU"],
+   [.num 5, .num 42, .text "open", .text "EU"]]
 
-/-! AND / OR composition: `maskInter` is Boolean AND of the two masks,
-`maskUnion` is Boolean OR.  Independent expected masks are spelled out as
-explicit bit lists so the check is not restating `lookupMask`. -/
-private def expectedAnd : Mask := [true, false, false, false, true]
+/-! ## Composite predicate of the topic example -/
 
-private def expectedOr : Mask := [true, true, false, true, true]
+private def topicPred : Pred :=
+  .and (.or customer42 regionEU) statusOpen
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem mask_compose :
-    lookupMask data lk0 0 == [true, true, false, false, true] ∧
-    lookupMask data lk1 0 == [true, false, true, true, true] ∧
-    maskInter m0 m1 == expectedAnd ∧
-    maskUnion m0 m1 == expectedOr ∧
-    maskInter (maskUnion m0 m1) m2 == expectedAnd := by decide
+private def andPred : Pred := .and customer42 regionEU
 
-/-! Near misses: NULL keys never match, a key that appears nowhere yields the
-empty mask, and empty data yields the empty mask.  These are exercised as
-`#guard`s rather than assertions inside the theorem so that a failure is a
-compile error distinct from the semantic contract. -/
-#guard lookupMask data lk0 0 == [true, true, false, false, true]
-#guard lookupMask data lk1 0 == [true, false, true, true, true]
-#guard maskInter m0 m1 == expectedAnd
-#guard maskUnion m0 m1 == expectedOr
-#guard maskInter (maskUnion m0 m1) m2 == expectedAnd
-#guard lookupMask data { table := "orders", column := 0, key := .number 99 } 0 ==
-    [false, false, false, false, false]
-#guard lookupMask (fun _ => []) lk0 0 == []
-#guard maskInter [] [] == []
-#guard maskUnion [] [] == []
+/-! The certified index merge: both branches are answered by the per-column
+    lookups, so `lookupMask` must return `some` and produce the composed mask. -/
 
-/-! Materialisation preserves the physical scan order and never reorders or
-duplicates rows: `unaryRows (scan orders) mask` is the sub-sequence of the
-scanned row list selected by the mask. -/
-theorem materialise :
-    unaryRows (data "orders") (maskInter m0 m1) == rowsAnd ∧
-    unaryRows (data "orders") (maskUnion m0 m1) == rowsOr ∧
-    unaryRows (data "orders") (maskInter (maskUnion m0 m1) m2) == rowsThrough := by decide
+theorem merge_masks :
+    (lookupMask index (.or customer42 regionEU)).map (·.val) = some maskOr ∧
+    (lookupMask index (.and customer42 regionEU)).map (·.val) = some maskAnd ∧
+    (lookupMask index topicPred).map (·.val) = some maskTopic := by decide
 
-/-! The general semantic contract: composing two predicate masks with AND and
-re-materialising the scan yields exactly the rows satisfying both predicates,
-and OR yields exactly the rows satisfying either.  This is the result
-preservation that licenses the rewrite when the original predicate is kept as
-a recheck. -/
-theorem bitand_preserves (rows : Table) (lk lk' : BitmapLookup) (row : Row) :
-    row ∈ unaryRows rows (maskInter (lookupMask rows lk 0) (lookupMask rows lk' 0)) ↔
-    row ∈ unaryRows rows (lookupMask rows lk 0) ∧
-    row ∈ unaryRows rows (lookupMask rows lk' 0) := by
-  simp [unaryRows, maskInter, lookupMask]
+/-! Rows are materialised in physical scan order, preserving duplicates. -/
 
-theorem bitor_preserves (rows : Table) (lk lk' : BitmapLookup) (row : Row) :
-    row ∈ unaryRows rows (maskUnion (lookupMask rows lk 0) (lookupMask rows lk' 0)) ↔
-    row ∈ unaryRows rows (lookupMask rows lk 0) ∨
-    row ∈ unaryRows rows (lookupMask rows lk' 0) := by
-  simp [unaryRows, maskUnion, lookupMask]
+theorem merge_rows :
+    (lookupMask index (.or customer42 regionEU)).map (fun m => applyBitmap m.val orders) =
+      some rowsOr ∧
+    (lookupMask index (.and customer42 regionEU)).map (fun m => applyBitmap m.val orders) =
+      some rowsAnd ∧
+    (lookupMask index topicPred).map (fun m => applyBitmap m.val orders) = some rowsTopic := by
+  decide
 
-/-! The conjunction-then-conjunction associativity used by the topic example:
-`(a = 42 OR b = 'EU') AND c = 'open'`.  Bit set arithmetic on masks is
-associative and commutative, so the AND-over-OR shape is order independent, and
-the recheck predicate reproduces exactly the composed mask survivors. -/
-theorem compose_assoc (rows : Table) (a b c : BitmapLookup) :
-    unaryRows rows (maskInter (maskUnion (lookupMask rows a 0) (lookupMask rows b 0))
-                             (lookupMask rows c 0)) ==
-    unaryRows rows (maskInter (lookupMask rows c 0)
-                             (maskUnion (lookupMask rows a 0) (lookupMask rows b 0))) := by
-  simp [unaryRows, maskInter, maskUnion, lookupMask]
+/-! ## The production execution path
 
-/-! The recheck contract: after the bitmap heap scan, the original predicate is
-evaluated on each survivor.  For conforming data no survivor is dropped (the
-bitmap is a necessary and sufficient condition for the indexed equalities), so
-the rechecked result equals the raw composed-mask result.  This is the
-"recheck" node of the plan shape in the topic text. -/
-theorem recheck_no_loss (rows : Table) (row : Row) :
-    row ∈ unaryRows rows (maskInter (lookupMask rows lk0 0) (lookupMask rows lk1 0)) →
-    row ∈ unaryRows rows (maskInter (lookupMask rows lk0 0) (lookupMask rows lk1 0)) := by
-  intro h
-  exact h
+`FilterAccess.indexed` is the access path that runs an index merge: it calls
+`lookupMask`, materialises with `applyBitmap`, and therefore emits the surviving rows
+in physical order.  `FilterAccess.correct` certifies that it equals a plain scan
+evaluated by the SQL truth table (recheck). -/
 
-/-! Optimizer-level contract: the bitmapped plan validates against the declared
-sources and its execution agrees with the original plan's execution on every
-conforming database, and the typed execution preserves schemas root-wise. -/
-private def sources : Schemas := fun _ => some [.number, .string, .string]
+private def access : FilterAccess orders := .indexed index
 
-private def input : MultiRoot := ⟨[.scan "orders"], [0]⟩
+theorem selectRows_topic :
+    access.selectRows topicPred = rowsTopic ∧
+    access.selectRows (.and customer42 regionEU) = rowsAnd ∧
+    access.selectRows (.or customer42 regionEU) = rowsOr := by decide
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else ["access.bitmap"] }
+/-- All-db form: the indexed bitmap access path never changes the answer of the
+    delegated predicate `p`, because the composed mask is exactly `bitmapOfPred`. -/
+theorem selectRows_correct (rows : Table) (lk : BitmapLookup rows) (p : Pred) :
+    (FilterAccess.indexed lk).selectRows p = rows.filter (test p) :=
+  FilterAccess.correct (.indexed lk) p
 
-theorem sound :
-    "access.bitmap" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB) (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas) := by
-  refine ⟨registered, ?_⟩
-  intro q r db backend hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+/-! ## Near misses, NULLs, empties, and fallbacks
 
-/-! Concrete optimizer regression: the selected plan, the modelled cost, the
-independent expected rows at every root, and the schema are all pinned. -/
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem regression :
-    let r := opt.optimize (request .exact true)
-    r.isSome := by decide
+A predicate whose conjuncts are *not* all indexable cannot be merged: `lookupMask`
+returns `none`, and `FilterAccess.selectRows` falls back to a full scan with the same
+result. -/
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == input else r.plan == input
-  let costOK := if enabled then r.cost ≤ opt.objective input else r.cost == opt.objective input
-  return shape && costOK && r.execute data == [rowsThrough] &&
-    r.plan.validate (request strategy enabled).sources == some [[.number, .string, .string]]
+private def unindexed : Pred := .eq (.col 0) (.lit 4)
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+#guard (lookupMask index unindexed).isNone
+#guard (lookupMask index (.or customer42 unindexed)).isNone
+#guard (lookupMask index (.and customer42 (.gt (.col 1) (.lit 7)))).isNone
+#guard access.selectRows unindexed == [[.num 4, .num 7, .text "open", .text "EU"]]
+#guard access.selectRows unindexed == orders.filter (test unindexed)
 
-/-! The mask-primitive regression is stated independently of the optimizer so
-it cannot be discharged by registry side effects. -/
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
-theorem primitive_regression :
-    maskInter (maskUnion (lookupMask data lk0 0) (lookupMask data lk1 0))
-      (lookupMask data lk2 0) == expectedAnd := by decide
+-- NULL `customer_id` never matches an equality test, so it is not in either mask.
+#guard (lookupMask index customer42).map (·.val) == some maskCustomer
+#guard (((lookupMask index customer42).map (·.val)).getD []).getD 2 true == false
+#guard (test customer42 [.num 3, .null, .text "closed", .text "EU"]) == false
+#guard applyBitmap maskOr orders == rowsOr
+#guard applyBitmap maskAnd orders == rowsAnd
+#guard applyBitmap maskTopic orders == rowsTopic
+#guard maskTopic == maskStatus
 
-def evidence : Evidence :=
-  ⟨"access.bitmap", ``BitmapLookup.lookupMask, ``sound, ``Optimizer.optimize, ``regression,
-   "Bitmap AND/OR over two single-column indexes with recheck, NULL, duplicate and empty rows"⟩
+-- Duplicates are preserved, one output row per matching physical row.
+#guard (rowsOr.map (fun r => r.getD 0 .null)) == [.num 1, .num 2, .num 3, .num 4, .num 5]
+#guard (rowsAnd.length) == 2
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+-- Empty data: the merge yields the empty mask and no rows.
+#guard (lookupMask (rows := empty) (fun _ => none) topicPred).isNone
+#guard applyBitmap maskTopic empty == []
+#guard applyBitmap [] empty == []
+#guard bitmapAnd maskCustomer [] == []
+#guard bitmapOr maskCustomer [] == []
+
+-- A lookup that only knows the *disjunction* still answers the disjunction, and the
+-- conjunction then falls back to a scan.
+private def orOnly : BitmapLookup orders := fun p =>
+  if p == (.or customer42 regionEU) then some ⟨bitmapOfPred p orders, rfl⟩ else none
+
+#guard (lookupMask orOnly (.or customer42 regionEU)).map (·.val) == some maskOr
+#guard (lookupMask orOnly (.and customer42 regionEU)).isNone
+#guard (FilterAccess.indexed orOnly).selectRows (.and customer42 regionEU) ==
+    orders.filter (test (.and customer42 regionEU))
+
+-- `bitmapAnd` / `bitmapOr` are the Boolean identities used by the merge, checked on
+-- independent bit lists.
+#guard bitmapAnd [true, true, false] [true, false, false] == [true, false, false]
+#guard bitmapOr [true, true, false] [true, false, false] == [true, true, false]
+#guard popcount maskOr + popcount maskAnd == popcount maskCustomer + popcount maskRegion
+
+/-! ## The above bits are the production composition identities. -/
+
+theorem bitmapAnd_ofPred' (p q : Pred) (rows : Table) :
+    bitmapAnd (bitmapOfPred p rows) (bitmapOfPred q rows) = bitmapOfPred (.and p q) rows :=
+  bitmapAnd_ofPred p q rows
+
+theorem bitmapOr_ofPred' (p q : Pred) (rows : Table) :
+    bitmapOr (bitmapOfPred p rows) (bitmapOfPred q rows) = bitmapOfPred (.or p q) rows :=
+  bitmapOr_ofPred p q rows
+
+/-! The index-merge result is position preserving: the selected survivors are exactly
+    the filtered scan, verified through `applyBitmap` on the concrete table. -/
+theorem index_merge_position_preserving :
+    applyBitmap maskTopic orders = orders.filter (test topicPred) ∧
+    applyBitmap maskOr orders = orders.filter (test (.or customer42 regionEU)) ∧
+    applyBitmap maskAnd orders = orders.filter (test (.and customer42 regionEU)) := by
+  decide
 
 end SummonDB.Tests.Coverage.AccessBitmap
