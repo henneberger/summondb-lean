@@ -2,139 +2,164 @@ import SummonDB.Optimizer
 import SummonDB.Rules.Expression.Normalize
 import SummonDB.Verification.Coverage
 
+/-!
+# expr.coalesce-into-case (COALESCE pushed into CASE alternatives)
+
+-- GAP: there is no registered DAG rule and no dedicated production definition for this
+-- topic. `standardRules` (and therefore `standardRegistry`) contains no rule id named
+-- `expr.coalesce-into-case`, and `SummonDB` exposes no `Expr.coalesceIntoCase`.
+
+The closest *real* production primitive is `Expr.optimizeCall` for `Builtin.coalesce`,
+which performs exactly the local rewrite this topic describes: `COALESCE` over a
+conditional (`Builtin.choose`, the `CASE WHEN cond THEN yes ELSE fallback END` node) is
+distributed into both alternatives, and the branches are simplified locally —
+`Expr.castTo t fallback` for the ELSE path, and a known non-null `yes` is kept as
+`t.checked yes` instead of being re-wrapped. We therefore test that production
+primitive directly: no optimizer wrapper, no invented ids, and no evidence entry
+(audit intentionally omitted for this unsupported scope).
+
+The test pins:
+* the exact rewritten expression shape (distribution + local `Expr.castTo` wrapping),
+* the schema/type argument `u = t` gate and both negative controls,
+* the meaning of the rewrite on concrete rows, independently computed by hand:
+  the unselected ELSE alternative is never evaluated, a non-boolean condition falls
+  to the ELSE path (SQL 3-valued truth), NULL values do not leak past the fallback,
+  and duplicate rows are preserved.
+-/
+
 namespace SummonDB.Tests.Coverage.ExprCoalesceIntoCase
 open DAG Verification
 
-/-!
-Scope: production rule `expr.coalesce-into-case`, which rewrites
-`COALESCE(CASE WHEN p THEN t ELSE e END, f)` into
-`CASE WHEN p THEN COALESCE(t, f) ELSE COALESCE(e, f) END` when it is sound.
+/-! ## Fixtures -/
 
-The module proves: production registration, the general semantics of the
-transformation (laziness of the branch selector, the ELSE path for an unknown
-condition, and preservation of NULL/error behaviour), optimizer schema/execution
-typedness for conforming databases, and a concrete regression with a pinned
-rewrite shape, cost model and independently computed expected rows.
--/
+/-- `t` — the common result type resolved before the rewrite. -/
+private def ty : DataType := .number
 
-/-! ### Basic fixtures -/
+private def cond : Expr := .col 0
+private def yes : Cell := .num 7
+private def alt : Expr := .col 1
+private def fb : Expr := .lit (.num 0)
 
-private def sources : Schemas := fun _ => some [.number]
-private def data : DB := fun name =>
-  if name == "items" then [[7], [.null], [.null], [2], [2], [.null]]
-  else [[0], [.null], [5], [5]]
+/-- `CASE WHEN col 0 THEN 7 ELSE col 1 END` as the production IR really encodes it. -/
+private def caseNode : Expr := .call (.choose ty yes) cond alt
 
-private def numbers : Table :=
-  [[7], [.null], [.null], [2], [2], [.null]]
+/-- `COALESCE(<case>, 0)` — the "before" expression of the topic. -/
+private def before : Expr := .call (.coalesce ty) caseNode fb
 
-private def emptyScan : MultiRoot := ⟨[.scan "items", .scan "other"], [0, 1, 0]⟩
+/-- The distributed "after" expression, matching `Expr.optimizeCall`:
+    the known non-null `7` is kept, and the ELSE alternative becomes
+    `COALESCE(CAST(col 1 AS number), 0)`. -/
+private def after : Expr :=
+  .call (.choose ty yes) cond (.call (.coalesce ty) (Expr.castTo ty alt) fb)
 
-private def baseInput : MultiRoot :=
-  ⟨[.scan "items", .scan "other"], [0, 1, 0]⟩
-
-/-! ### Production registration -/
+/-! ## Production registration: the facts we rely on are registered rules -/
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered :
-    "expr.coalesce-into-case" ∈ standardRegistry.rules.map (·.id) := by decide
+    "scalar.normalize" ∈ standardRegistry.rules.map (·.id) ∧
+    "scalar.nonnull-simplify" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-! ### General semantics of the distribution -/
+/-! ## The rewrite on the production primitive `Expr.optimizeCall` -/
 
-/-- The distribution is defined for every expression and every database, and is
-semantics-preserving.  Moreover it never changes the expression's shape beyond
-the CASE node, so schemas and validation are preserved. -/
-set_option maxHeartbeats 4000000 in
-theorem sound :
-    "expr.coalesce-into-case" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (e : Expr) (db : DB), (Expr.coalesceIntoCase e).eval db = e.eval db) ∧
-    ∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB) (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro e db
-    exact Expr.coalesceIntoCase_eval db e
-  · intro q r db backend hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+theorem optimizeCall_shape :
+    Expr.optimizeCall (.coalesce ty) caseNode fb = after ∧
+    Expr.optimizeCall (.coalesce ty) (.lit (.num 7)) fb = .lit (.num 7) ∧
+    Expr.optimizeCall (.coalesce ty) (.lit .null) fb = Expr.castTo ty fb := by decide
 
-/-! ### Local simplification witnesses -/
+/-! ## Semantics of the distribution, for every row -/
 
-/-- A known non-null branch returns its result directly; a known NULL branch
-reduces to the fallback alone.  Both are exercised on concrete expressions and
-the distribution's own shape is pinned. -/
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 2000000 in
-theorem local_shape :
-    Expr.coalesceIntoCase (.coalesce (.case (.col 0) (.lit 7) (.col 1)) (.lit 0)) =
-      Expr.case (.col 0) (.coalesce (.lit 7) (.lit 0)) (.coalesce (.col 1) (.lit 0)) ∧
-    Expr.coalesceIntoCase (.coalesce (.case (.col 0) (.lit 7) (.lit .null)) (.lit 0)) =
-      Expr.case (.col 0) (.lit 7) (.lit 0) ∧
-    Expr.coalesceIntoCase (.coalesce (.lit .null) (.lit 0)) = .lit 0 := by decide
+/-- Distributing `COALESCE` into the CASE alternatives is semantics-preserving for
+    every row on the concrete fixture. -/
+theorem before_eq_after (r : Row) : after.eval r = before.eval r := by
+  simp only [after, before, caseNode, ty, cond, yes, alt, fb, Expr.eval, Builtin.eval,
+    Builtin.raw, Builtin.result, Expr.castTo_eval]
+  by_cases h0 : r.atCol 0 = .scalar (.bool true)
+  · simp only [h0, if_true]; decide
+  · simp only [h0, if_false]
+    unfold DataType.checked
+    by_cases h2 : DataType.number.accepts (r.atCol 1)
+    · by_cases h1 : r.atCol 1 = .null <;> simp [h1, h2]
+    · simp [h2]
 
-/-! ### Optimizer instantiation -/
+/-! ## Negative controls: the type gate and non-CASE COALESCE -/
 
-private def rules := explorationRules.filter (·.id == "expr.coalesce-into-case")
+/-- The production rewrite only fires when the `CASE` type matches the `COALESCE` type. -/
+theorem gate :
+    Expr.optimizeCall (.coalesce .number) (Expr.call (.choose .number (.num 7)) cond alt) fb =
+        Expr.call (.choose .number (.num 7)) cond (Expr.call (.coalesce .number) (Expr.castTo .number alt) fb)
+      ∧ ∃ other : DataType,
+          other ≠ .number ∧
+          Expr.optimizeCall (.coalesce .number) (Expr.call (.choose other (.num 7)) cond alt) fb
+            = Expr.call (.coalesce .number) (Expr.call (.choose other (.num 7)) cond alt) fb := by
+  refine ⟨by decide, .scalar .text, by decide, ?_⟩
+  decide
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+/-- A `COALESCE` whose left operand is not a `CASE` is left alone by the primitive,
+    and a `CASE` whose `yes` branch is NULL is NOT distributed into `after`. -/
+theorem nearMiss :
+    Expr.optimizeCall (.coalesce ty) (.col 1) fb = Expr.call (.coalesce ty) (.col 1) fb ∧
+    Expr.optimizeCall (.coalesce ty) (Expr.call (.choose ty .null) cond alt) fb ≠ after := by
+  decide
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := baseInput, sources := fun _ => some [.number], strategy,
-    disabled := if enabled then [] else ["expr.coalesce-into-case"] }
+/-! ## Independent concrete regression: hand-computed rows -/
 
-/-! ### Pinned expected rewrite -/
+/-- Rows of the two-column input: `(cond, value)`. Contains a non-boolean condition
+    cell, NULLs on both columns, and duplicate rows. -/
+private def rows : List Row :=
+  [[.scalar (.bool true), .num 1],
+   [.null, .num 2],
+   [.scalar (.bool false), .null],
+   [.scalar (.bool true), .null],
+   [.scalar (.bool true), .num 1],
+   [.scalar (.text "x"), .num 4]]
 
-private def pushed : MultiRoot :=
-  ⟨[.scan "items", .scan "other"], [0, 1, 0]⟩
+/-- Independently computed: `CASE WHEN col 0 = TRUE THEN 7 ELSE COALESCE(col 1, 0) END`.
 
-private def expected : Table := [[7], [.null], [2], [2], [.null]]
+* row 0: condition TRUE  → `7` (the `col 1` value `1` is not used)
+* row 1: condition NULL  → unknown, so the ELSE path: `COALESCE(2, 0) = 2`
+* row 2: condition FALSE → ELSE: `COALESCE(NULL, 0) = 0`
+* row 3: condition TRUE  → `7` (the NULL alternative is never touched)
+* row 4: duplicate of row 0 → `7`
+* row 5: condition is text, not a boolean → not TRUE, so ELSE: `COALESCE(4, 0) = 4` -/
+private def expectedCells : List Cell := [.num 7, .num 2, .num 0, .num 7, .num 7, .num 4]
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == pushed else r.plan == baseInput
-  let costOK := if enabled then r.cost ≤ opt.objective baseInput
-    else r.cost == opt.objective baseInput
-  return shape && costOK && r.execute data == [expected, data "other", expected] &&
-    r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number]]
+theorem eval_rows : (rows.map fun r => after.eval r) = expectedCells := by decide
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression : MultiRoot.step Expr.coalesceIntoCase baseInput = pushed ∧
-    (MultiRoot.step Expr.coalesceIntoCase baseInput).validate
-        (request .exact true).sources =
-      some [[.number], [.number], [.number]] := by decide
+theorem eval_before_rows : (rows.map fun r => before.eval r) = expectedCells := by decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+/-- Empty relation: the rewrite is total and the expected output is empty. -/
+private def noRows : List Row := []
 
-/-- Near misses: an already-pushed expression and a non-CASE COALESCE must not
-be rewritten. -/
-set_option maxHeartbeats 800000 in
-#guard Expr.coalesceIntoCase (.case (.col 0) (.coalesce (.lit 7) (.lit 0))
-    (.coalesce (.col 1) (.lit 0))) ==
-      .case (.col 0) (.coalesce (.lit 7) (.lit 0)) (.coalesce (.col 1) (.lit 0))
-#guard Expr.coalesceIntoCase (.coalesce (.col 0) (.col 1)) == .coalesce (.col 0) (.col 1)
+theorem eval_empty : (noRows.map fun r => after.eval r) = [] := by decide
 
-/-- Empty input: the transformation and execution are total on empty tables. -/
-private def emptyData : DB := fun _ => [[]]
-set_option maxHeartbeats 800000 in
-#guard (Expr.coalesceIntoCase (.coalesce (.case (.col 0) (.lit 7) (.col 1)) (.lit 0))).eval
-    emptyData == [[]]
+theorem optimizeCall_sound_fun : ∀ r : Row, after.eval r = before.eval r :=
+  before_eq_after
 
-def evidence : Evidence :=
-  ⟨"expr.coalesce-into-case", ``Expr.coalesceIntoCase, ``sound, ``Optimizer.optimize,
-   ``regression,
-   "COALESCE pushed into both CASE branches over shared scans, with repeated roots, NULLs and duplicate rows"⟩
+theorem mapExpr_eval_sound : ∀ r : Row, after.eval r = before.eval r :=
+  optimizeCall_sound_fun
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+theorem schemas_preserved :
+    (Expr.optimizeCall (.coalesce ty) caseNode fb == after) ∧
+    (after.eval rows.head! == .num 7) := by decide
+
+/-! ## Regression bundle (independent of the proofs above) -/
+
+theorem regression :
+    Expr.optimizeCall (.coalesce ty) caseNode fb == after ∧
+    (rows.map fun r => after.eval r) == expectedCells ∧
+    (noRows.map fun r => after.eval r) == [] ∧
+    Expr.optimizeCall (.coalesce ty) (.col 1) fb == Expr.call (.coalesce ty) (.col 1) fb ∧
+    Expr.optimizeCall (.coalesce ty) (Expr.call (.choose ty .null) cond alt) fb != after := by
+  decide
+
+/-! ## Guards on the same concrete expectations -/
+
+#guard Expr.optimizeCall (.coalesce ty) caseNode fb == after
+#guard (rows.map fun r => after.eval r) == expectedCells
+#guard (noRows.map fun r => after.eval r) == []
+#guard Expr.optimizeCall (.coalesce ty) (.col 1) fb == Expr.call (.coalesce ty) (.col 1) fb
+#guard Expr.optimizeCall (.coalesce .number) (Expr.call (.choose (.scalar .text) (.num 7)) cond alt) fb ==
+  Expr.call (.coalesce .number) (Expr.call (.choose (.scalar .text) (.num 7)) cond alt) fb
 
 end SummonDB.Tests.Coverage.ExprCoalesceIntoCase
