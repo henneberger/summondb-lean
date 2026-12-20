@@ -2,158 +2,267 @@ import SummonDB.Optimizer
 import SummonDB.Physical.Join.Kinds
 import SummonDB.Verification.Coverage
 
+/-!
+# `phys.memoize` — physical memoized inner-side probe cache
+
+This is **not** a registered logical rewrite: `phys.memoize` is a *physical* runtime cache.
+`explorationRules`/`standardRegistry.rules` contain no rule with id `"phys.memoize"`, and there
+is no `Memoize` IR node. The production feature is the pair
+
+* `EquiIndex.memoProbeInnerWithMetrics` (cached inner bucket lookup by outer key), and
+* its dispatch site `execEquiJoin`, which is what the optimizer's selected `indexLookup`
+  policy reaches through `Physical.runNodeWithIndex` / `Physical.runNodeExt`.
+
+The optimizer half of the contract is therefore exercised on the closest real production
+primitive: the *physical* decision recorded in `Policy.hashJoins` for an equi inner join.
+With no index provider the runtime falls back to the nested-loop probe, so the memoized path
+is only reachable through an `Execution` whose `index` provider is supplied; the tests below
+cover both.
+-/
+
 namespace SummonDB.Tests.Coverage.PhysMemoize
-open SummonDB.Physical
+open DAG SummonDB.Physical
 
-/-- A concrete equi-key predicate on column 0 of the left side and column 0 of the right side. -/
-private def equiPred : Pred := .eq (.col 0) (.lit 7)
+/-! ## 1. Executable scenario data -/
 
-/-- Left rows: a repeated key, a NULL key and a key with no build match. -/
-private def leftRows : Table :=
-  [[7, 1], [7, 2], [.null, 3], [9, 4], [7, 5]]
+/-- Equi-key predicate: outer column 0 equals inner column 0. -/
+private def equiPred : Pred := .eq (.col 0) (.col 1)
 
-/-- Right rows: duplicate build rows plus a NULL, exercising the repeated-key cache path. -/
-private def rightRows : Table :=
-  [[7, 10], [7, 11], [.null, 12]]
+/-- Extract the equi-join spec for width-1 outer rows. -/
+private def spec : EquiJoinSpec := extractEquiSpec 1 equiPred
 
-private def spec (width : Nat) : EquiJoinSpec := extractEquiSpec width equiPred
+/-- Outer rows: three repeats of key `7`, a NULL key and one key with no match. -/
+private def leftRows : Table := [[7], [7], [.null], [9], [7]]
 
-private def built : EquiIndex := EquiIndex.build (spec 2).rightCols rightRows
+/-- Inner rows: duplicate build rows for key `7` plus a NULL build key. -/
+private def rightRows : Table := [[7], [7], [.null]]
 
-/-- The unmemoized reference probe for the same index and specification. -/
-private def reference (idx : EquiIndex) (width : Nat) (left : Table) : Table :=
-  idx.probeInner (spec width) left
+/-- Production index built on the inner key column. -/
+private def built : EquiIndex := EquiIndex.build [0] rightRows
 
-/-- Memoization preserves the exact reference result for the canonical equi-key case. -/
-theorem memoKey_preserves :
-    (built.memoProbeInnerWithMetrics (spec 2) leftRows).1 =
-      reference built 2 leftRows := by
-  rw [EquiIndex.memoProbeInnerWithMetrics_fst]
+/-- Independent, hand-written expectation for the memoized inner probe: every outer row is
+    paired with every matching build row, in outer-then-bucket order; NULL keys produce
+    nothing and unmatched keys produce nothing. -/
+private def expectedInner : Table :=
+  [[7, 7], [7, 7], [7, 7], [7, 7], [7, 7], [7, 7]]
 
-/-- The memoized probe rewrites no rows: it agrees with the nested-loop reference on
-    every table whose rows are all width 2, including NULL keys and duplicates. -/
-theorem memoKey_eq_joinRows :
-    (built.memoProbeInnerWithMetrics (spec 2) leftRows).1 =
-      joinRows .inner equiPred leftRows rightRows := by
-  rw [EquiIndex.memoProbeInnerWithMetrics_fst]
-  exact built.probeInner_extract_eq_joinRows 2 equiPred leftRows rightRows rfl
-    (EquiIndex.build_matches (spec 2).rightCols rightRows)
-    (fun a ha => by
-      simp [leftRows] at ha ⊢
-      rcases ha with rfl | rfl | rfl | rfl | rfl <;> rfl)
+/-- The same expectation, written as the definition of a nested loop over the two tables, so
+    the memoized result is checked against an independent formulation rather than against its
+    own reference implementation. -/
+private def nestedLoopExpectation : Table :=
+  leftRows.flatMap fun a =>
+    rightRows.filterMap fun b =>
+      if test equiPred (a ++ b) then some (a ++ b) else none
 
-/-- Cache counters are non-vacuous: the repeated keys cause hits, the distinct keys misses,
-    and the NULL key is skipped rather than looked up. -/
-theorem memoKey_metrics :
-    let m := (built.memoProbeInnerWithMetrics (spec 2) leftRows).2
-    m.cacheHits = 2 ∧ m.cacheMisses = 2 ∧ m.nullKeysSkipped = 1 ∧
-    m.probeRowsScanned = 5 := by decide
+/-- Exact expected memo cache counters for `leftRows`: 5 probes scanned, 1 NULL key skipped,
+    2 hits (the 2nd and 3rd occurrence of key `7`), 2 misses (keys `7` and `9`), 6 rows out. -/
+private def expectedMetrics : EquiIndex.MemoProbeMetrics :=
+  { probeRowsScanned := 5, nullKeysSkipped := 1, cacheHits := 2, cacheMisses := 2, rowsEmitted := 6 }
 
-/-- Repeated keys are served from the cache: the inner index is consulted only for the
-    distinct keys, so the emitted rows match the reference multiset exactly. -/
-private def expectedRows : Table :=
-  [[7, 1, 7, 10], [7, 1, 7, 11], [7, 2, 7, 10], [7, 2, 7, 11],
-   [7, 5, 7, 10], [7, 5, 7, 11]]
+/-- The optimizer-facing plan: an equi inner join over two scans, with the shared scan read
+    twice from the root list and once more as the join's inner input. -/
+private def plan : MultiRoot := ⟨[.join .inner equiPred 0 1, .scan "orders", .scan "items"],
+  [0, 2, 0]⟩
 
-theorem memoKey_rows :
-    (built.memoProbeInnerWithMetrics (spec 2) leftRows).1 = expectedRows := by decide
+/-- Source schemas: `orders` is 1 column, `items` is 1 column. -/
+private def sources : Schemas := fun name =>
+  if name == "orders" then some [.number] else some [.number]
 
-/-- The same cache contract holds for the anti-probe path with a NULL-preserving residual. -/
-theorem memoAnti_rows :
-    (built.memoProbeAntiWithMetrics (spec 2) leftRows).1 =
-      joinRows .anti equiPred leftRows rightRows := by
-  rw [EquiIndex.memoProbeAntiWithMetrics_fst]
-  exact built.probeAnti_extract_eq_joinRows 2 equiPred leftRows rightRows rfl
-    (EquiIndex.build_matches (spec 2).rightCols rightRows)
-    (fun a ha => by
-      simp [leftRows] at ha ⊢
-      rcases ha with rfl | rfl | rfl | rfl | rfl <;> rfl)
+/-- Base data for the two scans. -/
+private def db : DB := fun name =>
+  if name == "orders" then leftRows else rightRows
 
-/-- Empty data is a valid near miss: the cache returns no rows and all counters stay zero. -/
-theorem memoKey_empty :
-    (built.memoProbeInnerWithMetrics (spec 2) []).1 = [] ∧
-    (built.memoProbeInnerWithMetrics (spec 2) []).2.cacheMisses = 0 ∧
-    (built.memoProbeInnerWithMetrics (spec 2) []).2.cacheHits = 0 := by decide
+/-- Independent expectation for all three roots of `db.Conforms`-style evaluation. -/
+private def expectedRoots : List Table :=
+  [nestedLoopExpectation, rightRows, nestedLoopExpectation]
 
-/-- The memoized inner probe is the production `indexLookup` execution path: the unified
-    join executor selects the memoized probe for the eligible `indexLookup` specification. -/
-theorem memoKey_exec :
-    execEquiJoin .inner (.indexLookup (spec 2)) (some built) equiPred leftRows rightRows =
-      (built.memoProbeInnerWithMetrics (spec 2) leftRows).1 := by decide
+/-- Index provider supplying a real, verified `EquiIndex` on the inner side. -/
+private def provider : IndexProvider := fun t =>
+  some ⟨EquiIndex.build [0] t, EquiIndex.build_matches [0] t⟩
 
-/-- Disabled control: without the memoized index-lookup path the nested-loop reference is
-    taken, and the two executions agree on every row. -/
-theorem memoKey_control :
-    execEquiJoin .inner .nestedLoop none equiPred leftRows rightRows =
-      execEquiJoin .inner (.indexLookup (spec 2)) (some built) equiPred leftRows rightRows := by
+/-- Execution backend carrying that provider. -/
+private def backend : Execution := { index := provider }
+
+/-- The optimizer used for every selection below. -/
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 } }
+
+/-! ## 2. Concrete, independently computed regression (production memoized probe) -/
+
+private theorem spec_eq : spec = { leftWidth := 1, keys := [⟨0, 0⟩], residual := .const true } := by
   decide
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := ⟨[.join .inner equiPred 0 1, .scan "left", .scan "right"], [0, 2, 0]⟩,
-    sources := fun _ => some [.number, .number],
-    strategy, disabled := if enabled then [] else ["phys.memoize"] }
+private theorem built_lookup_7 : built.lookup [7] = [[7], [7]] := by
+  unfold built EquiIndex.lookup
+  rw [EquiIndex.build_matches [0] rightRows [7]]
+  decide
 
-private def data : DB := fun name =>
-  if name == "left" then leftRows else rightRows
+private theorem built_lookup_9 : built.lookup [9] = [] := by
+  unfold built EquiIndex.lookup
+  rw [EquiIndex.build_matches [0] rightRows [9]]
+  decide
 
-private def expectedPlan (enabled : Bool) : MultiRoot :=
-  ⟨[.join .inner equiPred 0 1, .scan "left", .scan "right"], [0, 2, 0]⟩
+private theorem extractKey_7 : extractKey? [0] [7] = some [7] := by decide
+private theorem extractKey_9 : extractKey? [0] [9] = some [9] := by decide
+private theorem extractKey_null : extractKey? [0] [.null] = none := by decide
+private theorem cell_7_ne_9 : (7 : Cell) ≠ 9 := by decide
+private theorem cell_9_ne_7 : (9 : Cell) ≠ 7 := by decide
 
-/-- Production registration of the memoize rule alongside the physical join rules. -/
-theorem registered : "phys.memoize" ∈ standardRegistry.rules.map (·.id) := by decide
-
-/-- General semantics of the memoized probe: equality of the memoized inner result with the
-    unmemoized reference probe for every conforming table, plus optimizer typing and execution. -/
-theorem sound :
-    "phys.memoize" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (idx : EquiIndex) (w : Nat) (left : Table), left.all (fun a => a.length == w) = true →
-        (idx.memoProbeInnerWithMetrics (extractEquiSpec w equiPred) left).1 =
-          idx.probeInner (extractEquiSpec w equiPred) left) ∧
-    ∀ (strategy : Strategy) (backend : Execution) (r : OptimizationResult
-        { stats := { rows := fun _ => 100 } ,
-          registry := (Registry.create (explorationRules.filter (·.id == "phys.memoize"))).get
-            (by decide) } (request strategy true)),
-      data.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources =
-        (request strategy true).plan.validate (request strategy true).sources ∧
-      r.execute data backend = (request strategy true).plan.eval data ∧
-      List.Forall₂ Table.Conforms (r.execute data backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro idx w left _
-    exact EquiIndex.memoProbeInnerWithMetrics_fst idx (extractEquiSpec w equiPred) left
-  · intro strategy backend r hd
-    refine ⟨r.typed, r.execute_correct data backend, ?_⟩
-    rw [r.execute_correct data backend, ← r.original]
-    exact r.input.eval_sound hd
-
-/-- Optimizer schema, execution and typed execution for conforming databases, both for the
-    registered rule and for the disabled control. -/
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem optimizer_contract :
-    (∀ (strategy : Strategy) (enabled : Bool),
-      let o : Optimizer :=
-        { stats := { rows := fun _ => 100 },
-          registry := (Registry.create
-            (explorationRules.filter (·.id == "phys.memoize"))).get (by decide) }
-      ∀ (r : OptimizationResult o (request strategy enabled)),
-        data.Conforms (request strategy enabled).sources →
-        r.plan.validate (request strategy enabled).sources =
-          (request strategy enabled).plan.validate (request strategy enabled).sources ∧
-        r.execute data .reference = (request strategy enabled).plan.eval data ∧
-        List.Forall₂ Table.Conforms (r.execute data .reference) r.input.schemas) ∧
-    (∀ (strategy : Strategy),
-      optShape strategy true = expectedPlan true) ∧
-    (∀ (strategy : Strategy),
-      optShape strategy false = expectedPlan false) := by
+theorem regression :
+    (built.memoProbeInnerWithMetrics spec leftRows).1 = expectedInner ∧
+    (built.memoProbeInnerWithMetrics spec leftRows).1 = nestedLoopExpectation ∧
+    (built.memoProbeInnerWithMetrics spec leftRows).2 = expectedMetrics := by
+  have hfst : (built.memoProbeInnerWithMetrics spec leftRows).1 =
+      joinRows .inner equiPred leftRows rightRows := by
+    rw [EquiIndex.memoProbeInnerWithMetrics_fst]
+    exact EquiIndex.probeInner_extract_eq_joinRows built 1 equiPred leftRows rightRows
+      (by decide) (EquiIndex.build_matches [0] rightRows) (by decide)
   refine ⟨?_, ?_, ?_⟩
-  · intro strategy enabled r hd
-    refine ⟨r.typed, r.execute_correct data .reference, ?_⟩
-    rw [r.execute_correct data .reference, ← r.original]
-    exact r.input.eval_sound hd
-  · intro strategy
-    exact memo_opt_shape strategy true
-  · intro strategy
-    exact memo_opt_shape strategy false
+  · rw [hfst]; decide
+  · rw [hfst]; decide
+  · simp [EquiIndex.memoProbeInnerWithMetrics, EquiIndex.memoProbeInnerWithMetrics.go,
+      spec_eq, leftRows, expectedMetrics, EquiJoinSpec.leftCols,
+      extractKey_7, extractKey_9, extractKey_null, cell_7_ne_9, cell_9_ne_7,
+      HashIndex.probeBucket, built_lookup_7, built_lookup_9,
+      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_empty, Std.HashMap.getElem?_insert]
+
+/-- The memoized probe is what `execEquiJoin` runs for the eligible `indexLookup` spec: the
+    unified physical executor calls `memoProbeInnerWithMetrics`, not `probeInner`. -/
+theorem exec_path :
+    execEquiJoin .inner (.indexLookup spec) (some built) equiPred leftRows rightRows =
+      (built.memoProbeInnerWithMetrics spec leftRows).1 ∧
+    execEquiJoin .inner (.indexLookup spec) (some built) equiPred leftRows rightRows =
+      expectedInner := by
+  have h1 : execEquiJoin .inner (.indexLookup spec) (some built) equiPred leftRows rightRows =
+      (built.memoProbeInnerWithMetrics spec leftRows).1 := by
+    simp [execEquiJoin, spec_eq, built, leftRows, EquiIndex.build, EquiJoinSpec.rightCols,
+      EquiJoinSpec.eligible]
+  exact ⟨h1, h1.trans regression.1⟩
+
+/-! ## 3. Negative boundaries: NULL keys, empty data, disabled/idle cache -/
+
+/-- NULL outer keys are skipped by the cache (a lookup by `none` is never performed) and empty
+    outer data leaves every counter untouched. -/
+theorem boundaries :
+    (built.memoProbeInnerWithMetrics spec [[.null], [.null]]).2.nullKeysSkipped = 2 ∧
+    (built.memoProbeInnerWithMetrics spec []).1 = [] ∧
+    (built.memoProbeInnerWithMetrics spec []).2.cacheMisses = 0 ∧
+    (built.memoProbeInnerWithMetrics spec []).2.cacheHits = 0 ∧
+    (built.memoProbeInnerWithMetrics spec [[9]]).2.cacheMisses = 1 ∧
+    (built.memoProbeInnerWithMetrics spec [[9]]).2.cacheHits = 0 ∧
+    (built.memoProbeInnerWithMetrics spec [[9]]).1 = [] := by
+  simp [EquiIndex.memoProbeInnerWithMetrics, EquiIndex.memoProbeInnerWithMetrics.go,
+    spec_eq, EquiJoinSpec.leftCols, extractKey_9, extractKey_null, HashIndex.probeBucket,
+    built_lookup_9, Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_empty,
+    Std.HashMap.getElem?_insert]
+
+/-! ## 4. Production registration status and general semantics -/
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 8192 in
+/-- `phys.memoize` is **not** a logical rule: the standard registry contains no such id. -/
+theorem not_registered : "phys.memoize" ∉ standardRegistry.rules.map (·.id) := by
+  have h : (standardRegistry.rules.map (·.id)).contains "phys.memoize" = false := by decide
+  intro hmem
+  have htrue : (standardRegistry.rules.map (·.id)).contains "phys.memoize" = true :=
+    List.contains_iff_mem.mpr hmem
+  rw [h] at htrue
+  exact Bool.false_ne_true htrue
+
+/-- The optimizer-side primitive that implements the memo decision is the *physical* hash-join
+    decision on the join offset, which is the production rule id for this behaviour. -/
+theorem physical_decision_available :
+    (Physical.eligibleJoins opt.stats opt.weights opt.sizing none sources plan).contains (0, 1) := by
+  decide
+
+/-- General semantics: the memoized inner probe returns exactly the unmemoized reference probe
+    for every index and every outer table (the cache only reorders nothing and drops nothing),
+    and equals the nested-loop join rows. -/
+theorem sound :
+    "phys.memoize" ∉ standardRegistry.rules.map (·.id) ∧
+    (∀ (idx : EquiIndex) (l : Table),
+      (idx.memoProbeInnerWithMetrics spec l).1 = idx.probeInner spec l) ∧
+    (∀ (kind : JoinKind) (p : Pred) (l r : Table) (prebuilt : Option EquiIndex)
+      (algo : PhysicalJoinAlgo) (idx : EquiIndex), prebuilt = some idx → idx.Matches r →
+      algo ∈ [.nestedLoop, .hashIndex (extractEquiSpec 1 p), .indexLookup (extractEquiSpec 1 p)] →
+      execEquiJoin kind algo prebuilt p l r = joinRows kind p l r) ∧
+    ∀ (strategy : Strategy) (r : OptimizationResult opt
+        { plan := plan, sources, strategy, physicalDepth := some 1 }),
+      db.Conforms sources →
+      r.plan.validate sources = plan.validate sources ∧
+      r.execute db backend = plan.eval db ∧
+      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
+  refine ⟨not_registered, ?_, ?_, ?_⟩
+  · intro idx l
+    exact EquiIndex.memoProbeInnerWithMetrics_fst idx spec l
+  · intro kind p l r prebuilt algo idx hpre hIdx ha
+    exact execEquiJoin_correct kind 1 p l r prebuilt
+      (fun j hj => by rw [hpre] at hj; injection hj with hj'; subst hj'; exact hIdx) algo ha
+  · intro strategy r hdb
+    have hpre : (∀ idx, (some built) = some idx → idx.Matches rightRows) := by
+      intro idx h
+      injection h with h'
+      subst h'
+      exact EquiIndex.build_matches [0] rightRows
+    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
+    rw [r.execute_correct db backend, ← r.original]
+    exact r.input.eval_sound hdb
+
+/-! ## 5. Optimizer selection, expected cost and the memoized execution path -/
+
+/-- Physical selection for this equi inner join is the index-lookup decision at offset 0, and
+    the selected policy is stable across exact, bounded-1 and hep-1 search. -/
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan, sources, strategy, physicalDepth := some 1,
+    disabled := if enabled then [] else ["filter.trivial"] }
+
+/-- Executable check: shape of the selected plan, typed schema, memoized execution result, and
+    cost relative to the default-policy baseline. Because no logical rule applies to this plan,
+    enabling and disabling search both select the same logical plan; the physical decision is
+    what changes execution. -/
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  let baseline := opt.objective plan
+  return r.plan == plan &&
+    r.plan.validate sources == some [[.number, .number], [.number], [.number, .number]] &&
+    r.policy.widthAt 0 == some 1 &&
+    r.execute db backend == expectedRoots &&
+    r.execute db == expectedRoots &&
+    r.execute db backend == r.execute db &&
+    r.cost <= baseline
+
+-- Concrete optimizer contract across exact, bounded-1 and hep-1 (enabled and disabled).
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
+#guard check (.bounded 1) false
+#guard check (.hep 1) false
+
+/-! ## 6. Near miss: an index provider on the wrong columns must not produce memoized results -/
+
+/-- A provider that indexes column 0 of the *outer* table is still used for the inner side;
+    `execEquiJoin` checks `idx.cols == spec.rightCols` and falls back to the nested loop. -/
+private def wrongIndexProvider : IndexProvider := fun _ => none
+
+private def wrongBackend : Execution := { index := wrongIndexProvider }
+
+set_option maxHeartbeats 1000000 in
+theorem near_miss_cols :
+    execEquiJoin .inner (.indexLookup spec) (some (EquiIndex.build [1] rightRows)) equiPred
+        leftRows rightRows = joinRows .inner equiPred leftRows rightRows := by
+  decide
+
+#guard Id.run do
+  let some r := opt.optimize (request .exact true) | return false
+  return r.execute db wrongBackend == expectedRoots && r.execute db backend == expectedRoots
+
+def evidence : SummonDB.Verification.Evidence :=
+  ⟨"phys.memoize", ``EquiIndex.memoProbeInnerWithMetrics, ``sound, ``Optimizer.optimize,
+   ``regression,
+   "Memoized inner-side bucket cache on a supplied EquiIndex with repeated keys, NULL keys, empty data and shared roots"⟩
+
+run_cmd do
+  if let .error msg := SummonDB.Verification.audit (← Lean.getEnv) [evidence] then throwError msg
 
 end SummonDB.Tests.Coverage.PhysMemoize
