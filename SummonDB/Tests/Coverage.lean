@@ -1,3 +1,4 @@
+import SummonDB.Tests.Coverage.Projection
 import SummonDB.Tests.Coverage.Delta
 import SummonDB.Tests.Coverage.Joins
 import SummonDB.Tests.Coverage.Feedback
@@ -40,8 +41,7 @@ theorem compositeRegression :
     Statistics.compositeNDV [[1,1],[1,1],[2,2],[.null,2]] [0,1] = 2 := by decide
 
 private def evidence : List Evidence :=
-  [⟨"pred.pushdown-project", ``filterThroughProject, ``projectionSound, ``standardRegistry,
-    ``projectRegression, "Projection substitution into calc for the closed expression language"⟩,
+  [Coverage.Projection.evidence,
    ⟨"join.empty-prune", ``joinReduceRule, ``step_joinReduce_sound, ``standardRegistry,
     ``Rules.Join.Acceptance.antiUnknownRegression,
     "Constant false and unknown conditions for inner, semi and anti joins"⟩,

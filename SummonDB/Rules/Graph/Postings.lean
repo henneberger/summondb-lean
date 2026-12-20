@@ -1,3 +1,4 @@
+import SummonDB.Metadata.Cardinality.Singleton
 import Std.Data.HashMap
 import SummonDB.Rules.Graph.Snapshot
 import SummonDB.Rules.Graph.CountLimit
@@ -47,6 +48,10 @@ def idSeek : Expansion where
   apply g n := match n with
     | .filter (.eq (.col 0) (.lit v)) i =>
       match prior g i with
+      | .project (.col c :: es) j =>
+        if v != .null then
+          ⟨[.project (.col c :: es) 0, .filter (.eq (.col c) (.lit v)) j], 0⟩
+        else .keep n
       | .values s xs =>
         if v != .null && !xs.isEmpty then
           .keep (.values s (seek (index (fun x => Row.atCol x 0) xs) v))
@@ -58,6 +63,14 @@ def idSeek : Expansion where
     split
     · next v i =>
       split
+      · next c es j hi =>
+        split
+        · change ((read (tables db g) j).filter (test (.eq (.col c) (.lit v)))).map
+              (SummonDB.project (.col c :: es)) =
+            (read (tables db g) i).filter (test (.eq (.col 0) (.lit v)))
+          rw [← prior_exec db g i, hi, Node.exec, List.filter_map]
+          rfl
+        · rfl
       · next s xs hi =>
         split
         · simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
@@ -191,17 +204,30 @@ private theorem count_eq (c : Nat) (xs : Table) (v : Cell) (h : v ≠ .null) :
   rw [histogram_eq, ← seek_eq]
   simp [seek, h]
 
+private def lookupCount (g : Graph) (j c : Nat) (v : Cell) : Replacement :=
+  match prior g j with
+  | .values _ xs => .keep (.values [.number] [[Cell.num ((histogram c xs).getD v 0)]])
+  | _ => .keep (.aggregate ⟨[], none, [⟨.count, false, .eq (.col c) (.lit v), []⟩]⟩ j)
+
+private theorem lookupCount_eq (db : DB) (g : Graph) (j c : Nat) (v : Cell) (hv : v ≠ .null) :
+    (lookupCount g j c v).result db g =
+      [[Cell.num (((read (tables db g) j).filter (test (.eq (.col c) (.lit v)))).length)]] := by
+  unfold lookupCount
+  split
+  · next s xs hj =>
+    rw [← prior_exec db g j, hj, count_eq c xs v hv]
+    rfl
+  · change (Grouping.mk [] none [⟨.count, false, .eq (.col c) (.lit v), []⟩]).run
+        (read (tables db g) j) = _
+    simp [Grouping.run, SummonDB.project, AggCall.run, orderRows, Aggregate.eval, count]
+
 def countStore : Expansion where
   apply g n := match n with
     | .aggregate agg i =>
       match prior g i with
       | .filter (.eq (.col c) (.lit v)) j =>
-        match prior g j with
-        | .values _ xs =>
-          if isGlobalUnfilteredCount agg && c > 0 && v != .null then
-            .keep (.values [.number] [[Cell.num ((histogram c xs).getD v 0)]])
-          else .keep n
-        | _ => .keep n
+        if isGlobalUnfilteredCount agg && c > 0 && v != .null then lookupCount g j c v
+        else .keep n
       | _ => .keep n
     | _ => .keep n
   sound := by
@@ -211,19 +237,13 @@ def countStore : Expansion where
       split
       · next c v j hi =>
         split
-        · next s xs hj =>
-          split
-          · next h =>
-            simp only [Bool.and_eq_true, bne_iff_ne] at h
-            simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
-              tables_cons, Node.exec, isGlobalUnfilteredCount_run h.1.1, count_eq c xs v h.2]
-            rw [← prior_exec db g i, hi, Node.exec, ← prior_exec db g j, hj]
-            rfl
-          · rfl
+        · next h =>
+          simp only [Bool.and_eq_true, bne_iff_ne] at h
+          rw [lookupCount_eq db g j c v h.2, Node.exec, isGlobalUnfilteredCount_run h.1.1,
+            ← prior_exec db g i, hi, Node.exec]
         · rfl
       · rfl
     · rfl
-
 
 private def fromId : Pred := .eq (.col 0) (.col 1)
 
@@ -291,19 +311,39 @@ def cartesianSeek : Expansion where
       · rfl
     · rfl
 
-/-- A count of outgoing edges at a bound node needs only the degree histogram.
-It counts parallel edges and self-loops, even when the target is NULL. -/
+private def boundId (g : Graph) (i : Nat) : Option Cell :=
+  match prior g i with
+  | .values _ [[v]] => some v
+  | .project [.lit v] k => if isExactOneRow g k then some v else none
+  | _ => none
+
+private theorem boundId_eq (db : DB) (g : Graph) (i : Nat) (v : Cell)
+    (h : boundId g i = some v) : read (tables db g) i = [[v]] := by
+  unfold boundId at h
+  rw [← prior_exec db g i]
+  split at h
+  · next s w hi =>
+    rw [hi, Option.some.inj h]
+    rfl
+  · next w k hi =>
+    split at h
+    · next hk =>
+      obtain ⟨a, ha⟩ := List.length_eq_one_iff.mp (isExactOneRow_sound db g k hk)
+      rw [hi, Node.exec, ha, Option.some.inj h]
+      rfl
+    · cases h
+  · cases h
+
 def degree : Expansion where
   apply g n := match n with
     | .aggregate agg i =>
       match prior g i with
       | .join .inner p l r =>
-        match prior g l, prior g r with
-        | .values _ [[v]], .values _ edges =>
-          if isGlobalUnfilteredCount agg && p == fromId && v != .null then
-            .keep (.values [.number] [[Cell.num ((histogram 0 edges).getD v 0)]])
+        match boundId g l with
+        | some v =>
+          if isGlobalUnfilteredCount agg && p == fromId && v != .null then lookupCount g r 0 v
           else .keep n
-        | _, _ => .keep n
+        | none => .keep n
       | _ => .keep n
     | _ => .keep n
   sound := by
@@ -313,15 +353,13 @@ def degree : Expansion where
       split
       · next p l r hi =>
         split
-        · next sl v sr edges hl hr =>
+        · next v hv =>
           split
           · next h =>
             simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
-            simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
-              tables_cons, Node.exec, isGlobalUnfilteredCount_run h.1.1, count_eq 0 edges v h.2]
-            rw [← prior_exec db g i, hi, Node.exec, ← prior_exec db g l, hl,
-              ← prior_exec db g r, hr, h.1.2]
-            simp [DAG.read, Node.exec, joinRows, List.filter_map, Function.comp_def, edgeTest]
+            rw [lookupCount_eq db g r 0 v h.2, Node.exec, isGlobalUnfilteredCount_run h.1.1,
+              ← prior_exec db g i, hi, Node.exec, boundId_eq db g l v hv, h.1.2]
+            simp [joinRows, List.filter_map, Function.comp_def, edgeTest]
           · rfl
         · rfl
       · rfl
