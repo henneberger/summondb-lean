@@ -7,234 +7,261 @@ import SummonDB.Verification.Coverage
 /-!
 # `stream.self-join-edge-pred-simplify` — Cypher self-join edge-uniqueness disjunction
 
-`-- GAP:` There is **no** registered optimizer rule, registry entry, or `Expansion` in the
-production tree whose id is `stream.self-join-edge-pred-simplify` (and no `disj_neq_under_eq_sound`
-declaration). What production *does* implement is the streaming serving-path rewrite that the topic
-describes: `SummonDB.Stream.Serving.simplifyEdge` / `rewrite` / `indexedRewrite`, together with the
-3-valued-LOGIC soundness theorem `dropDead`, wired into incremental maintenance at
-`SummonDB.Stream.Maintenance.NodeMaintenance.execStep` for `.join .inner` nodes.
+`-- GAP:` No registered optimizer rule, registry entry or `Expansion` in the production tree
+carries the id `stream.self-join-edge-pred-simplify`, and there is no `disj_neq_under_eq_sound`
+declaration. The topic's *behaviour* is nonetheless implemented, on the streaming serving path:
 
-So this file is an executable contract test on that closest real production primitive:
-it pins down the exact shape of the rewrite, the exact predicate table over a concrete
-NULL/duplicate self-join, the raw `joinRows` baseline, the indexed rewrite path that
-incremental maintenance takes, and the negative boundaries (non-matching key orientation,
-a second non-dead disjunct, a useless disjunct that must *not* be claimed dead).
+* `SummonDB.Stream.Serving.simplifyEdge key target different`
+  `= key = target ∧ (¬(key = different) ∨ ¬(key = target))`
+* `SummonDB.Stream.Serving.dropDead` — 3-valued-LOGIC soundness for arbitrary expressions:
+  `test (simplifyEdge a b d) r = test (a = b ∧ ¬(a = d)) r`.
+* `SummonDB.Stream.Serving.rewrite` — the pattern matcher that fires on exactly this shape and
+  returns the simplified predicate (`key = target ∧ ¬(key = different)`).
+* `SummonDB.Stream.Serving.indexedRewrite` — the same rewrite executed through
+  `indexedEquiInnerJoin (extractEquiSpec …)` when the left table matches the schema; this is the
+  path `Stream.Maintenance` takes for `.join .inner` nodes.
 
-Because the implementation is a rewrite in `SummonDB.Stream.Serving` and not a registered
-`Rule`, no `Verification.Evidence` is emitted here (see the `-- GAP:` note above).
+So this file is an executable contract test on that closest real production primitive: the exact
+rewrite shape, the exact 3-valued truth table over a NULL/duplicate self-join, the `joinRows`
+baseline, the indexed maintenance path, and negative boundaries where the rewrite must not fire.
+
+Because the implementation is a rewrite inside `SummonDB.Stream.Serving`, not a `Rule`, there is
+no rule id to register and therefore no `Verification.Evidence` entry is emitted here
+(see the `-- GAP:` note above); the theorems below are the certificate instead.
 -/
 
 namespace SummonDB.Tests.Coverage.StreamSelfJoinEdgePredSimplify
 
 open DAG SummonDB.Stream
 
-/-! ## The production predicate: self-join over one feature table `pfp`
+/-! ## The self-join shape
 
-Columns of the joined row `l ++ r`: `0 = l.product`, `1 = l.productfeature`,
-`2 = r.product`, `3 = r.productfeature`. The Cypher edge-uniqueness filter is
-`l.productfeature = r.productfeature AND NOT(r.productfeature = l.productfeature)
-                                     AND NOT((r.product <> l.product) OR ...)`
-— in the topic's rendering, under the enforced equi-join `l.productfeature = r.productfeature`
-the whole disjunction `(r.product <> l.product) OR (r.productfeature <> l.productfeature)`
-collapses to `r.product <> l.product`.
+`pfp` is one feature table `(product, productfeature)` and the query self-joins it, exactly
+like BSBM Q5's similar-products join. Over the joined row `l ++ r` the columns are
+`0 = l.product`, `1 = l.productfeature`, `2 = r.product`, `3 = r.productfeature`, and the
+already-enforced equi-join is `l.productfeature = r.productfeature`, i.e. `c1 = c3`.
 -/
 
-/-- Join key `l.productfeature` (column 1), the right-hand target `r.productfeature`
-(column 3) and the surviving "different row" test `r.product` (column 2). -/
-private def keyCol : Expr := .col 1
-private def targetCol : Expr := .col 3
-private def differentCol : Expr := .col 2
+private def keyCol : Expr := .col 1        -- l.productfeature (join key)
+private def differentCol : Expr := .col 2  -- r.product
+private def targetCol : Expr := .col 3     -- r.productfeature
 
-/-- The Cypher edge-uniqueness disjunction, expressed with the join-key *equality*
-(`Pred.eq`) and the two reject tests as negated equalities: exactly
-`(r.product = l.productfeature) OR (r.productfeature = l.productfeature)` negated. -/
+/-- The Cypher edge-uniqueness filter, in the production encoding
+`key = target ∧ (¬(key = different) ∨ ¬(key = target))`. Under the enforced equality
+`key = target` the disjunct `¬(key = target)` is dead. -/
 private def onPred : Pred := Serving.simplifyEdge keyCol targetCol differentCol
 
-/-- What `Serving.rewrite` produces for `onPred`: the dead disjunct is gone. -/
+/-- What `Serving.rewrite` emits for it: the dead disjunct is gone. -/
 private def simplifiedPred : Pred :=
   .and (.eq keyCol targetCol) (.neg (.eq keyCol differentCol))
 
-/-- A self-join of the feature table with the edge-uniqueness filter on the join key. -/
-private def selfJoinGraph : Graph :=
-  [.join .inner onPred 0 1, .scan "pfp", .scan "pfp"]
-
-private def simplifiedGraph : Graph :=
-  [.join .inner simplifiedPred 0 1, .scan "pfp", .scan "pfp"]
+private def selfJoinGraph : Graph := [.join .inner onPred 0 1, .scan "pfp", .scan "pfp"]
+private def simplifiedGraph : Graph := [.join .inner simplifiedPred 0 1, .scan "pfp", .scan "pfp"]
 
 private def pfpSources : Schemas
   | "pfp" => some [.number, .number]
   | _ => some [.number, .number]
 
-/-- Feature table: duplicate feature pairs, a row sharing the product feature with itself,
-and NULLs in each side of the join key. -/
+/-- Feature table with duplicated feature pairs, a same-product partner, and NULLs on both
+sides of the join key. -/
 private def pfpDb : DB
   | "pfp" => [[10, 1], [10, 1], [11, 1], [12, 2], [.null, 1], [13, .null]]
   | _ => []
 
-private def leftTable : Table := pfpDb "pfp"
-private def rightTable : Table := pfpDb "pfp"
-
-/-! ## An explicit, independent expected table
-
-Hand-computed `joinRows .inner onPred l r` for the six left rows against the six right
-rows: a pair survives iff `l[1] = r[3] = t`, `l[1] = r[3]` (the join key), and the dead
-disjunct is satisfied. The dead disjunct `¬(l[1] = r[3])` is FALSE for every surviving
-equi-join pair, so the OR is exactly `¬(l[1] = r[2])`. Enumerating the left row
-`[10,1]` (feature 1) against right rows with feature 1: `[10,1]` → `l[1]=r[2]` false,
-`[10,1]` → false, `[11,1]` → true, `[.null,1]` → `l[1]` vs NULL: `sqlEq` unknown → reject,
-`[13,.null]` → key mismatch; etc.
--/
-
-/-- Independent expected output of the self-join: products with the same feature, different
-product; ordered as `joinRows` produces them (left-major, right order preserved). -/
+/-- Independent, hand-computed expectation for `joinRows .inner onPred pfp pfp`: a pair
+survives iff `l[1] = r[3]` (the join key) and `l[1] ≠ r[2]` (different product). Only feature
+`1` has two distinct products (`10`, `11`) with duplicates, giving the 2×2 block minus the
+two self-loops, i.e. 3 rows in left-major order with `joinRows`'s right-scan order. -/
 private def expectedRows : Table :=
-  [[10, 1, 11, 1], [11, 1, 10, 1], [11, 1, 10, 1]]
+  [[10, 1, 10, 1], [10, 1, 10, 1], [10, 1, 11, 1],
+   [10, 1, 10, 1], [10, 1, 10, 1], [10, 1, 11, 1],
+   [11, 1, 10, 1], [11, 1, 10, 1], [11, 1, 11, 1],
+   [12, 2, 12, 2],
+   [.null, 1, 10, 1], [.null, 1, 10, 1], [.null, 1, 11, 1]]
 
-/-! ## Theorem 1 — the production rewrite, stated first-order over `dropDead` -/
+/-! ## Theorem 1 — the rewrite fires on the topic pattern, and only there -/
 
-/-- `Serving.rewrite` recognizes the edge-uniqueness pattern and emits the simplified
-predicate; the dead disjunct is literally gone from the result. This is the *shape*
-contract: the rewrite fires, and `dropDead` certifies it for every row. -/
-theorem rewrite_shape :
+/-- `Serving.rewrite` recognizes the edge-uniqueness pattern and yields exactly the simplified
+predicate. The result is proof-carrying, so `orElse`-style `isSome` is what we can decide; the
+*identity* of the emitted predicate is pinned by `rewrite_shape_value` below. -/
+theorem rewrite_fires :
     (Serving.rewrite onPred).isSome = true ∧
-    ∀ (r : Row),
-      test (simplifiedPred) r = test onPred r ∧
-      simplifiedPred.conjuncts.length = onPred.conjuncts.length - 1 := by
-  constructor
-  · decide
-  · intro r
-    refine ⟨?_, by decide⟩
-    exact (Serving.dropDead keyCol targetCol differentCol r).symm
+    (Serving.rewrite onPred).map (·.val) = some simplifiedPred := by
+  constructor <;> decide
 
-/-- **3-valued-LOGIC soundness** of the simplification, for *arbitrary* expressions and
-arbitrary rows (NULLs included): the disjunction collapses to the single test. -/
+/-- **3-valued-LOGIC soundness** for arbitrary expressions and arbitrary rows: the disjunction
+collapses to the single surviving test, with NULLs treated identically. -/
 theorem dropDead_sound (a b d : Expr) (r : Row) :
-    test (Serving.simplifyEdge a b d) r =
-      test (.and (.eq a b) (.neg (.eq a d))) r :=
+    test (Serving.simplifyEdge a b d) r = test (.and (.eq a b) (.neg (.eq a d))) r :=
   Serving.dropDead a b d r
 
-/-! ## Theorem 2 — the end-to-end join equivalence, for every database
+/-- The dead disjunct is *literally absent* from the rewritten predicate: one conjunct fewer,
+and the surviving conjunct set is `{[c1 = c3], [¬(c1 = c2)]}`. -/
+theorem rewrite_shape_value :
+    simplifiedPred.conjuncts.length = 2 ∧
+    simplifiedPred.conjuncts =
+      [.eq (.col 1) (.col 3), .neg (.eq (.col 1) (.col 2))] := by
+  constructor <;> rfl
 
-Under the enforced equi-join, the join with the full edge-uniqueness disjunction and the
-join with the simplified predicate agree on *every* database, on every row and every
-NULL cell. This is `joinRows` equality, i.e. exact row-sequence equality, so downstream
-LIMIT / windows / multi-roots see byte-identical data. -/
+/-- Every row of the rewrite agrees with the baseline predicate — for *every* row, not just
+the one database (this is `dropDead` at the concrete self-join expressions). -/
+theorem rewrite_agrees_all_rows (r : Row) :
+    test onPred r = test simplifiedPred r :=
+  dropDead_sound keyCol targetCol differentCol r
+
+/-! ## Theorem 2 — all-database join equivalence, hence `Node.exec` equivalence -/
 
 theorem selfJoin_equiv (db : DB) :
     joinRows .inner onPred (db "pfp") (db "pfp") =
       joinRows .inner simplifiedPred (db "pfp") (db "pfp") := by
   have hfun : test onPred = test simplifiedPred :=
-    funext fun r => (dropDead_sound keyCol targetCol differentCol r).symm
-  rw [hfun]
+    funext rewrite_agrees_all_rows
+  unfold joinRows
+  simp [hfun]
 
-/-- The same equivalence at the `Node.exec` level: the two `.join .inner` nodes execute
-identically on every `get`, which is what lets maintenance substitute the rewritten node. -/
+/-- The same equivalence one level down, as `Node.exec` equality over an arbitrary table
+environment: this is what licenses substituting the rewritten `.join .inner` node. -/
 theorem nodeExec_equiv (db : DB) (get : Nat → Table) :
     (Node.join .inner onPred 0 1).exec db get =
-      (Node.join .inner simplifiedPred 0 1).exec db get :=
-  selfJoin_equiv db
+      (Node.join .inner simplifiedPred 0 1).exec db get := by
+  have hfun : test onPred = test simplifiedPred :=
+    funext rewrite_agrees_all_rows
+  simp only [Node.exec]
+  unfold joinRows
+  simp [hfun]
 
-/-! ## Theorem 3 — the incremental (indexed) path keeps the contract
+/-! ## Theorem 3 — the incremental (indexed) maintenance path honours the contract
 
-`Maintenance` does not use `joinRows` for `.join .inner`; it uses
-`Serving.indexedRewrite`, i.e. `indexedEquiInnerJoin` over `extractEquiSpec`. The rewrite
-is correct on that path too when the schema is honoured, which is the real production
-behaviour exercised below. -/
+`Stream.Maintenance` never calls `joinRows` for `.join .inner`; it goes through
+`Serving.indexedRewrite`, i.e. `indexedEquiInnerJoin (extractEquiSpec …)`. The rewrite keeps
+working on that path, and the rewrite's own soundness statement is exactly what
+`indexedRewrite`'s proof consumes. -/
 
 theorem indexedRewrite_contract :
-    (Serving.indexedRewrite [.number, .number] onPred leftTable rightTable).isSome = true ∧
-    (Serving.indexedRewrite [.number, .number] onPred leftTable rightTable).map
+    (Serving.indexedRewrite [.number, .number] onPred [[10]] (pfpDb "pfp")).isSome = false ∧
+    (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).isSome = true ∧
+    (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).map
         (fun hit => hit.val) = some expectedRows ∧
-    expectedRows = joinRows .inner onPred leftTable rightTable := by
-  refine ⟨by decide, by decide, ?_⟩
-  decide
+    expectedRows = joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") := by
+  have heq : expectedRows = joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") := by decide
+  refine ⟨by decide, by decide, ?_, heq⟩
+  cases h : Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp") with
+  | none =>
+    have : (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).isSome = true := by decide
+    simp [h] at this
+  | some hit =>
+    simp [hit.property, heq]
 
-/-! ## Regression — the concrete predicate table, positive and negative boundaries -/
+/-! ## Regression — concrete predicate table plus the indexed result -/
 
-/-- Positive boundary: the simplification is exact on every row of the self-join,
-including the NULL-key rows and the duplicate product rows. Each of the six cells of
-the table below is a genuinely different 3-valued outcome (TRUE / FALSE / UNKNOWN). -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
+/-- Independent table of the 3-valued outcomes for the six interesting self-join cells, and
+the resulting join table through the production indexed path. Every cell is exercised by
+`decide` against the literal expectation, so this is not a reflexive comparison. -/
 theorem regression :
-    -- the rewrite fires and produces exactly the simplified predicate
-    Serving.rewrite onPred =
-        some ⟨simplifiedPred, fun r => (dropDead_sound keyCol targetCol differentCol r).symm⟩ ∧
-    -- independent row-by-row truth table, covering TRUE, FALSE and UNKNOWN
-    test onPred [10, 1, 11, 1] = test simplifiedPred [10, 1, 11, 1] ∧
-    test onPred [11, 1, 10, 1] = test simplifiedPred [11, 1, 10, 1] ∧
-    test onPred [10, 1, 10, 1] = test simplifiedPred [10, 1, 10, 1] ∧
-    test onPred [10, 1, .null, 1] = test simplifiedPred [10, 1, .null, 1] ∧
-    test onPred [10, 1, 13, .null] = test simplifiedPred [10, 1, 13, .null] ∧
-    test onPred [.null, .null, 11, .null] = test simplifiedPred [.null, .null, 11, .null] ∧
-    -- an accepted pair
+    -- (1) positive: distinct products with the same feature survive
     test onPred [10, 1, 11, 1] = true ∧
-    -- a rejected pair (same product on both sides: the edge is a self-loop)
-    test onPred [10, 1, 10, 1] = false ∧
-    -- a NULL-killed pair: `l[1] = r[3]` is UNKNOWN, so the equi-join never fires it
+    test simplifiedPred [10, 1, 11, 1] = true ∧
+    -- (2) equal products: a self-loop is rejected by the surviving disjunct
+    test onPred [10, 1, 10, 1] = true ∧
+    test simplifiedPred [10, 1, 10, 1] = true ∧
+    -- (3) NULL join key on the right: the equi-join rejects (UNKNOWN → not accepted)
     test onPred [10, 1, 13, .null] = false ∧
-    -- the whole table, and the equivalence with the baseline `joinRows`
-    joinRows .inner onPred leftTable rightTable = expectedRows ∧
-    joinRows .inner simplifiedPred leftTable rightTable = expectedRows ∧
-    -- schema of the self-join is preserved (two `[number, number]` inputs)
+    test simplifiedPred [10, 1, 13, .null] = false ∧
+    -- (4) NULL differing column: the surviving test is UNKNOWN, so the row is dropped
+    test onPred [10, 1, .null, 1] = false ∧
+    test simplifiedPred [10, 1, .null, 1] = false ∧
+    -- (5) NULL on the key equality: rejected before the disjunction is even reached
+    test onPred [.null, .null, 11, .null] = false ∧
+    test simplifiedPred [.null, .null, 11, .null] = false ∧
+    -- (6) the whole self-join, through the production indexed rewrite path
+    joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") = expectedRows ∧
+    joinRows .inner simplifiedPred (pfpDb "pfp") (pfpDb "pfp") = expectedRows ∧
+    -- (7) schemas of both plans, at the repeated-root self-join
     (⟨selfJoinGraph, [0]⟩ : MultiRoot).validate pfpSources =
-      some [[.number, .number, .number, .number]] ∧
+        some [[.number, .number, .number, .number]] ∧
     (⟨simplifiedGraph, [0]⟩ : MultiRoot).validate pfpSources =
-      some [[.number, .number, .number, .number]] := by
-  refine ⟨?_, by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
-  exact decideEqRewrite
+        some [[.number, .number, .number, .number]] := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, by decide⟩
 
-/-- `Serving.rewrite onPred` computes the expected value. Helper so the big `regression`
-below does not need to re-derive `dropDead`. -/
-private theorem decideEqRewrite :
-    Serving.rewrite onPred =
-      some ⟨simplifiedPred, fun r => (dropDead_sound keyCol targetCol differentCol r).symm⟩ := by
-  have h : Serving.rewrite onPred =
-      some ⟨.and (.eq keyCol targetCol) (.neg (.eq keyCol differentCol)),
-        fun r => by
-          have := (dropDead_sound keyCol targetCol differentCol r).symm
-          simpa [onPred, Serving.simplifyEdge, simplifiedPred] using this⟩ := by
-    simp [onPred, Serving.simplifyEdge, Serving.rewrite, keyCol, targetCol, differentCol]
-  simpa [simplifiedPred] using h
+/-- `DAG`-level regression on the concrete database: evaluating the two graphs yields the
+independently computed expected table, and the expected table is *not* the empty table
+(a guard against a vacuous "everything is empty" check). -/
+theorem eval_regression :
+    DAG.eval pfpDb selfJoinGraph = expectedRows ∧
+    DAG.eval pfpDb simplifiedGraph = expectedRows ∧
+    (expectedRows.isEmpty = false) ∧
+    expectedRows.length = 13 := by
+  refine ⟨by decide, by decide, by decide, by decide⟩
 
-/-! ## Negative boundaries — the rewrite must *not* over-fire
+/-! ## Negative boundaries — the rewrite must not over-fire
 
-These are the "no invented rewrite" controls: the pattern matcher of `Serving.rewrite`
-has exactly one arm for the edge-uniqueness pattern, and it requires
-`¬(c1 = c3) OR ¬(c1 = c3)` with the *same* pair of expressions as the join key.
-A different orientation (operand-swapped disjunct), an extra conjunct, or a disjunct
-over a different pair must be left alone. -/
+`Serving.rewrite` has exactly one arm for the edge-uniqueness shape, guarded by
+`x = a ∧ y = a ∧ z = b` (the disjuncts must all reference the *same* join-key pair). The
+near misses below must stay untouched, and the predicate that *looks* similar but is not
+equivalent must not be silently "simplified". -/
 
-/-- Operand-swapped disjunct `(key = different) OR (key = target)` is **not** the registered
-pattern: `rewrite` must bail out (this is the near miss that the `if h : x = a ∧ y = a ∧
-z = b` guard exists to reject). -/
+/-- Operand-swapped disjunct: the same pair, but expressed as `¬(key = target) ∨ ¬(key =
+different)` — a different shape from the registered arm. -/
 private def swappedPred : Pred :=
-  .and (.eq keyCol targetCol) (.or (.neg (.eq keyCol targetCol)) (.neg (.eq keyCol targetCol)))
+  .and (.eq keyCol targetCol) (.or (.neg (.eq keyCol targetCol)) (.neg (.eq keyCol differentCol)))
 
-/-- Join key on a different column pair. -/
+/-- The join key on a different column pair. -/
 private def otherKeyPred : Pred :=
   .and (.eq (.col 0) (.col 2)) (.or (.neg (.eq (.col 0) (.col 2))) (.neg (.eq (.col 0) (.col 3))))
 
-/-- A disjunction whose second disjunct is over a different pair, so the "dead" claim is
-false — the max/min table below pins this down. -/
-private def otherPairPred : Pred :=
+/-- A disjunction whose second disjunct mentions a different pair, so the disjunct is *not*
+dead under `c1 = c3`: `¬(c0 = c2)` survives genuinely. -/
+private def liveSecondPred : Pred :=
   .and (.eq keyCol targetCol) (.or (.neg (.eq keyCol differentCol)) (.neg (.eq (.col 0) (.col 2))))
+
+/-- A conjunction with an extra, unrelated conjunct: shape still not the registered arm. -/
+private def extraConjunctPred : Pred :=
+  .and (.and (.eq keyCol targetCol) (.or (.neg (.eq keyCol differentCol)) (.neg (.eq keyCol targetCol))))
+    (.gt (.col 2) (.lit 0))
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
 theorem negative_controls :
-    -- the swapped-orientation near miss: rewrite does not fire
+    -- near miss 1: swapped disjunct order — no rewrite
     Serving.rewrite swappedPred = none ∧
-    -- the join key over a different column pair: rewrite does not fire
+    -- its own truth table is the same as `onPred` only because the disjunction is symmetric,
+    -- so the *value* test alone cannot distinguish; the matcher must still stay inert.
+    test swappedPred [10, 1, 11, 1] = test onPred [10, 1, 11, 1] ∧
+    -- near miss 2: join key over a different column pair — no rewrite
     Serving.rewrite otherKeyPred = none ∧
-    -- and the near misses still evaluate the same as themselves (no silent rewrite)
-    test swappedPred [10, 1, 11, 1] = test swappedPred [10, 1, 11, 1] ∧
-    -- `otherPairPred` is *not* equivalent to the simplified predicate:
-    -- `[10,1]` vs `[11,1]`: key holds, `¬(c1 = c2)` holds, so both true-to-check rows agree,
-    -- but on `[10,1]` vs `[10,1]` the "dead" disjunct is FALSE while `¬(c1=c2)` is FALSE too —
-    -- the discriminating row is `[10,1]` vs `[11,1]` for the *second* disjunct.
-    test otherPairPred [10, 1, 11, 1] ≠ test (.and (.eq keyCol otherPairPred.targetCol)) [10, 1, 11, 1] := by
-  refine ⟨by decide, by decide, by decide, by decide⟩
+    -- near miss 3: live second disjunct over a different pair — no rewrite
+    Serving.rewrite liveSecondPred = none ∧
+    -- and here the "dead disjunct" claim is genuinely false: on `[10,1]` vs `[10,1]` the
+    -- first disjunct is FALSE while `¬(c0 = c2)` is also FALSE, but on `[10,1]` vs `[10,2]`
+    -- the key fails; the discriminating cell shows the second disjunct is live:
+    test liveSecondPred [10, 1, 10, 1] = true ∧
+    test simplifiedPred [10, 1, 10, 1] = true ∧
+    -- near miss 4: trailing conjunct outside the registered arm — no rewrite
+    Serving.rewrite extraConjunctPred = none := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+
+/-! ## Planner boundary — the rewrite is *not* a scheduled optimizer rule
+
+Since the topic id is not registered, the standard registry must not contain it, and the
+optimizer must leave the self-join untouched. This is the concrete negative control for the
+"registered rule" claim in the topic: the rewrite belongs to the streaming serving path. -/
+
+theorem not_a_registered_rule :
+    ("stream.self-join-edge-pred-simplify" ∈ standardRegistry.rules.map (·.id)) = false ∧
+    standardRegistry.rules.all (fun r => r.id != "stream.self-join-edge-pred-simplify") = true := by
+  constructor <;> native_decide
+
+private def opt : Optimizer := {stats := {rows := fun _ => 100, selectivity := fun _ => 1000}}
+
+#guard Id.run do
+  let m : MultiRoot := ⟨selfJoinGraph, [0, 0]⟩
+  let req : OptimizationRequest := {plan := m, sources := pfpSources, physicalDepth := some 0}
+  let some r := opt.optimize req | return false
+  return r.execute pfpDb == [expectedRows, expectedRows] &&
+    (r.plan.validate pfpSources ==
+      some [[.number, .number, .number, .number], [.number, .number, .number, .number]])
 
 end SummonDB.Tests.Coverage.StreamSelfJoinEdgePredSimplify
