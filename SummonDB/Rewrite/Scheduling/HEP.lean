@@ -411,4 +411,69 @@ theorem Registry.saturateReport_reason_fixedPoint_iff (rs : List Rule) (a : Alte
     | fuelExhausted =>
       exact False.elim ((saturateReport_fuelExhausted_spec rs a fuel h).2 k hk hstab)
 
+/-! ## Per-Step Root Preservation and Measure-Bounded Termination -/
+
+/-- Every single HEP rule step preserves all ordered root outputs, root count, and schemas. -/
+theorem Rule.follow_headD_preserves_roots (r : Rule) (a : Alternative p) :
+    ((r.follow a).headD a).output.dag.Equivalent a.output.dag ∧
+    ((r.follow a).headD a).output.dag.roots.length = a.output.dag.roots.length ∧
+    ((r.follow a).headD a).output.schemas = a.output.schemas := by
+  let b := (r.follow a).headD a
+  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+    b.roots_length_eq.trans a.roots_length_eq.symm,
+    b.schemaEq.trans a.schemaEq.symm⟩
+
+/-- Every full HEP round preserves all ordered root outputs, root count, and schemas. -/
+theorem Registry.round_preserves_roots (rs : List Rule) (a : Alternative p) :
+    (round rs a).output.dag.Equivalent a.output.dag ∧
+    (round rs a).output.dag.roots.length = a.output.dag.roots.length ∧
+    (round rs a).output.schemas = a.output.schemas := by
+  let b := round rs a
+  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+    b.roots_length_eq.trans a.roots_length_eq.symm,
+    b.schemaEq.trans a.schemaEq.symm⟩
+
+/-- Fuelled HEP saturation preserves all ordered root outputs, root count, and schemas. -/
+theorem Registry.saturate_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
+    (saturate rs a fuel).output.dag.Equivalent a.output.dag ∧
+    (saturate rs a fuel).output.dag.roots.length = a.output.dag.roots.length ∧
+    (saturate rs a fuel).output.schemas = a.output.schemas := by
+  let b := saturate rs a fuel
+  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+    b.roots_length_eq.trans a.roots_length_eq.symm,
+    b.schemaEq.trans a.schemaEq.symm⟩
+
+/-- Reported HEP saturation preserves all ordered root outputs, root count, and schemas. -/
+theorem Registry.saturateReport_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
+    (saturateReport rs a fuel).result.output.dag.Equivalent a.output.dag ∧
+    (saturateReport rs a fuel).result.output.dag.roots.length = a.output.dag.roots.length ∧
+    (saturateReport rs a fuel).result.output.schemas = a.output.schemas := by
+  rw [saturateReport_result_eq_saturate]
+  exact saturate_preserves_roots rs a fuel
+
+/-- Measure-bounded termination for certified HEP: if a non-negative rank `μ : MultiRoot → Nat`
+strictly decreases on every non-fixed-point round, then any fuel strictly greater than
+`μ a.output.dag` terminates at `.fixedPoint` within at most `μ a.output.dag + 1` rounds.
+Without such a decreasing rank (e.g. oscillating rules), structural recursion terminates by
+strictly decreasing `fuel : Nat` with `rounds ≤ fuel`. -/
+theorem Registry.saturateReport_terminates_of_measure (rs : List Rule) (a : Alternative p)
+    (μ : MultiRoot → Nat)
+    (hdec : ∀ b : Alternative p, (round rs b).output.dag ≠ b.output.dag →
+      μ (round rs b).output.dag < μ b.output.dag)
+    (fuel : Nat) (hfuel : μ a.output.dag < fuel) :
+    (saturateReport rs a fuel).reason = .fixedPoint ∧
+    (saturateReport rs a fuel).rounds ≤ μ a.output.dag + 1 := by
+  induction fuel generalizing a with
+  | zero => exact absurd hfuel (Nat.not_lt_zero _)
+  | succ fuel ih =>
+    rw [saturateReport_succ]
+    dsimp only
+    rw [roundCounted_fst]
+    by_cases hfp : (round rs a).output.dag = a.output.dag
+    · simp [hfp]
+    · simp only [if_neg hfp]
+      have hlt : μ (round rs a).output.dag < μ a.output.dag := hdec a hfp
+      obtain ⟨hreason, hrounds⟩ := ih (round rs a) (by omega)
+      exact ⟨hreason, by omega⟩
+
 end SummonDB.DAG

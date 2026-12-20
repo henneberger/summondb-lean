@@ -182,6 +182,79 @@ theorem Histogram.Represents.sum_counts {h : Histogram} {xs : List ℚ}
   | cons hcov _ ih =>
     simp only [List.map_cons, List.sum_cons, hcov.2.1, ih]
 
+private theorem nodup_subset_sum_dedup {α : Type} [DecidableEq α] (chunks : List (List α)) :
+    chunks.flatten.dedup.length ≤ (chunks.map fun ch => ch.dedup.length).sum := by
+  induction chunks with
+  | nil => simp
+  | cons ch rest ih =>
+    simp only [List.flatten_cons, List.map_cons, List.sum_cons]
+    have hsub : ∀ x ∈ (ch ++ rest.flatten).dedup, x ∈ ch.dedup ++ rest.flatten.dedup := by
+      intro x hx
+      rw [List.mem_dedup, List.mem_append] at hx
+      rw [List.mem_append, List.mem_dedup, List.mem_dedup]
+      exact hx
+    have hle : (ch ++ rest.flatten).dedup.length ≤ (ch.dedup ++ rest.flatten.dedup).length := by
+      have haux : ∀ (xs ys : List α), xs.Nodup → (∀ x ∈ xs, x ∈ ys) → xs.length ≤ ys.length := by
+        intro xs
+        induction xs with
+        | nil => intro _ _ _; simp
+        | cons a tl ihtl =>
+          intro ys hnd hmem
+          simp only [List.nodup_cons] at hnd
+          have ha : a ∈ ys := hmem a (List.mem_cons_self ..)
+          have htl : ∀ x ∈ tl, x ∈ ys.erase a := by
+            intro x hx
+            have hne : x ≠ a := fun h => hnd.1 (h ▸ hx)
+            exact (List.mem_erase_of_ne hne).mpr (hmem x (List.mem_cons_of_mem _ hx))
+          have hlen := List.length_erase_of_mem ha
+          have hpos : 0 < ys.length := List.length_pos_of_mem ha
+          have hrec := ihtl (ys.erase a) hnd.2 htl
+          simp only [List.length_cons]
+          omega
+      exact haux _ _ (List.nodup_dedup _) hsub
+    rw [List.length_append] at hle
+    omega
+
+/-- NDV conservation lower bound: the sum of per-bucket distinct counts is always at least
+the true overall NDV (equality holds when buckets are value-disjoint; ties across buckets can
+only increase the sum). -/
+theorem Histogram.Represents.ndv_le_sum_distinct {h : Histogram} {xs : List ℚ}
+    (hr : h.Represents xs) : xs.dedup.length ≤ (h.buckets.map (·.distinct)).sum := by
+  rcases h with ⟨kind, bs, tot⟩
+  rcases hr with ⟨htot, chunks, hperm, hrel⟩
+  dsimp only at hrel ⊢
+  have hdedup_eq : chunks.flatten.dedup.length = xs.dedup.length := by
+    have hperm_dedup : chunks.flatten.dedup.Perm xs.dedup := by
+      rw [List.perm_ext_iff_of_nodup (List.nodup_dedup _) (List.nodup_dedup _)]
+      intro q
+      rw [List.mem_dedup, List.mem_dedup]
+      exact hperm.mem_iff
+    exact hperm_dedup.length_eq
+  rw [← hdedup_eq]
+  have hsum : (bs.map (·.distinct)).sum = (chunks.map fun ch => ch.dedup.length).sum := by
+    clear htot hperm hdedup_eq
+    induction hrel with
+    | nil => simp
+    | cons hcov _ ih => simp only [List.map_cons, List.sum_cons, hcov.2.2.1, ih]
+  rw [hsum]
+  exact nodup_subset_sum_dedup chunks
+
+/-- NDV upper bound: the sum of per-bucket distinct counts never exceeds the total row count. -/
+theorem Histogram.Represents.sum_distinct_le_count {h : Histogram} {xs : List ℚ}
+    (hr : h.Represents xs) : (h.buckets.map (·.distinct)).sum ≤ xs.length := by
+  rw [← hr.sum_counts]
+  have hwf := hr.buckets_wf
+  rcases h with ⟨kind, bs, tot⟩
+  dsimp only at hwf ⊢
+  clear hr
+  induction bs with
+  | nil => simp
+  | cons b rest ih =>
+    simp only [List.map_cons, List.sum_cons]
+    have hb := (hwf b (List.mem_cons_self ..)).2.1
+    have hrest := ih (fun x hx => hwf x (List.mem_cons_of_mem _ hx))
+    omega
+
 private theorem perm_filter_length {α : Type} (p : α → Bool) {xs ys : List α} (h : xs.Perm ys) :
     (xs.filter p).length = (ys.filter p).length :=
   (h.filter p).length_eq

@@ -195,11 +195,13 @@ private def chainContra : Pred :=
 -- NULL contradiction: isNull c0 ∧ c0 + 1 > 0 => false
 #guard Pred.normalizeFilter (.and (.isNull c0) (.gt (.add c0 (.lit 1)) (.lit 0))) == .const false
 
--- Redundant conjunct removal: range subsumption & implied non-null
+-- Redundant conjunct removal: range subsumption, arithmetic rearrangement & implied non-null
 #guard Pred.normalizeFilter (.and (.gt c0 (.lit 5)) (.gt c0 (.lit 2))) == .gt c0 (.lit 5)
 #guard Pred.normalizeFilter (.and (.eq c0 (.lit 5)) (.gt c0 (.lit 2))) == .eq c0 (.lit 5)
 #guard Pred.normalizeFilter (.and (.neg (.isNull c0)) (.gt (.add c0 (.lit 1)) (.lit 5))) ==
-  .gt (.add c0 (.lit 1)) (.lit 5)
+  .gt c0 (.lit 4)
+#guard Pred.normalizeFilter (.and (.neg (.isNull c0)) (.gt (.add c0 c1) (.lit 5))) ==
+  .gt (.add c0 c1) (.lit 5)
 
 -- Reusable Owner 09 interface checks
 #guard (Pred.gt (.add c0 (.lit 1)) (.lit 5)).rejectsNull c0 == true

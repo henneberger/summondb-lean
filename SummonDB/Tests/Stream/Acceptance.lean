@@ -1,4 +1,5 @@
 import SummonDB.Stream.Updates
+import SummonDB.Rules.Stream.Registry
 
 namespace SummonDB.Tests.Stream.Acceptance
 
@@ -212,5 +213,250 @@ example (st : Boundary) (b : Batch) (between : List Batch) :
 example : ∃ (st : Boundary) (b : Batch),
     ¬ ((st.applyRaw b).applyRaw b).snapshot.Equiv (st.applyRaw b).snapshot :=
   Boundary.applyRaw_replay_not_idempotent
+
+/-! ## Bilinear Join Delta Law, Simultaneous Edits & Missing-Cross-Term Negative Guard -/
+
+private def pEq01 : Pred := .eq (.col 0) (.col 1)
+private def joinL0 : Table := [[1], [2], [2]]
+private def joinR0 : Table := [[2], [3]]
+private def sL0 : Snapshot := Snapshot.ofTable joinL0
+private def sR0 : Snapshot := Snapshot.ofTable joinR0
+private def jView0 : JoinView := JoinView.init pEq01 sL0 sR0
+
+-- Initial join has `[2, 2]` with multiplicity 2 (two left 2s × one right 2).
+#guard jView0.output.validBool == true
+#guard jView0.output.weight [2, 2] == 2
+#guard jView0.output.weight [1, 1] == 0
+
+-- Simultaneous edit: insert `[4]` into BOTH sides, delete one `[2]` from left, insert `[1]` into right.
+-- The cross term `ΔL ⋈ ΔR` must produce `[4, 4]`!
+private def dLSimul : Delta := Delta.insert [4] ++ Delta.delete [2]
+private def dRSimul : Delta := Delta.insert [4] ++ Delta.insert [1]
+private def jStep1 := jView0.step dLSimul dRSimul
+private def jFresh1 : Table :=
+  joinRows .inner pEq01 (sL0.apply dLSimul).toTable (sR0.apply dRSimul).toTable
+
+#guard jStep1.1.output.validBool == true
+#guard jStep1.1.output.weight [4, 4] == 1
+#guard jStep1.1.output.weight [1, 1] == 1
+#guard jStep1.1.output.weight [2, 2] == 1
+#guard Snapshot.sameWeights jStep1.1.output (Snapshot.ofTable jFresh1) == true
+
+-- Negative control: omitting the cross term `ΔL ⋈ ΔR` misses `[4, 4]`.
+private def linearOnlyDelta : Delta :=
+  Delta.join pEq01 dLSimul sR0.entries ++ Delta.join pEq01 sL0.entries dRSimul
+private def wrongJoinSnap : Snapshot := jView0.output.apply linearOnlyDelta
+#guard wrongJoinSnap.weight [4, 4] == 0
+#guard Snapshot.sameWeights wrongJoinSnap (Snapshot.ofTable jFresh1) == false
+
+-- Empty simultaneous batch is a no-op.
+#guard (jStep1.1.step [] []).2 == []
+#guard Snapshot.sameWeights (jStep1.1.step [] []).1.output jStep1.1.output == true
+
+-- Keyed anti-join / semi-join match count incremental update.
+#guard Snapshot.matchCount pEq01 [2] sR0 == 1
+#guard Snapshot.matchCount pEq01 [1] sR0 == 0
+#guard Snapshot.matchCount pEq01 [1] (sR0.apply dRSimul) == 1
+#guard Snapshot.matchCount pEq01 [4] (sR0.apply dRSimul) == 1
+
+/-! ## Incremental Distinct Transitions, Threshold Elision & Signed Cancellation -/
+
+private def dView0 : DistinctView := DistinctView.init initialSnap
+#guard dView0.output.validBool == true
+#guard dView0.output.weight r4 == 1
+#guard dView0.output.weight rNull == 1
+
+-- Inserting another copy of r4 (multiplicity 2 -> 3) emits empty distinct delta.
+private def dStepDup := dView0.step (Delta.insert r4)
+#guard Delta.sameWeights dStepDup.2 [] == true
+#guard dStepDup.1.output.weight r4 == 1
+
+-- Deleting one copy of r4 (3 -> 2) emits empty distinct delta; deleting remaining 2 (2 -> 0) emits -1.
+private def dStepDel1 := dStepDup.1.step (Delta.delete r4)
+#guard Delta.sameWeights dStepDel1.2 [] == true
+private def dStepDel2 := dStepDel1.1.step [⟨r4, -2⟩]
+#guard Delta.sameWeights dStepDel2.2 [⟨r4, -1⟩] == true
+#guard dStepDel2.1.output.weight r4 == 0
+
+-- Inserting a fresh row r8 (0 -> 1) emits +1.
+private def dStepNew := dStepDel2.1.step (Delta.insert r8)
+#guard Delta.sameWeights dStepNew.2 [⟨r8, 1⟩] == true
+#guard Snapshot.sameWeights dStepNew.1.output
+  (Snapshot.ofTable dStepNew.1.input.toTable.eraseDups) == true
+
+-- Threshold elision idempotence & signed union cancellation.
+#guard Snapshot.sameWeights initialSnap.distinct.distinct initialSnap.distinct == true
+#guard Delta.sameWeights ((Delta.insert r1 ++ Delta.insert r4) ++
+  (Delta.insert r5 ++ Delta.neg (Delta.insert r4))) (Delta.insert r1 ++ Delta.insert r5) == true
+
+-- Append-only keep-first deduplication is prefix-stable.
+private def kf1 := dedupKeepFirst [] [r1, r4, r4, r5]
+private def kf2 := dedupKeepFirst kf1.1 [r4, r8, r1]
+#guard kf1.1 == [r1, r4, r5]
+#guard kf2.2 == [r8]
+#guard kf2.1 == kf1.1 ++ kf2.2
+
+/-! ## Incremental Grouped Aggregates, Monotonic Collapse & Skew Salting -/
+
+-- Rows are `[groupKey, value]`.
+private def aggInitTable : Table := [[1, 10], [1, 20], [2, 5], [2, .null]]
+private def aggInitSnap : Snapshot := Snapshot.ofTable aggInitTable
+private def gView0 : GroupAggView := GroupAggView.init [.col 0] (.const true) (.col 1) aggInitSnap
+
+#guard gView0.lookup [1] == (2, 2, 30)
+#guard gView0.lookup [2] == (2, 1, 5)
+#guard gView0.readCells [1] == (.num 2, .num 30, .num 15)
+
+-- Insert `[1, 30]` and delete `[2, 5]` (leaving only `[2, .null]` so SUM/AVG become NULL!).
+private def aggDelta : Delta := Delta.insert [1, 30] ++ Delta.delete [2, 5]
+private def gView1 : GroupAggView := gView0.step aggDelta
+#guard gView1.lookup [1] == (3, 3, 60)
+#guard gView1.readCells [1] == (.num 3, .num 60, .num 20)
+#guard gView1.lookup [2] == (1, 0, 0)
+#guard gView1.readCells [2] == (.num 1, .null, .null)
+
+-- Delete remaining `[2, .null]` -> group `[2]` vanishes cleanly.
+private def gView2 : GroupAggView := gView1.step (Delta.delete [2, .null])
+#guard gView2.lookup [2] == (0, 0, 0)
+
+-- Append-only monotonic MIN/MAX O(1) collapse.
+#guard appendOnlyMinStep ((Aggregate.min (.col 1)).eval aggInitTable) (.col 1) [[1, 3]] == some 3
+#guard appendOnlyMaxStep ((Aggregate.max (.col 1)).eval aggInitTable) (.col 1) [[1, 50]] == some 50
+
+-- Skew salting: salted COUNT(*), SUM, COUNT(DISTINCT), and salted+replicated join.
+private def rowSalt (r : Row) : Nat := r.length + (match r.head? with | some (.num q) => q.num.natAbs | _ => 0)
+#guard ((saltBuckets 4 rowSalt aggInitTable).map SummonDB.count).sum == SummonDB.count aggInitTable
+#guard ((saltBuckets 4 rowSalt aggInitTable).map fun b => (numbers (.col 1) b).sum).sum ==
+  (numbers (.col 1) aggInitTable).sum
+#guard ((saltBuckets 4 rowSalt initialTable).map fun b => b.eraseDups.length).sum ==
+  initialTable.eraseDups.length
+#guard saltedReplicatedJoin 4 rowSalt pEq01 joinL0 joinR0 == joinRows .inner pEq01 joinL0 joinR0
+
+/-! ## Shared Arrangement, Checked Fallback & Trace Prefix Measurements -/
+
+private def sharedArr0 : Arrangement := Arrangement.init [.col 0] aggInitSnap
+private def sharedArr1 : Arrangement := sharedArr0.apply aggDelta
+#guard (sharedArr1.lookupTable [1]).length == 3
+#guard (sharedArr1.lookupTable [2]).length == 1
+
+-- Checked snapshot: incremental fast path, underflow fallback, and stale-epoch fallback.
+private def chk0 : CheckedSnapshot := CheckedSnapshot.ofTable 0 initialTable
+private def chkInc := chk0.stepChecked 0 (Delta.insert r8) (initialTable ++ [r8])
+private def chkUnderflow := chk0.stepChecked 0 (Delta.singleton r1 (-5)) initialTable
+private def chkStale := chk0.stepChecked 99 (Delta.insert r8) (initialTable ++ [r8])
+#guard chkInc.2 == .incremental
+#guard chkUnderflow.2 == .fallbackUnderflow
+#guard chkStale.2 == .fallbackStaleEpoch
+#guard chkUnderflow.1.snap.validBool == true
+#guard chkStale.1.snap.validBool == true
+
+-- Trace prefix replay & work measurement against full recomputation.
+private def filterTrace : List Delta :=
+  [ Delta.insert r8
+  , Delta.delete r4
+  , []
+  , Delta.upsert r5 r8
+  , Delta.insert r1 ++ Delta.delete r1
+  , Delta.delete r8 ]
+
+private def filterMeas : TraceMeasurement := measureFilterTrace pGt4 initialTable filterTrace
+#guard filterMeas.steps == 6
+#guard filterMeas.allPrefixesExact == true
+#guard filterMeas.totalIncrementalWork < filterMeas.totalFullRecomputeWork
+
+private def joinTrace : List (Delta × Delta) :=
+  [ (Delta.insert [4], Delta.insert [4])
+  , (Delta.delete [2], [])
+  , ([], Delta.insert [1])
+  , ([], [])
+  , (Delta.insert [5] ++ Delta.delete [5], Delta.insert [3])
+  , (Delta.delete [4], Delta.delete [4]) ]
+
+private def joinMeas : TraceMeasurement := measureJoinTrace pEq01 joinL0 joinR0 joinTrace
+#guard joinMeas.steps == 6
+#guard joinMeas.allPrefixesExact == true
+#guard joinMeas.totalIncrementalWork < joinMeas.totalFullRecomputeWork
+
+/-! ## Certified `streamCandidateRules` DAG Rewrite Witnesses (Positive, Negative, Diamond) -/
+
+private def streamSources : Schemas := fun _ => some [.number]
+private def streamDB : DB := fun _ => [[1], [5], [8], [.null]]
+
+private def streamWitnesses : List (String × DAG.Graph) :=
+  [ ("stream.filter-fuse",
+      [.filter (.gt (.lit 10) (.col 0)) 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"])
+  , ("stream.calc-fuse",
+      [.project [.col 0] 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"])
+  , ("stream.exchange-elide",
+      [.exchange .single 0, .scan "items"])
+  , ("stream.calc-trivial",
+      [.calc (.const true) [.col 0] 0, .scan "items"]) ]
+
+private def exercisesStreamRule (r : DAG.Rule) : Bool := Id.run do
+  let some (_, g) := streamWitnesses.find? (·.1 == r.id) | return false
+  let some p := DAG.CertifiedPlan.check streamSources (.single g) | return false
+  return (r.offer p.val).any fun a =>
+    a.output.dag != p.val.dag && a.output.dag.eval streamDB == p.val.dag.eval streamDB
+
+#guard streamWitnesses.length == DAG.streamCandidateRules.length
+#guard DAG.streamCandidateRules.all exercisesStreamRule
+
+-- Negative control: `stream.calc-trivial` does NOT fire on `.calc (.const false) ...`.
+#guard Id.run do
+  let g : DAG.Graph := [.calc (.const false) [.col 0] 0, .scan "items"]
+  let some p := DAG.CertifiedPlan.check streamSources (.single g) | return false
+  let some r := DAG.streamCandidateRules.find? (·.id == "stream.calc-trivial") | return false
+  return (r.offer p.val).all fun a => a.output.dag == p.val.dag
+
+-- Multi-root shared diamond with repeated roots preserved by `stream.filter-fuse`.
+#guard Id.run do
+  let m : DAG.MultiRoot :=
+    ⟨[.filter (.gt (.lit 10) (.col 0)) 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"],
+     [0, 1, 0]⟩
+  let some p := DAG.CertifiedPlan.check streamSources m | return false
+  let some r := DAG.streamCandidateRules.find? (·.id == "stream.filter-fuse") | return false
+  return (r.offer p.val).any fun a =>
+    a.output.dag != m && a.output.dag.eval streamDB == m.eval streamDB
+
+/-! ## Additional Theorem Examples Exercising New Proven Contracts -/
+
+example (p : Pred) (sL sR : Snapshot) (dL dR : Delta)
+    (hL : dL.Applicable sL) (hR : dR.Applicable sR) :
+    ((Snapshot.join p sL sR).apply (Delta.joinDelta p sL sR dL dR)).toTable.Perm
+      (joinRows .inner p (sL.apply dL).toTable (sR.apply dR).toTable) :=
+  Snapshot.join_incremental_perm p hL hR
+
+example : ∃ (p : Pred) (sL sR : Snapshot) (dL dR : Delta),
+    dL.Applicable sL ∧ dR.Applicable sR ∧
+    ¬ ((Snapshot.join p sL sR).apply
+        (Delta.join p dL sR.entries ++ Delta.join p sL.entries dR)).Equiv
+        (Snapshot.join p (sL.apply dL) (sR.apply dR)) :=
+  Snapshot.join_missing_cross_term_counterexample
+
+example (s : Snapshot) (d : Delta) (hd : d.Applicable s) :
+    (s.distinct.apply (Snapshot.distinctDelta s d)).toTable.Perm (s.apply d).toTable.eraseDups :=
+  Snapshot.distinct_incremental_perm hd
+
+example (p : Pred) (e : Expr) (s : Snapshot) (d : Delta) (hd : d.Applicable s) :
+    finishAvg (Delta.aggNumCount p e s.entries + Delta.aggNumCount p e d).toNat
+      (Delta.aggSum p e s.entries + Delta.aggSum p e d) =
+      (Aggregate.avg e).eval ((s.apply d).toTable.filter (test p)) :=
+  Snapshot.aggAvg_incremental_sound p e hd
+
+example : ∃ (t₁ t₂ : Table),
+    (Aggregate.min (.col 0)).eval t₁ = (Aggregate.min (.col 0)).eval t₂ ∧
+    (Aggregate.min (.col 0)).eval (t₁.erase [1]) ≠ (Aggregate.min (.col 0)).eval (t₂.erase [1]) :=
+  min_delete_breaks_o1_state
+
+example (keys : List SortKey) (offset : Nat) (fetch : Option Nat) (s : Snapshot) (fresh : Table)
+    (hc : KeysComparable (· ∈ s.toTable) keys)
+    (huniq : KeyUniqueOn keys s.toTable)
+    (hperm : s.toTable.Perm fresh) :
+    limitRows fetch ((orderRows keys s.toTable).drop offset) =
+      limitRows fetch ((orderRows keys fresh).drop offset) :=
+  Snapshot.sort_restore_exact offset fetch hc huniq hperm
+
+example : ∃ (t₁ t₂ : Table), t₁.Perm t₂ ∧ orderRows [{col := 0}] t₁ ≠ orderRows [{col := 0}] t₂ :=
+  Snapshot.orderRows_ties_counterexample
 
 end SummonDB.Tests.Stream.Acceptance

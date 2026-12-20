@@ -252,4 +252,51 @@ theorem buildEquiWidth_represents (xs : List ℚ) (k : Nat) (hk : 0 < k) :
             rw [heq]
             exact hcond.2
 
+/-- Frequency conservation for equi-width histograms: bucket counts sum to `xs.length`. -/
+theorem buildEquiWidth_sum_counts (xs : List ℚ) (k : Nat) (hk : 0 < k) :
+    ((buildEquiWidth xs k).buckets.map (·.count)).sum = xs.length :=
+  (buildEquiWidth_represents xs k hk).sum_counts
+
+/-- Tied-bucket exactness for equi-width histograms: when all values equal `c`, both
+`eqLower c` and `eqUpper c` equal `xs.length`. -/
+theorem buildEquiWidth_tied_exact {xs : List ℚ} {c : ℚ} {k : Nat} (hk : 0 < k)
+    (hall : ∀ q ∈ xs, q = c) :
+    (buildEquiWidth xs k).eqLower c = xs.length ∧
+    (buildEquiWidth xs k).eqUpper c = xs.length := by
+  have hr := buildEquiWidth_represents xs k hk
+  have hcnt : xs.count c = xs.length := by
+    rw [List.count_eq_length]
+    intro q hq
+    simp [hall q hq]
+  have hup_le : (buildEquiWidth xs k).eqUpper c ≤ xs.length := by
+    rw [← hr.sum_counts]
+    unfold Histogram.eqUpper
+    clear hr hcnt hall
+    induction (buildEquiWidth xs k).buckets with
+    | nil => simp
+    | cons b rest ih =>
+      simp only [List.filter_cons, List.map_cons, List.sum_cons]
+      split
+      · simp only [List.map_cons, List.sum_cons]; omega
+      · omega
+  have hup : (buildEquiWidth xs k).eqUpper c = xs.length :=
+    le_antisymm hup_le (hcnt ▸ hr.eq_le_upper c)
+  refine ⟨?_, hup⟩
+  unfold buildEquiWidth
+  cases hmin : xs.min? with
+  | none =>
+    have hnil : xs = [] := by cases xs <;> simp [List.min?] at hmin ⊢
+    subst hnil; simp [Histogram.eqLower]
+  | some lo =>
+    cases hmax : xs.max? with
+    | none =>
+      have hnil : xs = [] := by cases xs <;> simp [List.max?] at hmax ⊢
+      subst hnil; simp [List.min?] at hmin
+    | some hi =>
+      have hlo : lo = c := hall lo (rat_min?_mem hmin)
+      have hhi : hi = c := hall hi (rat_max?_mem hmax)
+      subst hlo hhi
+      have hk0 : (k == 0) = false := by simp [Nat.ne_of_gt hk]
+      simp [hk0, Histogram.eqLower]
+
 end SummonDB.Statistics

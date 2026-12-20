@@ -1,6 +1,7 @@
 import SummonDB.Statistics.Collection
 import SummonDB.Statistics.Propagation
 import SummonDB.Tests.Statistics.Calibration
+import SummonDB.Tests.Statistics.Planning
 import SummonDB.Optimizer
 
 namespace SummonDB.Tests.Distributions
@@ -72,5 +73,22 @@ private def prodOpt (leftTbl : Table) : Optimizer :=
   return ru.execute (prodDB unif20) == prodPlan.eval (prodDB unif20) &&
     rs.execute (prodDB skew20) == prodPlan.eval (prodDB skew20) &&
     ru.cost < rs.cost
+
+-- Feedback changes physical selection (hash join -> nested loop -> reverts on stale epoch)
+-- while preserving exact `OptimizationResult.execute` equality across all controls.
+open SummonDB.Tests.Statistics.Planning in
+#guard Id.run do
+  let some rBase := optBase.optimize feedbackJoinReq | return false
+  let some rFresh := optFresh.optimize feedbackJoinReq | return false
+  let some rStale := optStale.optimize feedbackJoinReq | return false
+  let some rErr := optErroneous.optimize feedbackJoinReq | return false
+  let expected := feedbackJoinPlan.eval feedbackDB
+  return rBase.policy.hashJoins == [(0, 1)] &&
+    rFresh.policy.hashJoins == [] &&
+    rStale.policy.hashJoins == [(0, 1)] &&
+    rBase.execute feedbackDB == expected &&
+    rFresh.execute feedbackDB == expected &&
+    rStale.execute feedbackDB == expected &&
+    rErr.execute feedbackDB == expected
 
 end SummonDB.Tests.Distributions

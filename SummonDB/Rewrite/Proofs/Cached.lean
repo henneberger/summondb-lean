@@ -98,4 +98,83 @@ theorem CertifiedPlan.mapAnalysis_correct {s : Schemas} (p : CertifiedPlan s)
   rw [p.analysis.correct, r.zip_analysis s f eq pres]
   exact (r.toPass "").preserves db p.dag
 
+theorem CertifiedPlan.mapAnalysis_eq_visit {s : Schemas} (p : CertifiedPlan s)
+    (f : Analysis.Entry → Node → Node) (r : Local)
+    (eq : ∀ g n, r.apply g n = f (Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) n)
+    (pres : ∀ g n,
+      Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) (r.apply g n) =
+        Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) :
+    p.mapAnalysis f = (r.toPass "").run p.dag := by
+  unfold mapAnalysis Local.toPass
+  rw [p.analysis.correct, r.zip_analysis s f eq pres]
+
+private theorem Local.visit_tabulate_analysis (r : Local) (s : Schemas)
+    (pres : ∀ g n,
+      Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) (r.apply g n) =
+        Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) (g : Graph) :
+    tabulate (Analysis.transfer s) (r.visit g) = tabulate (Analysis.transfer s) g := by
+  induction g with
+  | nil => rfl
+  | cons n g ih => rw [Local.visit, tabulate, pres, ih, tabulate]
+
+theorem CertifiedPlan.mapAnalysis_entries {s : Schemas} (p : CertifiedPlan s)
+    (f : Analysis.Entry → Node → Node) (r : Local)
+    (eq : ∀ g n, r.apply g n = f (Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) n)
+    (pres : ∀ g n,
+      Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) (r.apply g n) =
+        Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) :
+    (p.analysis.refresh (p.mapAnalysis f)).entries = p.analysis.entries := by
+  rw [(p.analysis.refresh (p.mapAnalysis f)).correct, p.analysis.correct,
+    p.mapAnalysis_eq_visit f r eq pres]
+  exact r.visit_tabulate_analysis s pres p.dag.graph
+
+theorem CertifiedPlan.mapAnalysis_validate {s : Schemas} (p : CertifiedPlan s)
+    (f : Analysis.Entry → Node → Node) (r : Local)
+    (eq : ∀ g n, r.apply g n = f (Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) n)
+    (pres : ∀ g n,
+      Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) (r.apply g n) =
+        Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n)
+    (hr : ∀ g n, n.refs.all (· < g.length) = true →
+      (r.apply g n).refs.all (· < g.length) = true) :
+    (p.mapAnalysis f).validate s = some p.schemas := by
+  have hpres_schema : ∀ g n,
+      (r.apply g n).schema s (read (tabulate (Node.schema s) g)) =
+        n.schema s (read (tabulate (Node.schema s) g)) := by
+    intro g n
+    have h1 := congrArg Prod.fst (pres g n)
+    have hfst : Prod.fst ∘ read (tabulate (Transfer.pair (Node.schema s) Analysis.facts.derive) g) =
+        read (tabulate (Node.schema s) g) :=
+      funext fun i => congrArg Prod.fst (Transfer.read_pair (Node.schema s) Analysis.facts.derive g i)
+    simpa [Analysis.transfer, Transfer.pair, hfst] using h1
+  rw [p.mapAnalysis_eq_visit f r eq pres]
+  exact r.toPass_multiRoot_validate "" s hpres_schema hr p.dag p.schemas p.typed
+
+/-- Cached-schema adapter returning a certified alternative directly. -/
+def CertifiedPlan.proposeMapSchemas {s : Schemas} (p : CertifiedPlan s)
+    (f : Option Schema → Node → Node) (r : Local)
+    (eq : ∀ g n, r.apply g n = f (n.schema s (read (tabulate (Node.schema s) g))) n)
+    (pres : ∀ g n, (r.apply g n).schema s (read (tabulate (Node.schema s) g)) =
+      n.schema s (read (tabulate (Node.schema s) g))) :
+    Option (Alternative p) :=
+  Alternative.propose p (p.mapSchemas f) (p.mapSchemas_correct f r eq pres)
+
+/-- Cached-analysis adapter returning a certified alternative directly. -/
+def CertifiedPlan.proposeMapAnalysis {s : Schemas} (p : CertifiedPlan s)
+    (f : Analysis.Entry → Node → Node) (r : Local)
+    (eq : ∀ g n, r.apply g n = f (Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) n)
+    (pres : ∀ g n,
+      Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) (r.apply g n) =
+        Analysis.transfer s (read (tabulate (Analysis.transfer s) g)) n) :
+    Option (Alternative p) :=
+  Alternative.propose p (p.mapAnalysis f) (p.mapAnalysis_correct f r eq pres)
+
+theorem Alternative.analysis_eq_build {s : Schemas} {p : CertifiedPlan s} (a : Alternative p) :
+    a.output.analysis = Analysis.build s a.output.dag :=
+  Subsingleton.elim _ _
+
+theorem Alternative.analysis_validate {s : Schemas} {p : CertifiedPlan s} (a : Alternative p) :
+    a.output.analysis.validate = some p.schemas := by
+  rw [Analysis.validate_eq]
+  exact a.validate_eq
+
 end SummonDB.DAG

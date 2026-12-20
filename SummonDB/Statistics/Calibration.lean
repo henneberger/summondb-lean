@@ -326,4 +326,37 @@ theorem FeedbackStore.estimateRows_le_max (fs : FeedbackStore) (source : String)
   | none => exact hfb
   | some obs => exact Nat.min_le_left _ _
 
+/-- Version validity check for a single feedback entry against the store's current source epoch. -/
+def FeedbackStore.isValidEntry (fs : FeedbackStore) (e : FeedbackEntry) : Bool :=
+  e.sourceEpoch == fs.sourceEpochs e.key.source
+
+/-- Any store in which every entry for `(source, p)` has a mismatched epoch returns `none`. -/
+theorem FeedbackStore.lookup_rejects_stale_epoch (fs : FeedbackStore) (source : String) (p : Pred)
+    (hstale : ∀ e ∈ fs.entries, e.key = ⟨source, p⟩ → e.sourceEpoch ≠ fs.sourceEpochs source) :
+    fs.lookup? source p = none := by
+  unfold FeedbackStore.lookup?
+  dsimp only
+  have hnone :
+      (fs.entries.find? fun e => e.key == ⟨source, p⟩ && e.sourceEpoch == fs.sourceEpochs source) = none := by
+    rw [List.find?_eq_none]
+    intro e he hmatch
+    simp only [Bool.and_eq_true, beq_iff_eq] at hmatch
+    exact hstale e he hmatch.1 hmatch.2
+  rw [hnone]
+
+/-- Legality non-interference: feedback reconciliation NEVER alters certified `lower` or `upper`
+bounds of a well-formed interval, so erroneous or stale observations can never tighten bounds
+or supply legality evidence. -/
+theorem FeedbackStore.applyToInterval_bounds_invariant (fs : FeedbackStore) (source : String) (p : Pred)
+    {base : CardInterval} (hwf : base.WF) :
+    (fs.applyToInterval source p base).lower = base.lower ∧
+    (fs.applyToInterval source p base).upper = base.upper := by
+  unfold FeedbackStore.applyToInterval
+  cases fs.lookup? source p with
+  | none => exact ⟨rfl, rfl⟩
+  | some obs =>
+    unfold CardInterval.ofBounds
+    have hle : base.lower ≤ base.upper := le_trans hwf.1 hwf.2
+    simp [Nat.max_eq_right hle]
+
 end SummonDB.Statistics

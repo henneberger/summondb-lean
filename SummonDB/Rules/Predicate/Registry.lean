@@ -1,10 +1,12 @@
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Predicate.Normalize
 import SummonDB.Rules.Predicate.TypedEmpty
+import SummonDB.Rules.Predicate.NonNull
 import SummonDB.Rules.Expression.Simplify
 import SummonDB.Rules.Predicate.PushDown
 import SummonDB.Rules.Predicate.Reorder
 import SummonDB.Rules.Predicate.Trivial
+import SummonDB.Rules.Projection.Compose
 
 namespace SummonDB.DAG
 
@@ -22,5 +24,13 @@ def explorationRules : List Rule :=
      fun | .filter .. => true | _ => false⟩ (fun _ => swapFilters),
    .ofExpansion ⟨"filter.push", "predicate", [.explore], 20,
      fun | .filter .. => true | _ => false⟩ pushDownRule]
+
+/-- Family registry fragment for Wave 08 scalar, non-null, and projection rules
+    (prepared for coordinator 00 to enable together without altering existing registered lists). -/
+def scalarWave08Rules : List Rule :=
+  [nonNullSimplifyRule,
+   .ofExpansion ⟨"filter.calc-merge", "predicate", [.explore], 22,
+     fun | .filter .. => true | _ => false⟩ filterThroughCalc.expand] ++
+  projectionRules
 
 end SummonDB.DAG

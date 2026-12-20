@@ -409,4 +409,65 @@ theorem pricePoliciesUncached_calls (s : Stats) (w : Weights) (sz : RowSizing)
     simp only [List.foldr_cons, List.length_cons, Nat.succ_mul]
     rw [ih, tabulateCounted_calls, Nat.add_comm]
 
+/-! ### Unused-node invariance for policy-aware multi-root charging -/
+
+private theorem accountShared_congr_live (ov : SharingOverhead) {c₁ c₂ : Charge}
+    (offset : Nat) (g : Graph) (es : List ResourceEstimate) (counts : List Nat)
+    (h : ∀ k n get e cnt, counts[k]? = some cnt → 0 < cnt →
+      c₁ (offset + k) n get e = c₂ (offset + k) n get e) :
+    accountShared ov c₁ offset g es counts = accountShared ov c₂ offset g es counts := by
+  induction g generalizing offset es counts with
+  | nil => rfl
+  | cons n g ih =>
+    cases es with
+    | nil => rfl
+    | cons e es =>
+      simp only [accountShared]
+      congr 1
+      · cases counts with
+        | nil =>
+          simp [List.headD_nil, sharedNodeResources_zero_consumers]
+        | cons cnt rest =>
+          simp only [List.headD_cons]
+          by_cases h0 : cnt = 0
+          · subst h0; simp [sharedNodeResources_zero_consumers]
+          · have hpos : 0 < cnt := Nat.pos_of_ne_zero h0
+            have heq := h 0 n (read es) e cnt (by simp) hpos
+            simp only [Nat.add_zero] at heq
+            rw [heq]
+      · apply ih (offset + 1) es counts.tail
+        intro k n' get' e' cnt' hget hpos
+        cases counts with
+        | nil => simp at hget
+        | cons c rest =>
+          simp only [List.tail_cons] at hget
+          have hget' : (c :: rest)[k + 1]? = some cnt' := by simpa using hget
+          have heq := h (k + 1) n' get' e' cnt' hget' hpos
+          have hidx : offset + (k + 1) = offset + 1 + k := by omega
+          rwa [hidx] at heq
+
+/-- Unused-node invariance: changing a policy's `Charge` on unused (unreachable, count = 0)
+    nodes leaves `chargeMultiRootCached` completely unchanged. -/
+theorem chargeMultiRootCached_congr_live (s : Stats) (w : Weights) (sz : RowSizing)
+    (ov : SharingOverhead) (m : MultiRoot) (entries : List ResourceEstimate)
+    (he : entries = tabulate (Node.resourceEstimate s w sz) m.graph)
+    {c₁ c₂ : Charge}
+    (h : ∀ offset n get e cnt, (multiRootDirectCounts m)[offset]? = some cnt → 0 < cnt →
+      c₁ offset n get e = c₂ offset n get e) :
+    chargeMultiRootCached s w sz ov m entries he c₁ =
+      chargeMultiRootCached s w sz ov m entries he c₂ := by
+  unfold chargeMultiRootCached
+  apply accountShared_congr_live
+  intro k n get e cnt hget hpos
+  simpa using h k n get e cnt hget hpos
+
+/-- Unused-node invariance for `chargeMultiRootPlan`: policies that agree on all live nodes
+    produce the exact same resource vector regardless of charges on unused nodes. -/
+theorem chargeMultiRootPlan_congr_live (s : Stats) (w : Weights) (sz : RowSizing)
+    (ov : SharingOverhead) (m : MultiRoot) {c₁ c₂ : Charge}
+    (h : ∀ offset n get e cnt, (multiRootDirectCounts m)[offset]? = some cnt → 0 < cnt →
+      c₁ offset n get e = c₂ offset n get e) :
+    chargeMultiRootPlan s w sz ov m c₁ = chargeMultiRootPlan s w sz ov m c₂ :=
+  chargeMultiRootCached_congr_live s w sz ov m _ rfl h
+
 end SummonDB.Cost

@@ -303,6 +303,33 @@ theorem serial_work_eq_concurrent_work (a b : ResourceVector) :
 theorem serial_bytes_eq_concurrent_bytes (a b : ResourceVector) :
     (serial a b).bytes = (concurrent a b).bytes := rfl
 
+/-! ### Peak live memory vs. cumulative work separation laws -/
+
+theorem repeatSerial_work_eq (n : Nat) (a : ResourceVector) :
+    (repeatSerial n a).work = n * a.work := rfl
+
+theorem repeatSerial_peakMemory_of_pos {n : Nat} (hn : 0 < n) (a : ResourceVector) :
+    (repeatSerial n a).peakMemory = a.peakMemory := by
+  simp [repeatSerial, Nat.ne_of_gt hn]
+
+/-- Under `n ≥ 2` serial repetitions of a stage with positive peak memory, peak live memory
+    stays constant (`a.peakMemory`) and strictly below cumulative `n * a.peakMemory`,
+    whereas cumulative work scales linearly (`n * a.work`). -/
+theorem repeatSerial_peakMemory_lt_mul {n : Nat} (hn : 2 ≤ n) {a : ResourceVector}
+    (hp : 0 < a.peakMemory) :
+    (repeatSerial n a).peakMemory < n * a.peakMemory := by
+  rw [repeatSerial_peakMemory_of_pos (by omega)]
+  have h1 : 2 * a.peakMemory ≤ n * a.peakMemory := Nat.mul_le_mul_right a.peakMemory hn
+  omega
+
+/-- When both branches have positive peak live memory, serial composition uses strictly
+    less peak memory than concurrent composition, while performing identical cumulative work. -/
+theorem serial_peakMemory_lt_concurrent_peakMemory {a b : ResourceVector}
+    (ha : 0 < a.peakMemory) (hb : 0 < b.peakMemory) :
+    (serial a b).peakMemory < (concurrent a b).peakMemory := by
+  simp only [serial, concurrent]
+  omega
+
 end ResourceVector
 
 end SummonDB.Cost

@@ -21,6 +21,7 @@ namespace SummonDB.Statistics
 structure SecondaryStatsProvider where
   active : String → Bool := fun _ => false
   fresh : String → Bool := fun _ => false
+  provenance : String → StatProvenance := fun _ => { method := .synthetic, epoch := 0, stale := true }
   rowCountHook : String → Option Nat := fun _ => none
   ndvHook : String → Nat → Option Nat := fun _ _ => none
   operatorCardHook : DAG.Node → (Nat → Nat) → Option Nat := fun _ _ => none
@@ -29,6 +30,21 @@ def SecondaryStatsProvider.empty : SecondaryStatsProvider := {}
 
 def SecondaryStatsProvider.isUsable (sp : SecondaryStatsProvider) (source : String) : Bool :=
   sp.active source && sp.fresh source
+
+/-- Effective provenance for `source`: secondary provenance when active & fresh, else primary. -/
+def SecondaryStatsProvider.effectiveProvenance (sp : SecondaryStatsProvider)
+    (source : String) (primary : StatProvenance) : StatProvenance :=
+  if sp.isUsable source then sp.provenance source else primary
+
+theorem SecondaryStatsProvider.effectiveProvenance_usable (sp : SecondaryStatsProvider)
+    {source : String} (hu : sp.isUsable source = true) (primary : StatProvenance) :
+    sp.effectiveProvenance source primary = sp.provenance source := by
+  simp [SecondaryStatsProvider.effectiveProvenance, hu]
+
+theorem SecondaryStatsProvider.effectiveProvenance_fallback (sp : SecondaryStatsProvider)
+    {source : String} (h : sp.isUsable source = false) (primary : StatProvenance) :
+    sp.effectiveProvenance source primary = primary := by
+  simp [SecondaryStatsProvider.effectiveProvenance, h]
 
 def SecondaryStatsProvider.effectiveRows (sp : SecondaryStatsProvider) (base : Stats)
     (source : String) : Nat :=
@@ -162,7 +178,8 @@ theorem SupportRegistry.unmatched_fallback (reg : SupportRegistry) (base : Stats
     (reg.applyToStats base).selectivity p = base.selectivity p := by
   simp [SupportRegistry.applyToStats, hnone]
 
-/-- Built-in range-derivation support function for standard numeric comparisons (`=`, `>`, `<`). -/
+/-- Built-in range-derivation support function for standard numeric comparisons (`=`, `>`, `<`,
+and closed `between` conjunctions `NOT (lo > col) AND NOT (col > hi)`). -/
 def standardRangeSupport : SupportFunction where
   name := "standard.numeric-range"
   deriveRange?
@@ -170,6 +187,9 @@ def standardRangeSupport : SupportFunction where
     | .eq (.lit (.scalar (.num q))) (.col c) => some (c, .eq q)
     | .gt (.col c) (.lit (.scalar (.num q))) => some (c, .gt q)
     | .gt (.lit (.scalar (.num q))) (.col c) => some (c, .lt q)
+    | .and (.neg (.gt (.lit (.scalar (.num lo))) (.col c)))
+           (.neg (.gt (.col c') (.lit (.scalar (.num hi))))) =>
+        if c == c' then some (c, .between lo hi) else none
     | _ => none
 
 end SummonDB.Statistics

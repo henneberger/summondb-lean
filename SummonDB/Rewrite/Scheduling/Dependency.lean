@@ -313,5 +313,27 @@ theorem saturateDepReport_fixedPoint_stable (rs : List Rule) (a : Alternative p)
   rw [saturateDepReport_result_eq_saturate, ← saturateReport_result_eq_saturate rs a fuel]
   exact saturateReport_fixedPoint_stable rs a fuel h k
 
+theorem saturateDepReport_rounds_le (rs : List Rule) (a : Alternative p) (fuel : Nat) :
+    (saturateDepReport rs a fuel).rounds ≤ fuel := by
+  rw [saturateDepReport_rounds_eq]
+  exact saturateReport_rounds_le rs a fuel
+
+theorem saturateDepReport_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
+    (saturateDepReport rs a fuel).result.output.dag.Equivalent a.output.dag ∧
+    (saturateDepReport rs a fuel).result.output.dag.roots.length = a.output.dag.roots.length ∧
+    (saturateDepReport rs a fuel).result.output.schemas = a.output.schemas := by
+  rw [saturateDepReport_result_eq_saturate]
+  exact saturate_preserves_roots rs a fuel
+
+theorem saturateDepReport_terminates_of_measure (rs : List Rule) (a : Alternative p)
+    (μ : MultiRoot → Nat)
+    (hdec : ∀ b : Alternative p, (round rs b).output.dag ≠ b.output.dag →
+      μ (round rs b).output.dag < μ b.output.dag)
+    (fuel : Nat) (hfuel : μ a.output.dag < fuel) :
+    (saturateDepReport rs a fuel).reason = .fixedPoint ∧
+    (saturateDepReport rs a fuel).rounds ≤ μ a.output.dag + 1 := by
+  rw [saturateDepReport_reason_eq, saturateDepReport_rounds_eq]
+  exact saturateReport_terminates_of_measure rs a μ hdec fuel hfuel
+
 end Registry
 end SummonDB.DAG

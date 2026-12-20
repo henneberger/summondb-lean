@@ -1,5 +1,6 @@
 import SummonDB.Cost.Pricing.Plans
 import SummonDB.Cost.Accounting.Policy
+import SummonDB.Cost.Pricing.Feedback
 
 namespace SummonDB.Cost
 
@@ -315,5 +316,61 @@ theorem branchAndBound_concurrent_admissible (rw : ResourceWeights) (incumbent :
     (partialRes rest : ResourceVector) (h : incumbent < rw.price partialRes) :
     incumbent < rw.price (partialRes.concurrent rest) :=
   Nat.lt_of_lt_of_le h (ResourceWeights.price_le_price_concurrent_left rw partialRes rest)
+
+/-! ### Sound lower bounds under DOP and memory-grant feedback snapshots (Interface for Owner 07) -/
+
+/-- For ANY `ResourceWeights` (including `peakMemory > 0` and `latency > 0`), applying a fixed
+    `(dop, grant)` environment to a componentwise lower bound `lb ≤ base` yields a sound lower
+    bound on the environment-adjusted price of `base`. -/
+theorem applyEnv_price_lowerBound (dop : Option DOPConfig) (grant : Option MemoryGrant)
+    (rw : ResourceWeights) {lb base : ResourceVector} (h : lb ≤ base) :
+    rw.price (applyEnv dop grant lb) ≤ rw.price (applyEnv dop grant base) :=
+  ResourceWeights.price_mono_resource rw (applyEnv_mono dop grant h)
+
+/-- Under a fixed `FeedbackSnapshot`, applying `snap.applyFixed planSig` to a lower-bound
+    `Charge` (`Charge.le nodeLB charge`) yields a sound lower bound on `snap.pricePolicy`
+    for EVERY `ResourceWeights` vector. -/
+theorem policyLowerBound_feedback_admissible (snap : FeedbackSnapshot) (planSig : Nat)
+    (s : Stats) (w : Weights) (sz : RowSizing) (ov : SharingOverhead)
+    (m : MultiRoot) (rw : ResourceWeights) (nodeLB charge : Charge)
+    (h : Charge.le nodeLB charge) :
+    snap.pricePolicy planSig s w sz ov rw m nodeLB ≤
+      snap.pricePolicy planSig s w sz ov rw m charge :=
+  snap.pricePolicy_mono_charge planSig s w sz ov rw m h
+
+/-- Unadjusted lower-bound preservation across `applyEnv`: when `rw.latency = 0` (so DOP cannot
+    lower price) and `rw.peakMemory = 0` (so memory-grant capping cannot lower price),
+    the unadjusted price `rw.price r` is a sound lower bound on `rw.price (applyEnv dop grant r)`. -/
+theorem price_le_applyEnv_of_lat_peak_zero (dop : Option DOPConfig) (grant : Option MemoryGrant)
+    (rw : ResourceWeights) (hLat : rw.latency = 0) (hPeak : rw.peakMemory = 0)
+    (r : ResourceVector) :
+    rw.price r ≤ rw.price (applyEnv dop grant r) := by
+  unfold applyEnv
+  dsimp only
+  set afterDop : ResourceVector := match dop with | none => r | some cfg => applyDOP cfg r
+  have h1 : rw.price r ≤ rw.price afterDop := by
+    cases dop with
+    | none => exact Nat.le_refl _
+    | some cfg => exact applyDOP_price_ge_of_latency_zero cfg rw hLat r
+  have h2 : rw.price afterDop ≤
+      rw.price (match grant with | none => afterDop | some mg => applyMemoryGrant mg afterDop) := by
+    cases grant with
+    | none => exact Nat.le_refl _
+    | some mg => exact applyMemoryGrant_price_ge_of_peak_zero mg rw hPeak afterDop
+  exact Nat.le_trans h1 h2
+
+/-- Multi-root structural lower bound lifted to feedback-snapshot pricing when
+    `rw.latency = 0` and `rw.peakMemory = 0`. -/
+theorem multiRootPriceLowerBound_feedback_admissible (snap : FeedbackSnapshot) (planSig : Nat)
+    (s : Stats) (w : Weights) (sz : RowSizing) (ov : SharingOverhead)
+    (rw : ResourceWeights) (hLat : rw.latency = 0) (hPeak : rw.peakMemory = 0) :
+    LowerBound (fun m => snap.pricePolicy planSig s w sz ov rw m defaultCharge)
+      (multiRootPriceLowerBound s w sz rw) := by
+  intro m
+  dsimp only [FeedbackSnapshot.pricePolicy, FeedbackSnapshot.policyResources, FeedbackSnapshot.applyFixed]
+  rw [chargeMultiRootPlan_default]
+  exact Nat.le_trans
+    (multiRootPriceLowerBound_admissible_shared s w sz ov rw m)
+    (price_le_applyEnv_of_lat_peak_zero _ _ rw hLat hPeak _)
 
 end SummonDB.Cost

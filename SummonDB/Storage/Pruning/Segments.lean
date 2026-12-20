@@ -225,6 +225,78 @@ theorem ColZoneMap.ofRows_valid (col : Nat) (rows : Table) (zm : ColZoneMap)
   have hres := foldlM_valid col _ [] rows hempty h
   simpa using hres
 
+/-- Exact row-count and NULL-count invariant for metadata-only aggregation. -/
+def ColZoneMap.ValidCounts (col : Nat) (zm : ColZoneMap) (rows : Table) : Prop :=
+  zm.rowCount = rows.length ∧
+  zm.nullCount = rows.countP (fun r => Row.atCol r col == .null)
+
+/-- Computable certificate check verifying exact `rowCount` and `nullCount`. -/
+def ColZoneMap.checkCounts (col : Nat) (zm : ColZoneMap) (rows : Table) : Bool :=
+  zm.rowCount == rows.length &&
+  zm.nullCount == rows.countP (fun r => Row.atCol r col == .null)
+
+theorem ColZoneMap.checkCounts_iff_valid (col : Nat) (zm : ColZoneMap) (rows : Table) :
+    zm.checkCounts col rows = true ↔ zm.ValidCounts col rows := by
+  simp [checkCounts, ValidCounts]
+
+private theorem ColZoneMap.addCell_counts {zm zm' : ColZoneMap} {v : Cell}
+    (hstep : zm.addCell v = some zm') :
+    zm'.rowCount = zm.rowCount + 1 ∧
+    zm'.nullCount = zm.nullCount + (if v == .null then 1 else 0) := by
+  unfold addCell at hstep
+  by_cases hnull : v = .null
+  · simp only [beq_iff_eq, hnull, ↓reduceIte, Option.some.injEq] at hstep
+    subst hstep
+    simp [hnull]
+  · simp only [beq_iff_eq, hnull, ↓reduceIte] at hstep
+    cases hb : zm.bounds with
+    | none =>
+      simp only [hb] at hstep
+      cases hle : cellLe v v with
+      | true =>
+        simp only [hle, ↓reduceIte, Option.some.injEq] at hstep
+        subst hstep
+        simp [hnull]
+      | false => simp [hle] at hstep
+    | some b =>
+      rcases b with ⟨lo, hi⟩
+      simp only [hb] at hstep
+      cases hLo : v.compare? lo with
+      | none => simp [hLo] at hstep
+      | some oLo =>
+        cases hHi : v.compare? hi with
+        | none => simp [hLo, hHi] at hstep
+        | some oHi =>
+          simp only [hLo, hHi, Option.some.injEq] at hstep
+          subst hstep
+          simp [hnull]
+
+private theorem ColZoneMap.foldlM_counts (col : Nat) (acc : ColZoneMap) (rows : Table)
+    (hfold : rows.foldlM (fun zm r => zm.addCell (Row.atCol r col)) acc = some res) :
+    res.rowCount = acc.rowCount + rows.length ∧
+    res.nullCount = acc.nullCount + rows.countP (fun r => Row.atCol r col == .null) := by
+  induction rows generalizing acc with
+  | nil =>
+    simp only [List.foldlM_nil, pure, Option.some.injEq] at hfold
+    subst hfold
+    simp
+  | cons r rest ih =>
+    simp only [List.foldlM_cons, bind, Option.bind] at hfold
+    cases hstep : acc.addCell (Row.atCol r col) with
+    | none => simp [hstep] at hfold
+    | some acc' =>
+      simp only [hstep] at hfold
+      have ⟨hrc, hnc⟩ := addCell_counts hstep
+      have ⟨hrc', hnc'⟩ := ih acc' hfold
+      simp only [List.length_cons, List.countP_cons]
+      cases hbn : (Row.atCol r col == .null) <;> simp [hbn] at hnc ⊢ <;> omega
+
+theorem ColZoneMap.ofRows_counts (col : Nat) (rows : Table) (zm : ColZoneMap)
+    (h : ColZoneMap.ofRows col rows = some zm) :
+    zm.ValidCounts col rows := by
+  have ⟨hrc, hnc⟩ := foldlM_counts col _ rows h
+  exact ⟨by simpa using hrc, by simpa using hnc⟩
+
 /-- A columnar storage segment holding raw rows, per-column zone maps, and
 optional encoded byte size for pruning telemetry. -/
 structure Segment where

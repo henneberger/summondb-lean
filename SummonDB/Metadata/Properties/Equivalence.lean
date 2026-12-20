@@ -76,7 +76,15 @@ def eqClassStep (getW : Nat → Option Nat) (getE : Nat → EqClasses) : Node �
         | some wl => (getE j).map fun (a, b) => (wl + a, wl + b)
         | none => []
       (leftEqs ++ rightEqs ++ predEqPairs p).eraseDups
-    | _ => []
+    | .left _ =>
+      match getW i with
+      | some wl => (getE i).filter fun (a, b) => a < wl && b < wl
+      | none => []
+    | .right lw =>
+      match getW i with
+      | some wl => if wl == lw then (getE j).map fun (a, b) => (wl + a, wl + b) else []
+      | none => []
+    | .full _ _ => []
   | _ => []
 
 /-! ## Equality-Class Soundness Proofs -/
@@ -277,7 +285,57 @@ theorem eqClassStep_sound (db : DB)
             rw [← hxlen, atCol_append_right_eq, atCol_append_right_eq]
             exact hE j (a, b) hab y hy
       · exact predEqPairs_sound p hp pair hpred
-    | left _ | right _ | full _ _ => intro pair hpair; nomatch hpair
+    | left rw =>
+      intro pair hpair r hr
+      simp only [eqClassStep] at hpair
+      cases hwi : getW i with
+      | none => simp [hwi] at hpair
+      | some wl =>
+        simp only [hwi, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hpair
+        simp only [Node.exec, joinRows, List.mem_flatMap] at hr
+        rcases hr with ⟨x, hx, hxt⟩
+        have hxlen : x.length = wl := hW i wl hwi x hx
+        unfold extend at hxt
+        split at hxt
+        · simp only [List.mem_singleton] at hxt; subst hxt
+          rw [atCol_append_left_eq (hxlen ▸ hpair.2.1), atCol_append_left_eq (hxlen ▸ hpair.2.2)]
+          exact hE i pair hpair.1 x hx
+        · rcases List.mem_map.mp hxt with ⟨y, _, rfl⟩
+          rw [atCol_append_left_eq (hxlen ▸ hpair.2.1), atCol_append_left_eq (hxlen ▸ hpair.2.2)]
+          exact hE i pair hpair.1 x hx
+    | right lw =>
+      intro pair hpair r hr
+      have hlimit_sub : ∀ (fetch : Option Nat) (xs : Table) (y : Row),
+          y ∈ limitRows fetch xs → y ∈ xs := by
+        intro fetch xs y hy
+        cases fetch with
+        | none => exact hy
+        | some _ => exact List.mem_of_mem_take hy
+      simp only [eqClassStep] at hpair
+      cases hwi : getW i with
+      | none => simp [hwi] at hpair
+      | some wl =>
+        simp only [hwi] at hpair
+        split at hpair
+        · rename_i heqw
+          have hwl : wl = lw := eq_of_beq heqw; subst hwl
+          rcases List.mem_map.mp hpair with ⟨⟨a, b⟩, hab, rfl⟩
+          simp only [Node.exec, joinRows, List.mem_append, List.mem_flatMap] at hr
+          rcases hr with ⟨x, hx, hxt⟩ | hright
+          · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+            have hy' : y ∈ getT j := (List.mem_filter.mp (hlimit_sub _ _ y hy)).1
+            have hxlen : x.length = wl := hW i wl hwi x hx
+            rw [← hxlen, atCol_append_right_eq, atCol_append_right_eq]
+            exact hE j (a, b) hab y hy'
+          · rcases List.mem_map.mp hright with ⟨y, hy, rfl⟩
+            have hy' : y ∈ getT j := (List.mem_filter.mp hy).1
+            have ha := atCol_append_right_eq (x := List.replicate wl Cell.null) (y := y) (c := a)
+            have hb := atCol_append_right_eq (x := List.replicate wl Cell.null) (y := y) (c := b)
+            simp only [List.length_replicate] at ha hb
+            rw [ha, hb]
+            exact hE j (a, b) hab y hy'
+        · nomatch hpair
+    | full _ _ => intro pair hpair; nomatch hpair
   | _ => intro pair hpair; nomatch hpair
 
 /-- Standalone certified equality-class property (without width coupling). -/
@@ -336,10 +394,10 @@ def fdStep (cs : TableConstraints)
   | .tableSpool i | .snapshot _ _ _ i | .intersect _ i _ | .minus _ i _ => getF i
   | .aggregate spec _ =>
     match spec.sets with
-    | none =>
+    | none | some [_] =>
       let lhs := List.range spec.keys.length
       (List.range (spec.keys.length + spec.calls.length)).map fun c => ⟨lhs, c⟩
-    | some _ => []
+    | some [] | some (_ :: _ :: _) => []
   | .join k p i j | .correlate k p _ i j => match k with
     | .semi | .anti => getF i
     | .inner =>
@@ -350,7 +408,15 @@ def fdStep (cs : TableConstraints)
         | some wl => (getF j).map fun fd => ⟨fd.lhs.map (· + wl), fd.rhs + wl⟩
         | none => []
       (leftFDs ++ rightFDs ++ predFDs p).eraseDups
-    | _ => []
+    | .left _ =>
+      match getW i with
+      | some wl => (getF i).filter fun fd => fd.lhs.all (· < wl) && fd.rhs < wl
+      | none => []
+    | .right lw =>
+      match getW i with
+      | some wl => if wl == lw then (getF j).map fun fd => ⟨fd.lhs.map (· + wl), fd.rhs + wl⟩ else []
+      | none => []
+    | .full _ _ => []
   | _ => []
 
 /-! ## Functional-Dependency Soundness Proofs -/
@@ -525,7 +591,20 @@ theorem fdStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
     intro fd hfd
     simp only [fdStep] at hfd
     cases hsets : spec.sets with
-    | some _ => simp [hsets] at hfd
+    | some sets =>
+      cases sets with
+      | nil => simp [hsets] at hfd
+      | cons idxs rest =>
+        cases rest with
+        | cons _ _ => simp [hsets] at hfd
+        | nil =>
+          simp only [hsets, List.mem_map] at hfd
+          rcases hfd with ⟨c, _, rfl⟩
+          have hkey : StrictKey ((Node.aggregate spec i).exec db getT) (List.range spec.keys.length) := by
+            have hk := keysStep_sound cs db hcs getW (fun _ => []) (fun _ => []) getT
+              hW (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) (.aggregate spec i)
+            exact hk (List.range spec.keys.length) (by simp [keysStep, hsets])
+          exact hkey.toFunctionalDep c
     | none =>
       simp only [hsets, List.mem_map] at hfd
       rcases hfd with ⟨c, _, rfl⟩
@@ -604,7 +683,87 @@ theorem fdStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
         intro r hr
         rcases hmem_row (by simpa [Node.exec] using hr) with ⟨x, _, y, _, rfl, hp⟩
         exact hp
-    | left _ | right _ | full _ _ => intro fd hfd; nomatch hfd
+    | left rw =>
+      intro fd hfd
+      simp only [fdStep] at hfd
+      cases hwi : getW i with
+      | none => simp [hwi] at hfd
+      | some wl =>
+        simp only [hwi, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hfd
+        have hmem_left : ∀ {fetch : Option Nat} {r : Row}, r ∈ joinRows (.left rw) p (getT i) (getT j) fetch →
+            ∃ x ∈ getT i, ∃ pad : Row, r = x ++ pad := by
+          intro fetch r hr
+          simp only [joinRows, List.mem_flatMap] at hr
+          rcases hr with ⟨x, hx, hxt⟩
+          unfold extend at hxt
+          split at hxt
+          · simp only [List.mem_singleton] at hxt; subst hxt
+            exact ⟨x, hx, _, rfl⟩
+          · rcases List.mem_map.mp hxt with ⟨y, _, rfl⟩
+            exact ⟨x, hx, y, rfl⟩
+        intro r₁ h₁ r₂ h₂ heq
+        rcases hmem_left (by simpa [Node.exec] using h₁) with ⟨x₁, hx₁, pad₁, rfl⟩
+        rcases hmem_left (by simpa [Node.exec] using h₂) with ⟨x₂, hx₂, pad₂, rfl⟩
+        have hlen1 := hW i wl hwi x₁ hx₁
+        have hlen2 := hW i wl hwi x₂ hx₂
+        have hlhs1 : fd.lhs.map (Row.atCol (x₁ ++ pad₁)) = fd.lhs.map (Row.atCol x₁) :=
+          List.map_congr_left fun c hc =>
+            atCol_append_left_eq (hlen1 ▸ of_decide_eq_true (List.all_eq_true.mp hfd.2.1 c hc))
+        have hlhs2 : fd.lhs.map (Row.atCol (x₂ ++ pad₂)) = fd.lhs.map (Row.atCol x₂) :=
+          List.map_congr_left fun c hc =>
+            atCol_append_left_eq (hlen2 ▸ of_decide_eq_true (List.all_eq_true.mp hfd.2.1 c hc))
+        rw [atCol_append_left_eq (hlen1 ▸ hfd.2.2), atCol_append_left_eq (hlen2 ▸ hfd.2.2)]
+        exact hF i fd hfd.1 x₁ hx₁ x₂ hx₂ (hlhs1.symm.trans (heq.trans hlhs2))
+    | right lw =>
+      intro fd hfd
+      have hlimit_sub : ∀ (fetch : Option Nat) (xs : Table) (y : Row),
+          y ∈ limitRows fetch xs → y ∈ xs := by
+        intro fetch xs y hy
+        cases fetch with
+        | none => exact hy
+        | some _ => exact List.mem_of_mem_take hy
+      simp only [fdStep] at hfd
+      cases hwi : getW i with
+      | none => simp [hwi] at hfd
+      | some wl =>
+        simp only [hwi] at hfd
+        split at hfd
+        · rename_i heqw
+          have hwl : wl = lw := eq_of_beq heqw; subst hwl
+          rcases List.mem_map.mp hfd with ⟨src, hsrc, rfl⟩
+          have hmem_right : ∀ {fetch : Option Nat} {r : Row}, r ∈ joinRows (.right wl) p (getT i) (getT j) fetch →
+              ∃ pref : Row, pref.length = wl ∧ ∃ y ∈ getT j, r = pref ++ y := by
+            intro fetch r hr
+            simp only [joinRows, List.mem_append, List.mem_flatMap] at hr
+            rcases hr with ⟨x, hx, hxt⟩ | hright
+            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+              have hy' : y ∈ getT j := (List.mem_filter.mp (hlimit_sub fetch _ y hy)).1
+              exact ⟨x, hW i wl hwi x hx, y, hy', rfl⟩
+            · rcases List.mem_map.mp hright with ⟨y, hy, rfl⟩
+              have hy' : y ∈ getT j := (List.mem_filter.mp hy).1
+              exact ⟨List.replicate wl Cell.null, List.length_replicate, y, hy', rfl⟩
+          intro r₁ h₁ r₂ h₂ heq
+          rcases hmem_right (by simpa [Node.exec] using h₁) with ⟨p₁, hp₁, y₁, hy₁, rfl⟩
+          rcases hmem_right (by simpa [Node.exec] using h₂) with ⟨p₂, hp₂, y₂, hy₂, rfl⟩
+          have hlhs1 : (src.lhs.map (· + wl)).map (Row.atCol (p₁ ++ y₁)) = src.lhs.map (Row.atCol y₁) := by
+            rw [List.map_map]
+            refine List.map_congr_left fun c _ => ?_
+            simp only [Function.comp_def]
+            rw [Nat.add_comm, ← hp₁, atCol_append_right_eq]
+          have hlhs2 : (src.lhs.map (· + wl)).map (Row.atCol (p₂ ++ y₂)) = src.lhs.map (Row.atCol y₂) := by
+            rw [List.map_map]
+            refine List.map_congr_left fun c _ => ?_
+            simp only [Function.comp_def]
+            rw [Nat.add_comm, ← hp₂, atCol_append_right_eq]
+          have hr1 := atCol_append_right_eq (x := p₁) (y := y₁) (c := src.rhs)
+          have hr2 := atCol_append_right_eq (x := p₂) (y := y₂) (c := src.rhs)
+          rw [hp₁, Nat.add_comm] at hr1
+          rw [hp₂, Nat.add_comm] at hr2
+          dsimp only
+          rw [hr1, hr2]
+          exact hF j src hsrc y₁ hy₁ y₂ hy₂ (hlhs1.symm.trans (heq.trans hlhs2))
+        · nomatch hfd
+    | full _ _ => intro fd hfd; nomatch hfd
   | _ => intro fd hfd; nomatch hfd
 
 /-- Standalone certified functional-dependency property (without width coupling). -/

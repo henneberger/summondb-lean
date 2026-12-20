@@ -1,5 +1,7 @@
 import SummonDB.Search.Certificate
 import SummonDB.Search.Exploration.Budget
+import SummonDB.Search.Pruning.Dominance
+import SummonDB.Optimizer
 import SummonDB.Tests.Search.Alternatives
 import SummonDB.Tests.Search.Budget
 import SummonDB.Verification.Report
@@ -308,5 +310,302 @@ private def mrResumed :=
 #guard mrExact.cost == dagScore (DAG.perfect dagScore schedule repeatedRootsDiamond)
 #guard mrExact.certificate.totalScoreCalls == 1 + mrExact.frontier.length
 #guard mrFit.certificate.totalScoreCalls ≥ mrExact.certificate.totalScoreCalls
+
+/-! ### 8. Safe dominance, branch-and-bound pruning (`choosePruned`), and policy-aware key control -/
+
+-- Dominance pruning on a frontier with a sound dominance predicate.
+private def domTest := dominancePrune (fun a b : Nat => decide (a ≤ b)) [10, 20, 5, 15, 3]
+#guard domTest.1 == [10, 5, 3]
+#guard domTest.2 == [20, 15]
+#guard domTest.1.length + domTest.2.length == 5
+
+-- High initial price (10) -> detour (20 -> 1) alongside dominated dead-end (30 -> 40).
+-- Admissible suffix lower bound prunes state 4 (lb = 30 ≥ incumbent 10) while keeping detour state 1 (lb = 1 < 10)!
+private def bnbCost : Nat → Nat
+  | 0 => 10
+  | 1 => 20
+  | 2 => 1
+  | 4 => 30
+  | 5 => 40
+  | _ => 100
+
+private def bnbChoices : List (Nat → List Nat) :=
+  [fun n => if n == 0 then [1, 4, 0] else [],
+   fun n => if n == 1 then [2] else if n == 4 then [5] else []]
+
+private theorem bnbCost_ge_one (y : Nat) : 1 ≤ bnbCost y := by
+  match y with
+  | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => simp [bnbCost]
+
+private def foldMinCost (c : Nat → Nat) (xs : List Nat) (init : Nat) : Nat :=
+  xs.foldl (fun acc u => min acc (c u)) init
+
+private theorem foldMinCost_le_init (c : Nat → Nat) (xs : List Nat) (init : Nat) :
+    foldMinCost c xs init ≤ init := by
+  induction xs generalizing init with
+  | nil => exact le_rfl
+  | cons a tl ih =>
+    simp only [foldMinCost, List.foldl_cons] at ih ⊢
+    exact Nat.le_trans (ih _) (Nat.min_le_left _ _)
+
+private theorem foldMinCost_le_of_mem (c : Nat → Nat) (xs : List Nat) (init : Nat)
+    {u : Nat} (hu : u ∈ xs) : foldMinCost c xs init ≤ c u := by
+  induction xs generalizing init with
+  | nil => cases hu
+  | cons a tl ih =>
+    simp only [foldMinCost, List.foldl_cons] at ih ⊢
+    rcases List.mem_cons.mp hu with rfl | htl
+    · exact Nat.le_trans (foldMinCost_le_init c tl _) (Nat.min_le_right _ _)
+    · exact ih _ htl
+
+private def bnbLB : ChoiceBound Nat
+  | [], s => bnbCost s
+  | [g], s => foldMinCost bnbCost (g s) (bnbCost s)
+  | _ :: _ :: _, _ => 1
+
+private theorem bnbLB_admissible : AdmissibleChoiceBound bnbCost bnbLB := by
+  intro fs s y hp
+  cases fs with
+  | nil =>
+    change y = s at hp
+    subst y
+    exact le_rfl
+  | cons g rest =>
+    cases rest with
+    | nil =>
+      rcases hp with skip | ⟨z, hz, path⟩
+      · change y = s at skip
+        subst y
+        exact foldMinCost_le_init bnbCost (g s) (bnbCost s)
+      · change y = z at path
+        subst y
+        exact foldMinCost_le_of_mem bnbCost (g s) (bnbCost s) hz
+    | cons _ _ =>
+      exact bnbCost_ge_one y
+
+-- `choosePruned` prunes dead-end state 4 (lb = 30 ≥ incumbent 10) while keeping detour state 1 (lb = 1 < 10),
+-- reaching the global optimum 1 (state 2) with `complete = true` and `totalDropped > 0`!
+private def bnbPruned0 := choosePruned bnbCost bnbChoices 0 none 0 (some bnbLB)
+private def bnbPruned1 := choosePruned bnbCost bnbChoices 0 none 1 (some bnbLB)
+private def bnbPruned2 := choosePruned bnbCost bnbChoices 0 none 2 (some bnbLB)
+private def bnbExact := choose bnbCost bnbChoices 0 none
+
+#guard bnbPruned0.plan == 0
+#guard bnbPruned0.cost == 10
+#guard bnbPruned0.certificate.complete == false
+#guard bnbPruned0.certificate.pendingBranches == 1
+#guard bnbPruned0.certificate.lowerBound == some 1
+#guard bnbPruned1.plan == 0
+#guard bnbPruned1.cost == 10
+#guard bnbPruned1.certificate.complete == false
+#guard bnbPruned1.certificate.totalDropped == 2
+#guard bnbPruned1.certificate.totalMemoHits == 1
+#guard bnbPruned1.certificate.pendingBranches == 1
+#guard bnbPruned1.certificate.lowerBound == some 1
+#guard bnbPruned2.plan == 2
+#guard bnbPruned2.cost == 1
+#guard bnbPruned2.cost == bnbExact.cost
+#guard bnbPruned2.certificate.complete == true
+#guard bnbPruned2.certificate.totalDropped >= 1
+#guard bnbPruned2.certificate.lowerBound == some 1
+#guard bnbPruned2.relativeGap == .exact
+
+example : ∀ y, Reaches bnbChoices 0 y → bnbPruned2.cost ≤ bnbCost y :=
+  (choosePruned_exact_optimal bnbCost bnbChoices 0 2 le_rfl (some bnbLB)
+    (fun _ h => by cases h; exact bnbLB_admissible)).2
+
+example : Reaches bnbChoices 0 bnbPruned1.plan :=
+  choosePruned_mem bnbCost bnbChoices 0 none 1 (some bnbLB)
+
+-- Negative control: a policy-blind key conflates two states with the same plan and different policies/prices,
+-- whereas `MemoKey.ofPair` preserves both future choices and price.
+private structure PlanPolicyState where
+  planId : Nat
+  useHash : Bool
+  deriving DecidableEq, Repr
+
+private def ppPrice (s : PlanPolicyState) : Nat := if s.useHash then 20 else 100
+private def ppBlindKey (s : PlanPolicyState) : Nat := s.planId
+private def ppKey : MemoKey PlanPolicyState (Nat × Bool) :=
+  MemoKey.ofPair PlanPolicyState.planId PlanPolicyState.useHash (by
+    intro x y h1 h2; cases x; cases y; cases h1; cases h2; rfl)
+
+-- Blind key collides on distinct policies with different prices:
+#guard ppBlindKey ⟨7, false⟩ == ppBlindKey ⟨7, true⟩
+#guard ppPrice ⟨7, false⟩ != ppPrice ⟨7, true⟩
+-- Policy-aware `MemoKey.ofPair` distinguishes them:
+#guard ppKey.key ⟨7, false⟩ != ppKey.key ⟨7, true⟩
+
+/-! ### 9. Product `Optimizer.optimize` fixtures: distinct physical policies, diamond, repeated/empty roots, NULLs/duplicates, disabled control, rejected case -/
+
+private def joinSources : Schemas := fun
+  | "a" => some [.number]
+  | "b" => some [.number]
+  | "items" => some [.number]
+  | _ => none
+
+private def joinStats : Stats := {
+  rows := fun
+    | "a" => 100
+    | "b" => 100
+    | "items" => 100
+    | _ => 100
+  selectivity := fun _ => 1000
+}
+
+private def searchOpt : Optimizer := {
+  stats := joinStats
+  weights := {}
+  prices := .legacy
+  sizing := {}
+  registry := DAG.standardRegistry
+}
+
+-- Database with NULLs and duplicates for ordered output equality checks.
+private def nullDupDB : DB := fun
+  | "a" => [[1], [.null], [2], [2]]
+  | "b" => [[2], [.null], [1], [2]]
+  | "items" => [[1], [.null], [4], [4], [5]]
+  | _ => []
+
+private def joinMR : MultiRoot :=
+  .single [.join .inner (.eq (.col 0) (.col 1)) 0 1, .scan "a", .scan "b"]
+
+private def joinReqExact : OptimizationRequest :=
+  { plan := joinMR, sources := joinSources, strategy := .exact, physicalDepth := some 1 }
+
+private def joinReqBounded0 : OptimizationRequest :=
+  { plan := joinMR, sources := joinSources, strategy := .bounded 0, physicalDepth := some 1 }
+
+private def joinReqBounded1 : OptimizationRequest :=
+  { plan := joinMR, sources := joinSources, strategy := .bounded 1, physicalDepth := some 1 }
+
+private def joinReqBounded2 : OptimizationRequest :=
+  { plan := joinMR, sources := joinSources, strategy := .bounded 2, physicalDepth := some 1 }
+
+private def joinReqDisabledPhys : OptimizationRequest :=
+  { plan := joinMR, sources := joinSources, strategy := .exact, physicalDepth := some 0 }
+
+-- Distinct physical policies for one DAG via `Optimizer.optimize`:
+-- Exact search discovers the hash-join policy (`hashJoins = [(0, 1)]`), strictly cheaper than default nested loop!
+#guard match searchOpt.optimize joinReqExact with
+  | none => false
+  | some r =>
+    r.certificate.complete &&
+    r.policy.hashJoins == [(0, 1)] &&
+    r.cost < searchOpt.objective joinMR default &&
+    r.plan.validate joinSources == joinMR.validate joinSources &&
+    MultiRoot.eval nullDupDB r.plan == MultiRoot.eval nullDupDB joinMR &&
+    (r.execute nullDupDB == MultiRoot.eval nullDupDB joinMR)
+
+-- Disabled physical search control (`physicalDepth := some 0`) retains default nested-loop policy at higher cost:
+#guard match searchOpt.optimize joinReqDisabledPhys, searchOpt.optimize joinReqExact with
+  | some rDis, some rEx =>
+    rDis.policy == default &&
+    rEx.policy != default &&
+    rEx.cost < rDis.cost &&
+    rDis.certificate.complete
+  | _, _ => false
+
+-- Zero-width bounded search (`strategy := .bounded 0`) returns input with default policy and incomplete certificate:
+#guard match searchOpt.optimize joinReqBounded0 with
+  | none => false
+  | some r =>
+    r.policy == default &&
+    r.cost == searchOpt.objective joinMR default &&
+    !r.certificate.complete &&
+    r.certificate.lowerBound == none &&
+    MultiRoot.eval nullDupDB r.plan == MultiRoot.eval nullDupDB joinMR
+
+-- Bounded width 1 vs width 2 vs exact on the same join DAG:
+#guard match searchOpt.optimize joinReqBounded1, searchOpt.optimize joinReqBounded2, searchOpt.optimize joinReqExact with
+  | some r1, some r2, some rEx =>
+    rEx.cost <= r2.cost &&
+    rEx.cost <= r1.cost &&
+    r1.cost <= searchOpt.objective joinMR default &&
+    r2.cost <= searchOpt.objective joinMR default &&
+    MultiRoot.eval nullDupDB r1.plan == MultiRoot.eval nullDupDB joinMR &&
+    MultiRoot.eval nullDupDB r2.plan == MultiRoot.eval nullDupDB joinMR
+  | _, _, _ => false
+
+-- Shared diamond with repeated roots `[0, 1, 0]` through `Optimizer.optimize` (with NULLs and duplicates):
+private def diamondReqExact : OptimizationRequest :=
+  { plan := repeatedRootsDiamond, sources := joinSources, strategy := .exact }
+
+private def diamondReqBounded1 : OptimizationRequest :=
+  { plan := repeatedRootsDiamond, sources := joinSources, strategy := .bounded 1 }
+
+#guard match searchOpt.optimize diamondReqExact, searchOpt.optimize diamondReqBounded1 with
+  | some rEx, some rB1 =>
+    rEx.certificate.complete &&
+    rEx.plan.roots == [0, 1, 0] &&
+    rB1.plan.roots == [0, 1, 0] &&
+    rEx.cost <= rB1.cost &&
+    rEx.plan.validate joinSources == repeatedRootsDiamond.validate joinSources &&
+    MultiRoot.eval nullDupDB rEx.plan == MultiRoot.eval nullDupDB repeatedRootsDiamond &&
+    MultiRoot.eval nullDupDB rB1.plan == MultiRoot.eval nullDupDB repeatedRootsDiamond
+  | _, _ => false
+
+-- Empty roots (`roots := []`) through `Optimizer.optimize`:
+private def emptyRootsMR : MultiRoot := ⟨[.scan "items"], []⟩
+private def emptyRootsReq : OptimizationRequest :=
+  { plan := emptyRootsMR, sources := joinSources, strategy := .exact }
+
+#guard match searchOpt.optimize emptyRootsReq with
+  | none => false
+  | some r =>
+    r.certificate.complete &&
+    r.plan.roots == [] &&
+    MultiRoot.eval nullDupDB r.plan == [] &&
+    r.plan.validate joinSources == emptyRootsMR.validate joinSources
+
+-- Rejected case: invalid DAG (dangling relative reference) is rejected by `Optimizer.optimize`:
+private def invalidDAG : MultiRoot := .single [.filter (.gt (.col 0) (.lit 1)) 5]
+private def invalidReq : OptimizationRequest :=
+  { plan := invalidDAG, sources := joinSources, strategy := .exact }
+
+#guard (searchOpt.optimize invalidReq).isNone
+
+/-! ### 10. Successive-budget measurements and axiom hygiene -/
+
+-- Exact measurements across successive budgets `k = 0, 1, 2` on the detour problem (`choosePrefix` with `detourLB`):
+private def dtK0 := choosePrefix detourCost (detourPasses.map fun f a => [f a]) 0 none 0 (some (fun _ _ => 1))
+private def dtK1 := choosePrefix detourCost (detourPasses.map fun f a => [f a]) 0 none 1 (some (fun _ _ => 1))
+private def dtK2 := choosePrefix detourCost (detourPasses.map fun f a => [f a]) 0 none 2 (some (fun _ _ => 1))
+
+#guard dtK0.cost == 10 && dtK0.certificate.totalGenerated == 0 && dtK0.certificate.totalMemoHits == 0 &&
+  dtK0.certificate.pendingBranches == 1 && dtK0.certificate.lowerBound == some 1
+#guard dtK1.cost == 10 && dtK1.certificate.totalGenerated == 1 && dtK1.certificate.totalMemoHits == 0 &&
+  dtK1.certificate.pendingBranches == 2 && dtK1.certificate.lowerBound == some 1
+#guard dtK2.cost == 1 && dtK2.certificate.totalGenerated == 3 && dtK2.certificate.totalMemoHits == 1 &&
+  dtK2.certificate.pendingBranches == 0 && dtK2.certificate.lowerBound == some 1 && dtK2.certificate.complete
+
+-- Reproducible summary of join physical-policy and diamond measurements across budgets:
+private def summaryLine (label : String) (req : OptimizationRequest) : String :=
+  match searchOpt.optimize req with
+  | none => s!"{label}: none"
+  | some r =>
+    let c := r.certificate
+    s!"{label}: cost={r.cost} policy={reprStr r.policy.hashJoins} complete={c.complete} " ++
+    s!"gen={c.totalGenerated} memoHits={c.totalMemoHits} peak={c.maxPreTrimFrontier} " ++
+    s!"final={c.finalFrontier} dropped={c.totalDropped} lb={reprStr c.lowerBound}"
+
+#eval summaryLine "join.disabledPhys" joinReqDisabledPhys
+#eval summaryLine "join.bounded0" joinReqBounded0
+#eval summaryLine "join.bounded1" joinReqBounded1
+#eval summaryLine "join.bounded2" joinReqBounded2
+#eval summaryLine "join.exact" joinReqExact
+#eval summaryLine "diamond.bounded1" diamondReqBounded1
+#eval summaryLine "diamond.exact" diamondReqExact
+
+-- Axiom checks on core Search theorems (only `propext`, `Classical.choice`, `Quot.sound` allowed):
+#print axioms DP.choose_optimal
+#print axioms DP.choosePrefix_lowerBound_sound
+#print axioms DP.choosePrefix_total_conservation
+#print axioms DP.choosePrefix_budget_accounting
+#print axioms DP.choosePruned_exact_optimal
+#print axioms DP.choosePruned_lowerBound_sound
+#print axioms DP.dominancePrune_preserves_opt
+#print axioms DP.MemoKey.same_future_and_price
 
 end SummonDB.Tests.Search.Acceptance

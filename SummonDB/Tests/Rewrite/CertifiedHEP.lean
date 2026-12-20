@@ -91,9 +91,12 @@ private def untypedPlan : MultiRoot :=
 private def groupedSched : Rule :=
   Rule.group ⟨"test.group.sched", "test", [.normalize], 0, fun _ => true⟩ sched
 
+private def pushedNormalized : Graph :=
+  [.calc (.gt (.col 0) (.lit 3)) [double] 1, .values [] [], .scan "items"]
+
 #guard checkRun (.single q) [groupedSched] 20 fun full _ =>
   full.reason == .fixedPoint &&
-  full.result.output.dag == .single pushed
+  full.result.output.dag == .single pushedNormalized
 
 #guard checkRun falseFilterPlan [groupedSched] 20 fun full _ =>
   full.reason == .fixedPoint &&
@@ -246,11 +249,122 @@ private def diamondMulti : MultiRoot :=
 
 #guard checkRun (.single q) sched 20 fun full dep =>
   full.reason == .fixedPoint &&
-  full.result.output.dag == .single pushed &&
+  full.result.output.dag == .single pushedNormalized &&
   full.counters.appliedRewrites > 0 &&
   full.counters.changedNodes > 0 &&
   dep.counters.skippedRules > 0 &&
   dep.counters.matcherCalls < full.counters.matcherCalls
+
+/-! ## 6b. Schema drift on empty input (fail-closed rejection) -/
+
+private def typedEmptyNumPlan : MultiRoot := .single [.values [.number] []]
+private def typedEmptyUnitPlan : MultiRoot := .single [.values [] []]
+
+private def schemaDriftPass : Pass where
+  name := "schemaDriftEmpty"
+  run m := if m == typedEmptyNumPlan then typedEmptyUnitPlan else m
+  preserves db m := by
+    by_cases h : m = typedEmptyNumPlan
+    · subst h; rfl
+    · simp [h]
+
+private def schemaDriftRule : Rule :=
+  Rule.ofPass ⟨"test.schemaDrift", "test", [.normalize], 0, fun _ => true⟩
+    (fun _ => schemaDriftPass)
+
+-- Both plans evaluate to `[[]]` on every DB, yet schemas differ (`[[.number]]` vs `[[]]`).
+-- `Alternative.certify`, `propose`, `fromPass`, and HEP must all fail closed.
+#guard match CertifiedPlan.check sources typedEmptyNumPlan with
+  | none => false
+  | some ⟨p, hp⟩ =>
+    (Alternative.fromPass p schemaDriftPass).isNone &&
+    (Alternative.certify p typedEmptyUnitPlan (fun _ => by rw [hp]; rfl)).isNone &&
+    (Alternative.propose p typedEmptyUnitPlan (fun _ => by rw [hp]; rfl)).isNone
+
+#guard checkRun typedEmptyNumPlan [schemaDriftRule] 10 fun full _ =>
+  full.reason == .fixedPoint &&
+  full.rounds == 1 &&
+  full.result.output.dag == typedEmptyNumPlan &&
+  full.counters.appliedRewrites == 0 &&
+  full.counters.changedNodes == 0
+
+/-! ## 6c. Shared producer with incompatible vs. compatible consumers (`ctxPreservesObs`) -/
+
+-- Shared producer `.scan "items"` consumed by:
+--   node 1: `.filter (.gt (.col 0) (.lit 2)) 0` (preserves `.bag`)
+--   node 0: `.sort [⟨.col 0, true, false⟩] none (some 1) 1` (order/limit-sensitive: does NOT preserve `.bag`)
+private def sharedCtxIncompat : Graph :=
+  [.sort [⟨0, true, false⟩] 0 (some 1) 1, .filter (.gt (.col 0) (.lit 2)) 0]
+
+-- Both consumers reachable (roots `[0, 1]`): `.bag` rewrite MUST be rejected (`false`).
+#guard ctxPreservesObs .bag sharedCtxIncompat [0, 1] == false
+-- Only the `.bag`-preserving consumer is reachable (roots `[1]`): dead incompatible consumer
+-- at index 0 does not block `.bag` propagation (`true`).
+#guard ctxPreservesObs .bag sharedCtxIncompat [1] == true
+-- Exact observation is always preserved even with order/limit-sensitive consumers.
+#guard ctxPreservesObs .exact sharedCtxIncompat [0, 1] == true
+
+/-! ## 6d. Empty roots, repeated roots, NULLs and duplicates -/
+
+private def dbNullsDups : DB := fun
+  | "items" => [[.null], [4], [4], [1], [.null], [5]]
+  | "right" => [[4], [.null], [4]]
+  | _ => []
+
+private def emptyRootsPlan : MultiRoot := ⟨q, []⟩
+
+#guard match CertifiedPlan.check sources emptyRootsPlan with
+  | none => false
+  | some ⟨p, _⟩ =>
+    let rep := Registry.saturateDepReport sched (.identity p) 10
+    rep.reason == .fixedPoint &&
+    rep.result.output.dag.roots == [] &&
+    rep.result.output.schemas == [] &&
+    rep.result.output.dag.eval dbNullsDups == emptyRootsPlan.eval dbNullsDups
+
+#guard match CertifiedPlan.check sources diamondMulti with
+  | none => false
+  | some ⟨p, _⟩ =>
+    let rep := Registry.saturateDepReport sched (.identity p) 20
+    rep.reason == .fixedPoint &&
+    rep.result.output.dag.roots.length == 3 &&
+    rep.result.output.schemas == p.schemas &&
+    rep.result.output.dag.eval dbNullsDups == diamondMulti.eval dbNullsDups
+
+/-! ## 6e. Disabled rule IDs controls -/
+
+private def schedNoScalar : List Rule := testRegistry.schedule ["scalar.normalize"]
+private def schedNoPush : List Rule := testRegistry.schedule ["filter.push"]
+
+-- Disabling `scalar.normalize` stops `2 * col0 > 6` from folding to `col0 > 3`, while
+-- `filter.push` still produces `pushed`.
+#guard checkRun (.single q) schedNoScalar 20 fun full _ =>
+  full.reason == .fixedPoint &&
+  full.result.output.dag == .single pushed &&
+  full.counters.appliedRewrites > 0
+
+-- Disabling `filter.push` prevents filter pushdown through projection on `q`.
+#guard checkRun (.single q) schedNoPush 20 fun full _ =>
+  full.reason == .fixedPoint &&
+  full.result.output.dag == .single q &&
+  full.counters.appliedRewrites == 0
+
+/-! ## 6f. Reproducible application & revisit telemetry fixture -/
+
+private def telemetrySummary (m : MultiRoot) (rs : List Rule) (fuel : Nat) :
+    Option (StopReason × Nat × Nat × Nat × Nat × Nat) :=
+  (CertifiedPlan.check sources m).map fun ⟨p, _⟩ =>
+    let dep := Registry.saturateDepReport rs (.identity p) fuel
+    (dep.reason, dep.rounds, dep.counters.appliedRewrites,
+     dep.counters.rulesEvaluated, dep.counters.skippedRules, dep.counters.matcherCalls)
+
+-- Verify deterministic application and revisit counts on converging, diamond, and oscillating plans.
+#guard telemetrySummary stacked3 [peelRule] 10 == some (.fixedPoint, 4, 3, 4, 0, 10)
+#guard telemetrySummary oscPlan [swapAndRule] 5 == some (.fuelExhausted, 5, 5, 5, 0, 10)
+#guard match telemetrySummary diamondMulti sched 20 with
+  | some (.fixedPoint, rounds, apps, revisits, skips, _) =>
+    rounds > 1 && apps > 0 && revisits == rounds * sched.length && skips > 0
+  | _ => false
 
 /-! ## 7. Universally quantified theorem examples -/
 
@@ -313,5 +427,68 @@ example {P : DB → Prop} (ctx : Graph) (n n' : Node) (g : Graph) (roots : List 
       (fun db => n'.exec db (read (tables db g)))) :
     Refines P .exact ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ :=
   Refines.local_replace_exact ctx n n' g roots hnode
+
+example {P : DB → Prop} {obs : Observation} (ctx : Graph) (n n' : Node) (g : Graph)
+    (roots : List Nat) (hguard : ctxPreservesObs obs ctx roots = true)
+    (hnode : RelUnder P obs
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P obs ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ :=
+  Refines.local_replace_obs_checked ctx n n' g roots hguard hnode
+
+example {obs : Observation} (r : ObservedLocal obs) (m : MultiRoot)
+    (hpres : ∀ n ∈ m.graph, n.preservesObs obs = true) :
+    Refines (fun _ => True) obs ⟨r.visit m.graph, m.roots⟩ m :=
+  r.refines m hpres
+
+example {s : Schemas} (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag)
+    (hne : out.validate s ≠ some p.schemas) :
+    Alternative.certify p out h = none :=
+  Alternative.certify_eq_none_of_validate_ne p out h hne
+
+example {s : Schemas} {p : CertifiedPlan s} (rs : List Rule) (a : Alternative p) (fuel : Nat) :
+    (Registry.saturateDepReport rs a fuel).result.output.dag.Equivalent a.output.dag ∧
+    (Registry.saturateDepReport rs a fuel).result.output.dag.roots.length = a.output.dag.roots.length ∧
+    (Registry.saturateDepReport rs a fuel).result.output.schemas = a.output.schemas :=
+  Registry.saturateDepReport_preserves_roots rs a fuel
+
+example {s : Schemas} {p : CertifiedPlan s} (rs : List Rule) (a : Alternative p)
+    (μ : MultiRoot → Nat)
+    (hdec : ∀ b : Alternative p, (Registry.round rs b).output.dag ≠ b.output.dag →
+      μ (Registry.round rs b).output.dag < μ b.output.dag)
+    (fuel : Nat) (hfuel : μ a.output.dag < fuel) :
+    (Registry.saturateDepReport rs a fuel).reason = .fixedPoint ∧
+    (Registry.saturateDepReport rs a fuel).rounds ≤ μ a.output.dag + 1 :=
+  Registry.saturateDepReport_terminates_of_measure rs a μ hdec fuel hfuel
+
+example (reg : Registry) (disabled : List String) :
+    (reg.schedule disabled).length ≤ 3 * reg.rules.length :=
+  reg.schedule_length_le disabled
+
+example (d : RuleDescriptor) (e : Expansion) {s : Schemas} (p : CertifiedPlan s) :
+    ((Rule.ofExpansion d e).offer p).length ≤ 1 + (matchingIds p.dag.graph d.accepts).length :=
+  Rule.ofExpansion_offer_length_le d e p
+
+example {s : Schemas} (p : CertifiedPlan s) {db : DB} (hdb : db.Conforms s) :
+    List.Forall₂ Table.Conforms (p.dag.eval db) p.schemas :=
+  p.eval_sound hdb
+
+example {s : Schemas} {p : CertifiedPlan s} (a : Alternative p) {db : DB} (hdb : db.Conforms s) :
+    List.Forall₂ Table.Conforms (a.output.dag.eval db) p.schemas :=
+  a.eval_sound hdb
+
+#print axioms CertifiedPlan.eval_sound
+#print axioms Alternative.eval_sound
+#print axioms Alternative.certify_eq_none_of_validate_ne
+#print axioms CertifiedPlan.mapAnalysis_entries
+#print axioms CertifiedPlan.mapAnalysis_validate
+#print axioms ObservedLocal.refines
+#print axioms Refines.local_replace_obs_checked
+#print axioms Rule.ofExpansion_offer_length_le
+#print axioms Registry.schedule_length_le
+#print axioms Registry.saturateReport_preserves_roots
+#print axioms Registry.saturateReport_terminates_of_measure
+#print axioms Registry.saturateDepReport_preserves_roots
+#print axioms Registry.saturateDepReport_terminates_of_measure
 
 end SummonDB.Tests.Rewrite.CertifiedHEP

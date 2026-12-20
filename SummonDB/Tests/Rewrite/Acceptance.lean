@@ -111,16 +111,19 @@ def stacked3 : Graph := .filter (.const true) 0 :: stacked2
 #guard MultiRoot.eval db (hep [peelTrivial] (.single stacked3) 5000) == [eval db stacked3]
 
 -- 3. Real optimizer schedule and Pass.group converge early and match fuelled HEP.
-#guard hep schedule (.single q) 2 == .single pushed
-#guard hep schedule (.single q) 100 == .single pushed
+private def pushedNormalized : Graph :=
+  [.calc (.gt (.col 0) (.lit 3)) [double] 1, .values [] [], .scan "items"]
+
+#guard hep schedule (.single q) 2 == .single pushedNormalized
+#guard hep schedule (.single q) 100 == .single pushedNormalized
 #guard hep schedule (.single q) 100 == hepFuel schedule (.single q) 100
-#guard (hepRun schedule (.single q) 100).graph == .single pushed
+#guard (hepRun schedule (.single q) 100).graph == .single pushedNormalized
 #guard (hepRun schedule (.single q) 100).reason == .fixedPoint
 #guard (hepRun schedule (.single q) 100).rounds < 100
 #guard hepRun schedule (.single q) 100 == hepRun schedule (.single q) 1000
 #guard MultiRoot.valid (hep schedule (.single q) 100)
 #guard MultiRoot.eval db (hep schedule (.single q) 100) == [eval db q]
-#guard hep [Pass.group "sched" schedule] (.single q) 100 == .single pushed
+#guard hep [Pass.group "sched" schedule] (.single q) 100 == .single pushedNormalized
 #guard (hepRun [Pass.group "sched" schedule] (.single q) 100).reason == .fixedPoint
 
 -- 4. Shared-consumer DAG cases (fan-out / diamond) preserve semantics, validity, and converge early.

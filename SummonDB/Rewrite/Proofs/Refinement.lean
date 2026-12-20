@@ -1,4 +1,5 @@
 import SummonDB.DAG.Equivalence.Consumers
+import SummonDB.Rewrite.Scalar
 
 namespace SummonDB.DAG
 
@@ -211,5 +212,142 @@ theorem Refines.replace_subplan_obs {P : DB → Prop} {obs : Observation}
     dsimp only
     rw [read_tables_append_ge db sub₁ tail hge₁, read_tables_append_ge db sub₂ tail hge₂, hlen]
     exact obs.rel_equivalence.refl _
+
+/-! ## Executable Reachability-Scoped Context Observation Guard -/
+
+/-- Executable check that every consumer node in `ctx` reachable from `live` preserves `obs`.
+Dead/unreachable consumers in `ctx` are ignored, while any reachable incompatible consumer
+causes this guard to return `false` (fail closed). -/
+def ctxPreservesObs (obs : Observation) : Graph → List Nat → Bool
+  | [], _ => true
+  | n :: ctx, live =>
+    if 0 ∈ live then
+      n.preservesObs obs && ctxPreservesObs obs ctx (n.refs ++ older live).dedup
+    else
+      ctxPreservesObs obs ctx (older live).dedup
+
+theorem read_tables_append_obs_congr_checked {P : DB → Prop} {obs : Observation}
+    (ctx g₁ g₂ : Graph) (live : List Nat)
+    (hguard : ctxPreservesObs obs ctx live = true)
+    (hbase : ∀ j, RelUnder P obs (fun db => read (tables db g₁) j)
+                                 (fun db => read (tables db g₂) j)) :
+    ∀ p ∈ live,
+      RelUnder P obs (fun db => read (tables db (ctx ++ g₁)) p)
+                     (fun db => read (tables db (ctx ++ g₂)) p) := by
+  induction ctx generalizing live with
+  | nil =>
+    intro p _ db hdb
+    exact hbase p db hdb
+  | cons n ctx ih =>
+    intro p hp db hdb
+    simp only [ctxPreservesObs] at hguard
+    by_cases h0 : 0 ∈ live
+    · rw [if_pos h0, Bool.and_eq_true] at hguard
+      cases p with
+      | zero =>
+        change obs.Rel (n.exec db (read (tables db (ctx ++ g₁))))
+                       (n.exec db (read (tables db (ctx ++ g₂))))
+        apply Node.exec_obs_congr db obs n hguard.1
+        intro j hj
+        exact ih (n.refs ++ older live).dedup hguard.2 j (by simp [hj]) db hdb
+      | succ p =>
+        have hp' : p ∈ (n.refs ++ older live).dedup := by
+          rw [List.mem_dedup, List.mem_append]
+          exact .inr ((mem_older_iff live p).mpr hp)
+        exact ih (n.refs ++ older live).dedup hguard.2 p hp' db hdb
+    · rw [if_neg h0] at hguard
+      cases p with
+      | zero => exact absurd hp h0
+      | succ p =>
+        have hp' : p ∈ (older live).dedup := by
+          rw [List.mem_dedup]
+          exact (mem_older_iff live p).mpr hp
+        exact ih (older live).dedup hguard p hp' db hdb
+
+/-- Checked local node replacement: if `ctxPreservesObs obs ctx roots = true` and `n`/`n'` agree
+under `obs`, then replacing `n` with `n'` refines all ordered roots under `obs`. -/
+theorem Refines.local_replace_obs_checked {P : DB → Prop} {obs : Observation}
+    (ctx : Graph) (n n' : Node) (g : Graph) (roots : List Nat)
+    (hguard : ctxPreservesObs obs ctx roots = true)
+    (hnode : RelUnder P obs
+      (fun db => n.exec db (read (tables db g)))
+      (fun db => n'.exec db (read (tables db g)))) :
+    Refines P obs ⟨ctx ++ (n :: g), roots⟩ ⟨ctx ++ (n' :: g), roots⟩ := by
+  refine Refines.of_roots_rel (a := ⟨ctx ++ (n :: g), roots⟩) (b := ⟨ctx ++ (n' :: g), roots⟩) rfl ?_
+  intro k ha _
+  apply read_tables_append_obs_congr_checked ctx (n :: g) (n' :: g) roots hguard
+  · intro j
+    cases j with
+    | zero => exact hnode
+    | succ m =>
+      intro db _
+      exact obs.rel_equivalence.refl (read (tables db g) m)
+  · exact List.getElem_mem ha
+
+/-! ## Unified Single-Traversal Observation-Aware Local Rewrite -/
+
+/-- Single-traversal local rewrite parameterized by observation level `obs`.
+Reuses one bottom-up graph walk for exact value rewrites (`Local`), scalar exact +
+predicate-acceptance rewrites (`Scalar.localRule`), and consumer-specific observations
+(`.bag`, `.set`, `.orderModuloTies`). -/
+structure ObservedLocal (obs : Observation) where
+  apply : Graph → Node → Node
+  sound : ∀ db g n, obs.Rel ((apply g n).exec db (read (tables db g)))
+    (n.exec db (read (tables db g)))
+
+namespace ObservedLocal
+
+def visit {obs : Observation} (r : ObservedLocal obs) : Graph → Graph
+  | [] => []
+  | n :: g =>
+    let out := r.visit g
+    r.apply out n :: out
+
+def ofLocal (r : Local) : ObservedLocal .exact where
+  apply := r.apply
+  sound := r.sound
+
+def ofScalar (f : Scalar) : ObservedLocal .exact :=
+  ofLocal f.localRule
+
+theorem visit_ofLocal (r : Local) (g : Graph) :
+    (ofLocal r).visit g = r.visit g := by
+  induction g with
+  | nil => rfl
+  | cons n g ih =>
+    rw [visit, Local.visit, ih]
+    rfl
+
+theorem visit_obs_congr {obs : Observation} (r : ObservedLocal obs) (g : Graph)
+    (hpres : ∀ n ∈ g, n.preservesObs obs = true) (db : DB) (i : Nat) :
+    obs.Rel (read (tables db (r.visit g)) i) (read (tables db g) i) := by
+  induction g generalizing i with
+  | nil => exact obs.rel_equivalence.refl _
+  | cons n g ih =>
+    have hn : n.preservesObs obs = true := hpres n List.mem_cons_self
+    have hg : ∀ m ∈ g, m.preservesObs obs = true := fun m hm => hpres m (List.mem_cons_of_mem n hm)
+    cases i with
+    | zero =>
+      simp only [visit, tables_cons, read_cons]
+      have h1 := r.sound db (r.visit g) n
+      have h2 := Node.exec_obs_congr db obs n hn
+        (read (tables db (r.visit g))) (read (tables db g)) (fun j _ => ih hg j)
+      exact obs.rel_equivalence.trans h1 h2
+    | succ k =>
+      simp only [visit, tables_cons, read_cons]
+      exact ih hg k
+
+theorem refines {obs : Observation} (r : ObservedLocal obs) (m : MultiRoot)
+    (hpres : ∀ n ∈ m.graph, n.preservesObs obs = true) :
+    Refines (fun _ => True) obs ⟨r.visit m.graph, m.roots⟩ m := by
+  refine Refines.of_roots_rel rfl ?_
+  intro k ha _ db _
+  exact r.visit_obs_congr m.graph hpres db m.roots[k]
+
+theorem equivalent_of_exact (r : ObservedLocal .exact) (m : MultiRoot) :
+    MultiRoot.Equivalent ⟨r.visit m.graph, m.roots⟩ m :=
+  Refines.exact_iff.mp (r.refines m (fun _ _ => rfl))
+
+end ObservedLocal
 
 end SummonDB.DAG

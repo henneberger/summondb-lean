@@ -403,4 +403,90 @@ theorem multiRootSerialResources_mono_weights (s : Stats) {w₁ w₂ : Weights}
         (headLocalResources_mono_weights s hw sz n g))
       (ih _)
 
+/-! ### Repeated-root materialization and unused-node zero-charge laws -/
+
+/-- Repeating root `0` `k + 1` times propagates the exact same downstream direct demand
+    to the subgraph `g` as a single root `[0]`: only the head node's consumer count becomes `k + 1`. -/
+theorem stepDirectDemand_replicate_zero (k : Nat) (n : Node) (j : Nat) :
+    stepDirectDemand (multiRootDemand (List.replicate (k + 1) 0)) n j =
+      stepDirectDemand (multiRootDemand [0]) n j := by
+  unfold stepDirectDemand
+  have h0 : multiRootDemand (List.replicate (k + 1) 0) 0 = k + 1 := by
+    rw [multiRootDemand_replicate]; simp [unitDemand]
+  have h0' : multiRootDemand [0] 0 = 1 := by
+    rw [multiRootDemand_single]; rfl
+  have hsucc : multiRootDemand (List.replicate (k + 1) 0) (j + 1) = 0 := by
+    rw [multiRootDemand_replicate]; simp [unitDemand]
+  have hsucc' : multiRootDemand [0] (j + 1) = 0 := by
+    rw [multiRootDemand_single]; rfl
+  rw [h0, h0', hsucc, hsucc']
+  simp
+
+/-- Repeating root `0` `k + 1` times changes ONLY the head node's direct consumer count to `k + 1`;
+    every strict descendant keeps the exact same direct consumer count as under single root `[0]`. -/
+theorem multiRootDirectCounts_replicate_root_zero (k : Nat) (n : Node) (g : Graph) :
+    multiRootDirectCounts ⟨n :: g, List.replicate (k + 1) 0⟩ =
+      (k + 1) :: (directCounts (n :: g)).tail := by
+  unfold multiRootDirectCounts directCounts
+  simp only [directCountsFrom, List.tail_cons]
+  have h0 : multiRootDemand (List.replicate (k + 1) 0) 0 = k + 1 := by
+    rw [multiRootDemand_replicate]; simp [unitDemand]
+  rw [h0]
+  congr 1
+  apply directCountsFrom_congr
+  intro j
+  rw [stepDirectDemand_replicate_zero]
+  simp only [stepDirectDemand, multiRootDemand_single]
+
+/-- Repeating root `0` `k + 1` times builds and materializes the head producer ONCE (plus `k + 1`
+    reads when `k ≥ 1`), and charges the entire tail subgraph identically to a single root `[0]`. -/
+theorem multiRootSharedResources_replicate_root_zero (s : Stats) (w : Weights) (sz : RowSizing)
+    (ov : SharingOverhead) (k : Nat) (n : Node) (g : Graph) :
+    multiRootSharedResources s w sz ov ⟨n :: g, List.replicate (k + 1) 0⟩ =
+      (sharedNodeResources ov (headLocalResources s w sz n g).rows
+        (headLocalResources s w sz n g).resources (k + 1)).serial
+        (sharedFrom s w sz ov (stepDirectDemand rootDemand n) g) := by
+  unfold multiRootSharedResources
+  rw [sharedFrom_cons]
+  have h0 : multiRootDemand (List.replicate (k + 1) 0) 0 = k + 1 := by
+    rw [multiRootDemand_replicate]; simp [unitDemand]
+  rw [h0]
+  congr 1
+  apply sharedFrom_congr
+  intro j
+  rw [stepDirectDemand_replicate_zero]
+  simp only [stepDirectDemand, multiRootDemand_single]
+
+/-- Under zero sharing overhead, repeating root `0` `k + 1` times has the EXACT same resource
+    vector as a single root `[0]` (build-once invariance for repeated roots). -/
+theorem multiRootSharedBase_replicate_root_zero_eq_single (s : Stats) (w : Weights)
+    (sz : RowSizing) (k : Nat) (n : Node) (g : Graph) :
+    multiRootSharedResources s w sz .zero ⟨n :: g, List.replicate (k + 1) 0⟩ =
+      sharedResources s w sz .zero (n :: g) := by
+  rw [multiRootSharedResources_replicate_root_zero]
+  simp only [sharedResources, sharedFrom_cons, rootDemand, ↓reduceIte,
+    sharedNodeResources_zero_overhead, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false]
+
+/-- Materialization charge law for a single producer node:
+    - `consumers ≤ 1`: zero materialization overhead added;
+    - `consumers ≥ 2`: materialization bytes (`out * ov.materializeBytesPerRow`) charged ONCE,
+      independent of `consumers`. -/
+theorem producerNodeResources_materialization_once (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) {c : Nat} (hc : 2 ≤ c) :
+    (producerNodeResources ov out loc c).materialization =
+      loc.materialization + out * ov.materializeBytesPerRow := by
+  have h0 : c ≠ 0 := by omega
+  have h1 : c ≠ 1 := by omega
+  simp [producerNodeResources, h0, h1]
+
+theorem producerNodeResources_no_materialization_of_le_one (ov : SharingOverhead) (out : Nat)
+    (loc : ResourceVector) {c : Nat} (hc : c ≤ 1) :
+    (producerNodeResources ov out loc c).materialization =
+      if c = 0 then 0 else loc.materialization := by
+  unfold producerNodeResources
+  by_cases h0 : c = 0
+  · simp [h0, ResourceVector.zero]
+  · have h1 : c = 1 := by omega
+    simp [h0, h1]
+
 end SummonDB.Cost

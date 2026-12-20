@@ -51,7 +51,7 @@ private theorem filterEqInterval_wf (d : ColumnDistribution) (v : Cell) :
   · split
     · exact CardInterval.exact_wf _
     · cases v.number? with
-      | some q => exact CardInterval.intersect_wf _ _ _
+      | some q => exact CardInterval.ofBounds_wf _ _ _
       | none => exact CardInterval.ofBounds_wf _ _ _
 
 private theorem filterIsNullInterval_wf (d : ColumnDistribution) :
@@ -61,11 +61,25 @@ private theorem filterIsNullInterval_wf (d : ColumnDistribution) :
   · exact CardInterval.exact_wf _
   · exact CardInterval.ofBounds_wf _ _ _
 
+private theorem filterGtInterval_wf (d : ColumnDistribution) (c : ℚ) :
+    (d.filterGtInterval c).WF := by
+  unfold ColumnDistribution.filterGtInterval
+  split
+  · exact CardInterval.intersect_wf _ _ _
+  · exact CardInterval.ofBounds_wf _ _ _
+
+private theorem filterLtInterval_wf (d : ColumnDistribution) (c : ℚ) :
+    (d.filterLtInterval c).WF := by
+  unfold ColumnDistribution.filterLtInterval
+  split
+  · exact CardInterval.intersect_wf _ _ _
+  · exact CardInterval.ofBounds_wf _ _ _
+
 private theorem estimateRangeFromDist_wf (d : ColumnDistribution) (r : NumericRange) :
     (estimateRangeFromDist d r).WF := by
   cases r with
-  | gt c => exact CardInterval.intersect_wf _ _ _
-  | lt c => exact CardInterval.intersect_wf _ _ _
+  | gt c => exact filterGtInterval_wf d c
+  | lt c => exact filterLtInterval_wf d c
   | eq c => exact filterEqInterval_wf d (.num c)
   | between lo hi =>
     unfold estimateRangeFromDist
@@ -93,7 +107,7 @@ private def fallbackRangeOrEq (sp : StatsProvider) (source : String) (prof : Tab
     | none => estimateRangeFromDist d range
   | none =>
     match p with
-    | .eq (.col c) (.lit v) => (prof.columns c).filterEqInterval v
+    | .eq (.col c) (.lit v) | .eq (.lit v) (.col c) => (prof.columns c).filterEqInterval v
     | _ =>
       let est := min prof.rowCount (prof.rowCount * sp.defaultSelectivityBp / 10000)
       CardInterval.ofBounds 0 est prof.rowCount
@@ -116,6 +130,10 @@ private theorem fallbackRangeOrEq_wf (sp : StatsProvider) (source : String) (pro
         cases e2 with
         | lit v => exact filterEqInterval_wf (prof.columns c) v
         | _ => exact CardInterval.ofBounds_wf _ _ _
+      | lit v =>
+        cases e2 with
+        | col c => exact filterEqInterval_wf (prof.columns c) v
+        | _ => exact CardInterval.ofBounds_wf _ _ _
       | _ => exact CardInterval.ofBounds_wf _ _ _
     | _ => exact CardInterval.ofBounds_wf _ _ _
 
@@ -132,7 +150,9 @@ def StatsProvider.baseFilterInterval (sp : StatsProvider) (source : String) (p :
     CardInterval.ofBounds 0 est total
   | some prof =>
     match p with
-    | .const true => CardInterval.exact prof.rowCount
+    | .const true =>
+      if prof.provenance.isExactFresh then CardInterval.exact prof.rowCount
+      else CardInterval.ofBounds 0 prof.rowCount prof.rowCount
     | .const false | .unknown => CardInterval.exact 0
     | .isNull (.col c) => (prof.columns c).filterIsNullInterval
     | .neg (.isNull (.col c)) =>
@@ -197,7 +217,13 @@ theorem StatsProvider.baseFilterInterval_wf (sp : StatsProvider) (source : Strin
   | some prof =>
     dsimp only
     cases p with
-    | const b => cases b <;> exact CardInterval.exact_wf _
+    | const b =>
+      cases b
+      · exact CardInterval.exact_wf 0
+      · dsimp only
+        split
+        · exact CardInterval.exact_wf _
+        · exact CardInterval.ofBounds_wf _ _ _
     | unknown => exact CardInterval.exact_wf 0
     | isNull e =>
       cases e with
@@ -278,5 +304,70 @@ theorem StatsProvider.filterInterval_exact_conjEq (sp : StatsProvider) (source :
   unfold StatsProvider.baseFilterInterval
   simp only [hprof, hcomp]
   exact (collectCompositeDistribution_conjEq_sound t c1 c2 epoch v1 v2).2
+
+/-!
+## Provenance, Alias Propagation, and Unified Node Cardinality Integration
+-/
+
+/-- Effective provenance for `source`, preserving secondary provenance when active & fresh,
+else primary profile provenance, else synthetic/stale fallback. -/
+def StatsProvider.effectiveProvenance (sp : StatsProvider) (source : String) : StatProvenance :=
+  let primary := match sp.profiles source with
+    | some p => p.provenance
+    | none => { method := .synthetic, epoch := 0, stale := true }
+  sp.secondary.effectiveProvenance source primary
+
+/-- Build a `TableSummary` for `source` from `StatsProvider`, falling back to `unknownFallback`
+when statistics are missing. -/
+def StatsProvider.tableSummary (sp : StatsProvider) (source : String) (width : Nat) : TableSummary :=
+  match sp.profiles source with
+  | some prof =>
+    let ts := TableSummary.ofProfile prof width
+    if sp.secondary.isUsable source then
+      let rows := sp.rows source
+      { rowCount := rows, columns := ts.columns.map (·.scaleTo rows) }
+    else ts
+  | none =>
+    let rows := sp.rows source
+    { rowCount := rows, columns := List.replicate width (ColumnSummary.unknownFallback rows) }
+
+/-- Trace `TableSummary` across an entire `DAG.Graph` (scan -> project -> filter -> calc -> sort). -/
+def StatsProvider.traceSummaries (sp : StatsProvider) (widthOf : String → Nat)
+    (g : DAG.Graph) : List TableSummary :=
+  DAG.tabulate (nodeTableSummary (fun name => sp.tableSummary name (widthOf name))
+    (fun _ _ => none) sp.defaultSelectivityBp) g
+
+/-- Unified per-operator cardinality estimate connecting secondary operator hooks, support-function
+table-function hooks, and `DAG.Node.cardinality (sp.toStats defaultSource)`. -/
+def StatsProvider.nodeCardinality (sp : StatsProvider) (defaultSource : Option String)
+    (rows : Nat → Nat) (n : DAG.Node) : Nat :=
+  match sp.secondary.operatorCardHook n rows with
+  | some c => c
+  | none =>
+    match n with
+    | .tableFunctionScan f => sp.support.tableFunctionRows f
+    | _ => n.cardinality (sp.toStats defaultSource) rows
+
+theorem StatsProvider.nodeCardinality_tableFunctionScan (sp : StatsProvider)
+    (defaultSource : Option String) (rows : Nat → Nat) (f : TableFunction)
+    (hsec : sp.secondary.operatorCardHook (.tableFunctionScan f) rows = none) :
+    sp.nodeCardinality defaultSource rows (.tableFunctionScan f) = sp.support.tableFunctionRows f := by
+  simp [StatsProvider.nodeCardinality, hsec]
+
+/-- Feedback reconciliation never alters certified `lower` or `upper` bounds of `baseFilterInterval`. -/
+theorem StatsProvider.filterInterval_bounds_invariant (sp : StatsProvider)
+    (source : String) (p : Pred) :
+    (sp.filterInterval source p).lower = (sp.baseFilterInterval source p).lower ∧
+    (sp.filterInterval source p).upper = (sp.baseFilterInterval source p).upper :=
+  sp.feedback.applyToInterval_bounds_invariant source p (sp.baseFilterInterval_wf source p)
+
+/-- Stale feedback (all entries mismatched in epoch) leaves `filterInterval` identical to `baseFilterInterval`. -/
+theorem StatsProvider.filterInterval_stale_feedback_ignored (sp : StatsProvider)
+    (source : String) (p : Pred)
+    (hstale : ∀ e ∈ sp.feedback.entries, e.key = ⟨source, p⟩ →
+      e.sourceEpoch ≠ sp.feedback.sourceEpochs source) :
+    sp.filterInterval source p = sp.baseFilterInterval source p := by
+  unfold StatsProvider.filterInterval FeedbackStore.applyToInterval
+  rw [sp.feedback.lookup_rejects_stale_epoch source p hstale]
 
 end SummonDB.Statistics

@@ -147,6 +147,46 @@ theorem SortedKeyIndex.recordsInRange_eq_eq_filter {idx : SortedKeyIndex} {t : T
     simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlEq, Cell.num, Cell.null, Cell.number?,
       Truth.accept]
 
+/-- Exact equivalence between closed-range index dive (`recordsInRange (.between lo hi)`) and
+SQL table filtering for `NOT (lo > col) AND NOT (col > hi)` (which rejects NULLs and non-numbers). -/
+theorem SortedKeyIndex.recordsInRange_between_eq_filter {idx : SortedKeyIndex} {t : Table} {col : Nat}
+    (hr : idx.Represents (numericValues t col)) (lo hi : ℚ) :
+    idx.recordsInRange (.between lo hi) =
+      (t.filter (test (.and (.neg (.gt (.lit (.num lo)) (.col col)))
+                             (.neg (.gt (.col col) (.lit (.num hi))))))).length := by
+  unfold SortedKeyIndex.recordsInRange NumericRange.matches
+  have hperm : (idx.keys.filter fun q => decide (lo ≤ q ∧ q ≤ hi)).length =
+      ((numericValues t col).filter fun q => decide (lo ≤ q ∧ q ≤ hi)).length :=
+    (hr.2.filter _).length_eq
+  rw [hperm]
+  symm
+  apply filter_num_eq_numericValues
+  intro r
+  simp only [test_and]
+  cases hcell : Row.atCol r col with
+  | scalar a =>
+    cases a with
+    | num q =>
+      simp only [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
+        Cell.number?, Truth.neg, Truth.accept]
+      rcases lt_trichotomy lo q with h1 | h1 | h1 <;>
+      rcases lt_trichotomy q hi with h2 | h2 | h2 <;>
+      simp_all [le_of_lt, not_lt.mpr, ne_of_lt, ne_of_gt, not_le.mpr]
+    | _ =>
+      simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
+        Cell.number?, Truth.neg, Truth.accept]
+  | _ =>
+    simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
+      Cell.number?, Truth.neg, Truth.accept]
+
+/-- B-tree seek-and-scan (`sliceBetween`) returns the exact SQL closed-range filter count. -/
+theorem SortedKeyIndex.sliceBetween_eq_filter {idx : SortedKeyIndex} {t : Table} {col : Nat}
+    (hr : idx.Represents (numericValues t col)) (lo hi : ℚ) :
+    (idx.sliceBetween lo hi).length =
+      (t.filter (test (.and (.neg (.gt (.lit (.num lo)) (.col col)))
+                             (.neg (.gt (.col col) (.lit (.num hi))))))).length := by
+  rw [sliceBetween_length_eq hr.1 lo hi, recordsInRange_between_eq_filter hr lo hi]
+
 /-!
 ## Budget-Gated Multi-Range Index Dive with Histogram Fallback
 -/
@@ -227,5 +267,26 @@ theorem estimateRangesWithDive_over_budget_uses_fallback (idx : SortedKeyIndex)
   unfold estimateRangesWithDive
   have hle : ¬ ranges.length ≤ maxDiveRanges := Nat.not_le.mpr hover
   simp [hle]
+
+/-- Stale or non-exact index snapshots fall back to histogram estimation and never claim exactness. -/
+theorem estimateRangesWithDive_stale_uses_fallback (idx : SortedKeyIndex)
+    (d : ColumnDistribution) (ranges : List NumericRange) (maxDiveRanges : Nat)
+    (hstale : idx.provenance.isExactFresh = false) :
+    estimateRangesWithDive (some idx) d ranges maxDiveRanges =
+      estimateRangesWithDive none d ranges maxDiveRanges := by
+  unfold estimateRangesWithDive
+  simp [hstale]
+
+/-- Single-range index dive on a fresh built index returns the exact SQL closed-range count. -/
+theorem estimateRangesWithDive_between_exact_filter (t : Table) (col epoch : Nat)
+    (d : ColumnDistribution) (lo hi : ℚ) {maxDiveRanges : Nat} (hbud : 1 ≤ maxDiveRanges) :
+    let idx := SortedKeyIndex.build t col epoch
+    (estimateRangesWithDive (some idx) d [.between lo hi] maxDiveRanges).Contains
+      (t.filter (test (.and (.neg (.gt (.lit (.num lo)) (.col col)))
+                             (.neg (.gt (.col col) (.lit (.num hi))))))).length := by
+  dsimp only
+  rw [estimateRangesWithDive_single_exact t col epoch d (.between lo hi) hbud]
+  rw [← SortedKeyIndex.recordsInRange_between_eq_filter (SortedKeyIndex.build_represents t col epoch) lo hi]
+  exact CardInterval.exact_contains _
 
 end SummonDB.Statistics

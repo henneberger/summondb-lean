@@ -371,7 +371,7 @@ def TableSummary.afterFilter (ts : TableSummary)
         if i == c then
           { cs with rowCount := outRows, nullCount := 0, nonNullCount := outRows }
         else cs.scaleTo outRows }
-  | .eq (.col c) (.lit v) =>
+  | .eq (.col c) (.lit v) | .eq (.lit v) (.col c) =>
     let outRows :=
       if v == .null then 0
       else match dist? c with
@@ -523,6 +523,18 @@ theorem TableSummary.afterFilter_massConserved {ts : TableSummary} (h : ts.MassC
     | col colIdx =>
       cases e2 with
       | lit v =>
+        intro c hc
+        simp only [TableSummary.afterFilter] at hc
+        rcases (mapIdx_mem_iff _ _ _).mp hc with ⟨i, hi, rfl⟩
+        by_cases hic : (i == colIdx) = true
+        · simp only [hic, ↓reduceIte]
+          exact nonNullFiltered_massConserved _ 1 v.number? v.number? _ (fun h0 => by omega)
+        · simp only [hic, Bool.false_eq_true, ↓reduceIte]
+          exact ⟨(ts.columns[i]).scaleTo_rowCount _, (ts.columns[i]).scaleTo_massConserved _⟩
+      | _ => exact fallback_massConserved ts _
+    | lit v =>
+      cases e2 with
+      | col colIdx =>
         intro c hc
         simp only [TableSummary.afterFilter] at hc
         rcases (mapIdx_mem_iff _ _ _).mp hc with ⟨i, hi, rfl⟩
@@ -721,5 +733,78 @@ theorem filter_lt_nullCount_zero (t : Table) (col : Nat) (c : ℚ) :
   have ht := (List.mem_filter.mp hr).2
   simp [test, Pred.eval, Expr.eval, heq, Cell.sqlGt, Cell.num, Cell.null, Cell.compare?,
     Truth.accept] at ht
+
+/-!
+## DAG-Level Summary Transfer (`scan -> project -> filter -> calc -> sort`)
+-/
+
+instance : Inhabited TableSummary where
+  default := { rowCount := 0, columns := [] }
+
+/-- Build a `TableSummary` from a `TableProfile` for columns `0..width-1`. -/
+def TableSummary.ofProfile (p : TableProfile) (width : Nat) : TableSummary :=
+  { rowCount := p.rowCount
+    columns := (List.range width).map fun i => ColumnSummary.ofDistribution (p.columns i) }
+
+theorem TableSummary.ofProfile_collect_massConserved (name : String) (t : Table)
+    (width numBuckets mcvLimit epoch : Nat) :
+    (TableSummary.ofProfile (collectTableProfile name t numBuckets mcvLimit epoch) width).MassConserved := by
+  intro c hc
+  unfold TableSummary.ofProfile at hc
+  rcases List.mem_map.mp hc with ⟨i, _, rfl⟩
+  exact ⟨rfl, ColumnSummary.ofTable_massConserved t i epoch⟩
+
+/-- Propagate `TableSummary` through a single `DAG.Node`, tracing source distributions through
+projections, selective filters, fused `calc`, and row-count-limiting `sort` while preserving
+exact `MassConserved` unconditionally. -/
+def nodeTableSummary (sourceSummary : String → TableSummary)
+    (distAt : Nat → Nat → Option ColumnDistribution := fun _ _ => none)
+    (defaultSelBp : Nat := 5000)
+    (get : Nat → TableSummary) : DAG.Node → TableSummary
+  | .scan name => sourceSummary name
+  | .values _ t => TableSummary.ofTable t (t.head?.map List.length |>.getD 0)
+  | .project es i => (get i).project es
+  | .filter p i => (get i).afterFilter (distAt i) defaultSelBp p
+  | .calc p es i => ((get i).afterFilter (distAt i) defaultSelBp p).project es
+  | .sort _ off fetch i =>
+    let ts := get i
+    let out := fetch.elim (ts.rowCount - off) (min (ts.rowCount - off))
+    { rowCount := out, columns := ts.columns.map (·.scaleTo out) }
+  | .exchange _ i | .sortExchange _ _ i | .tableSpool i | .window _ i => get i
+  | _ => { rowCount := 0, columns := [] }
+
+theorem nodeTableSummary_massConserved
+    (sourceSummary : String → TableSummary)
+    (hsrc : ∀ name, (sourceSummary name).MassConserved)
+    (distAt : Nat → Nat → Option ColumnDistribution) (defaultSelBp : Nat)
+    {get : Nat → TableSummary} (hget : ∀ i, (get i).MassConserved) (n : DAG.Node) :
+    (nodeTableSummary sourceSummary distAt defaultSelBp get n).MassConserved := by
+  cases n with
+  | scan name => exact hsrc name
+  | values _ t => exact TableSummary.ofTable_massConserved t _ 0
+  | project es i => exact (get i).project_massConserved (hget i) es
+  | filter p i => exact (get i).afterFilter_massConserved (hget i) (distAt i) defaultSelBp p
+  | «calc» p es i =>
+    exact ((get i).afterFilter (distAt i) defaultSelBp p).project_massConserved
+      ((get i).afterFilter_massConserved (hget i) (distAt i) defaultSelBp p) es
+  | sort _ off fetch i => exact fallback_massConserved (get i) _
+  | exchange _ i | sortExchange _ _ i | tableSpool i | window _ i => exact hget i
+  | _ => intro c hc; cases hc
+
+/-- Every node in a tabulated `DAG.Graph` preserves `TableSummary.MassConserved`. -/
+theorem tabulate_nodeTableSummary_massConserved
+    (sourceSummary : String → TableSummary)
+    (hsrc : ∀ name, (sourceSummary name).MassConserved)
+    (distAt : Nat → Nat → Option ColumnDistribution) (defaultSelBp : Nat)
+    (g : DAG.Graph) (i : Nat) :
+    (DAG.read (DAG.tabulate (nodeTableSummary sourceSummary distAt defaultSelBp) g) i).MassConserved := by
+  induction g generalizing i with
+  | nil => intro c hc; cases hc
+  | cons n rest ih =>
+    cases i with
+    | zero =>
+      exact nodeTableSummary_massConserved sourceSummary hsrc distAt defaultSelBp ih n
+    | succ k =>
+      exact ih k
 
 end SummonDB.Statistics

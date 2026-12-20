@@ -86,8 +86,9 @@ def keysStep (cs : TableConstraints)
   | .project es i | .calc _ es i => projectKeys es (getK i)
   | .aggregate spec _ =>
     match spec.sets with
-    | none => [List.range spec.keys.length]
-    | some _ => []
+    | none | some [_] => [List.range spec.keys.length]
+    | some [] => [[]]
+    | some (_ :: _ :: _) => []
   | .join k p i j => match k with
     | .semi | .anti => getK i
     | .inner | .left _ => joinPreservedKeys (getW i) p (getK i) (getK j) none
@@ -379,7 +380,46 @@ theorem keysStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
     intro cols hcols
     simp only [keysStep] at hcols
     cases hsets : spec.sets with
-    | some _ => simp [hsets] at hcols
+    | some sets =>
+      cases sets with
+      | nil =>
+        simp only [hsets, List.mem_singleton] at hcols; subst hcols
+        simp [Node.exec, Grouping.run, hsets, StrictKey]
+      | cons idxs rest =>
+        cases rest with
+        | cons _ _ => simp [hsets] at hcols
+        | nil =>
+          simp only [hsets, List.mem_singleton] at hcols; subst hcols
+          simp only [Node.exec, Grouping.run, hsets, Option.getD_some, List.flatMap_cons,
+            List.flatMap_nil, List.append_nil]
+          set key : Row → Row := fun r => (SummonDB.project spec.keys r).zipIdx.map fun (x, idx) =>
+            if idxs.contains idx then x else Cell.null
+          set groups : Table :=
+            if idxs.isEmpty then [List.replicate spec.keys.length Cell.null]
+            else ((getT i).map key).eraseDups
+          have hgroups_nd : groups.Nodup := by
+            dsimp only [groups]
+            split
+            · exact List.nodup_singleton _
+            · exact SetEq.nodup_eraseDups _
+          have hgroups_len : ∀ k ∈ groups, k.length = spec.keys.length := by
+            intro k hk
+            dsimp only [groups] at hk
+            split at hk
+            · simp only [List.mem_singleton] at hk; subst hk; simp
+            · rcases List.mem_map.mp (SetEq.mem_eraseDups.mp hk) with ⟨row, _, rfl⟩
+              simp [key, SummonDB.project]
+          unfold StrictKey
+          rw [List.map_map]
+          have hmap : groups.map ((fun r => (List.range spec.keys.length).map (Row.atCol r)) ∘
+              fun k => k ++ spec.calls.map (fun a => a.run ((getT i).filter fun r => key r == k))) = groups := by
+            refine (List.map_congr_left (g := id) fun k hk => ?_).trans (List.map_id groups)
+            have hlen := hgroups_len k hk
+            simp only [Function.comp_def, id_eq]
+            rw [atCol_append_left_keys (fun c hc => by rw [hlen]; exact List.mem_range.mp hc)]
+            exact range_atCol_eq_row hlen
+          rw [hmap]
+          exact hgroups_nd
     | none =>
       simp only [hsets, List.mem_singleton] at hcols; subst hcols
       simp only [Node.exec, Grouping.run, hsets, Option.getD_none, List.flatMap_cons,

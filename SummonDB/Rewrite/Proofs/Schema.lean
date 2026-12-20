@@ -45,6 +45,28 @@ theorem MultiRoot.validate_iff (sources : Schemas) (m : MultiRoot) (ss : List Sc
     cases hs : (tabulate (Node.schema sources) m.graph).all Option.isSome <;>
     simp [hv, hs, guard, failure, -List.all_eq_true]
 
+private theorem mapM_option_length {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
+    (h : xs.mapM f = some ys) : ys.length = xs.length := by
+  induction xs generalizing ys with
+  | nil =>
+    simp only [List.mapM_nil, pure, Option.pure_def, Option.some.injEq] at h
+    subst h; rfl
+  | cons x xs ih =>
+    simp only [List.mapM_cons, bind, Option.bind_eq_bind] at h
+    cases hx : f x with
+    | none => simp [hx] at h
+    | some y =>
+      cases hxs : xs.mapM f with
+      | none => simp [hx, hxs] at h
+      | some zs =>
+        simp only [hx, hxs, Option.some_bind, pure, Option.pure_def, Option.some.injEq] at h
+        subst h
+        simp [ih hxs]
+
+theorem MultiRoot.validate_length {sources : Schemas} {m : MultiRoot} {ss : List Schema}
+    (h : m.validate sources = some ss) : ss.length = m.roots.length :=
+  mapM_option_length ((MultiRoot.validate_iff sources m ss).mp h).2.2
+
 theorem Local.toPass_validate (r : Local) (name : String) (sources : Schemas)
     (hs : ∀ g n,
       (r.apply g n).schema sources (read (tabulate (Node.schema sources) g)) =

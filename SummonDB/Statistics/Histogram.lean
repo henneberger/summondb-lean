@@ -249,4 +249,64 @@ theorem buildEquiDepth_nonempty_buckets (xs : List ℚ) (k : Nat) :
   have hne := splitBalanced_nonempty (sortRat xs) k ch hch
   exact List.length_pos_of_ne_nil hne
 
+/-- Frequency conservation for equi-depth histograms: bucket counts sum to `xs.length`. -/
+theorem buildEquiDepth_sum_counts (xs : List ℚ) (k : Nat) (hk : 0 < k) :
+    ((buildEquiDepth xs k).buckets.map (·.count)).sum = xs.length :=
+  (buildEquiDepth_represents xs k hk).sum_counts
+
+/-- Tied-bucket exactness for equi-depth histograms: when all values equal `c`, even if
+split across multiple buckets, every bucket has `lower = upper = c`, so `eqLower c = eqUpper c = xs.length`. -/
+theorem buildEquiDepth_tied_exact {xs : List ℚ} {c : ℚ} {k : Nat} (hk : 0 < k)
+    (hall : ∀ q ∈ xs, q = c) :
+    (buildEquiDepth xs k).eqLower c = xs.length ∧
+    (buildEquiDepth xs k).eqUpper c = xs.length := by
+  have hr := buildEquiDepth_represents xs k hk
+  have hcnt : xs.count c = xs.length := by
+    rw [List.count_eq_length]
+    intro q hq
+    simp [hall q hq]
+  have hlo_ge : (buildEquiDepth xs k).eqLower c = xs.length := by
+    apply le_antisymm (hcnt ▸ hr.eq_lower_le c)
+    rw [← hr.sum_counts]
+    unfold Histogram.eqLower
+    have hbuckets_eq : ∀ b ∈ (buildEquiDepth xs k).buckets, b.lower = c ∧ b.upper = c := by
+      intro b hb
+      unfold buildEquiDepth at hb
+      rcases List.mem_map.mp hb with ⟨ch, hch, rfl⟩
+      have hne : ch ≠ [] := splitBalanced_nonempty (sortRat xs) k ch hch
+      have hsub : ∀ q ∈ ch, q = c := by
+        intro q hq
+        have hflat : q ∈ (splitBalanced (sortRat xs) k).flatten :=
+          List.mem_flatten.mpr ⟨ch, hch, hq⟩
+        rw [splitBalanced_flatten (sortRat xs) k hk] at hflat
+        exact hall q ((List.mergeSort_perm xs _).mem_iff.mp hflat)
+      cases ch with
+      | nil => exact absurd rfl hne
+      | cons a rest =>
+        refine ⟨hsub a (List.mem_cons_self ..), ?_⟩
+        have hlast_mem : (a :: rest).getLastD 0 ∈ a :: rest := by
+          have : (a :: rest).getLastD 0 = (a :: rest).getLast (List.cons_ne_nil a rest) := by
+            cases rest <;> simp [List.getLastD]
+          rw [this]
+          exact List.getLast_mem _
+        exact hsub _ hlast_mem
+    have hfilt : (buildEquiDepth xs k).buckets.filter (fun b => decide (b.lower = c ∧ b.upper = c)) =
+        (buildEquiDepth xs k).buckets := by
+      rw [List.filter_eq_self]
+      intro b hb
+      simp [hbuckets_eq b hb]
+    rw [hfilt]
+  have hup_le : (buildEquiDepth xs k).eqUpper c ≤ xs.length := by
+    rw [← hr.sum_counts]
+    unfold Histogram.eqUpper
+    clear hr hcnt hall hlo_ge
+    induction (buildEquiDepth xs k).buckets with
+    | nil => simp
+    | cons b rest ih =>
+      simp only [List.filter_cons, List.map_cons, List.sum_cons]
+      split
+      · simp only [List.map_cons, List.sum_cons]; omega
+      · omega
+  exact ⟨hlo_ge, le_antisymm hup_le (hcnt ▸ hr.eq_le_upper c)⟩
+
 end SummonDB.Statistics

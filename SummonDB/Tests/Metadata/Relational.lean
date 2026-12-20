@@ -291,4 +291,134 @@ private def caRefreshed := caBefore.refresh afterEdit
 #guard caRefreshed.entries == (ConstrainedAnalysis.build sources catalogConstraints afterEdit).entries
 #guard caRefreshed.entries.drop 2 == caBefore.entries.drop 2
 
+/-! ## 8. Shared Diamond (Cached vs Fresh), Outer Join Weakening, Grouping Keys, and Stale Declarations -/
+
+-- Shared diamond: shared `orders` scan feeds (1) filtered/projected branch and (2) projected branch,
+-- recombined via LEFT JOIN on `order_id`.
+private def diamondPlan : MultiRoot :=
+  ⟨[.join (.left 2) (.eq (.col 0) (.col 2)) 0 1,
+    .project [.col 0, .col 1] 1,
+    .filter (.gt (.col 0) (.lit 10)) 0,
+    .scan "orders"], [0, 1, 2]⟩
+
+private def diamondFreshA := Analysis.build sources diamondPlan
+private def diamondCachedA := (Analysis.build sources (.single [.scan "orders"])).refreshReuse diamondPlan
+private def diamondFreshCA := ConstrainedAnalysis.build sources catalogConstraints diamondPlan
+private def diamondCachedCA :=
+  (ConstrainedAnalysis.build sources catalogConstraints (.single [.scan "orders"])).refreshReuse diamondPlan
+
+#guard diamondCachedA.entries == diamondFreshA.entries
+#guard diamondCachedCA.entries == diamondFreshCA.entries
+#guard diamondCachedCA.validate == diamondPlan.validate sources
+#guard diamondCachedCA.keysAt 0 == [[0]]
+#guard diamondCachedCA.nonNullAt 0 == [0, 1]
+-- Right columns (2, 3) are NOT certified non-null across LEFT JOIN because unmatched rows NULL-pad!
+#guard !(diamondCachedCA.nonNullAt 0).contains 2
+#guard !(diamondCachedCA.nonNullAt 0).contains 3
+
+-- Outer join with missing matches:
+-- Left has rows [[1, 1], [2, 2]] (col 0 = col 1, non-null [0, 1], key [0], FD [0] → 1).
+-- Right has row [[1, 1]] (col 0 = col 1, non-null [0, 1], key [0], FD [0] → 1).
+-- Joining on col 0 = col 2 leaves left row [2, 2] unmatched → emits [2, 2, null, null].
+private def outerLeftMissing : MultiRoot :=
+  ⟨[.join (.left 2) (.eq (.col 0) (.col 2)) 0 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .values [.number, .number] [[1, 1], [2, 2]],
+    .values [.number, .number] [[1, 1]]], [0]⟩
+
+private def outerLeftA := Analysis.build sources outerLeftMissing
+private def outerLeftCached := (Analysis.build sources .empty).refreshReuse outerLeftMissing
+
+#guard outerLeftCached.entries == outerLeftA.entries
+-- Left-side nonNull, eqClasses, FDs, and key [0] (via atMostOne right key) are preserved!
+#guard outerLeftA.nonNullAt 0 == [0, 1]
+#guard (outerLeftA.keysAt 0).contains [0]
+#guard !(outerLeftA.keysAt 0).contains [2]
+#guard (outerLeftA.eqClassesAt 0).equiv 0 1 == true
+#guard (outerLeftA.fdsAt 0).contains ⟨[0], 1⟩
+-- Right-side nonNull and cross-join equality (col 0 = col 2) are weakened away!
+#guard !(outerLeftA.nonNullAt 0).contains 2
+#guard (outerLeftA.eqClassesAt 0).equiv 0 2 == false
+
+/-- Concrete counterexample: in a LEFT OUTER JOIN with an unmatched left row,
+right-side `NonNullOn` and join predicate equality `col 0 = col 2` FAIL on the NULL-padded output row. -/
+theorem leftJoin_missing_match_breaks_right_nonNull_and_predEq :
+    let out := read (tables catalogDB outerLeftMissing.graph) 0
+    ¬ NonNullOn out 2 ∧ ∃ r ∈ out, Row.atCol r 0 ≠ Row.atCol r 2 := by
+  refine ⟨?_, [2, 2, .null, .null], by decide, by decide⟩
+  intro hnn
+  exact hnn [2, 2, .null, .null] (by decide) rfl
+
+-- Right outer join with missing left matches preserves right-side nonNull, eqClasses, FDs (shifted by wl=2)
+-- while weakening left-side nonNull, eqClasses, FDs.
+private def outerRightMissing : MultiRoot :=
+  ⟨[.join (.right 2) (.eq (.col 0) (.col 2)) 0 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .values [.number, .number] [[1, 1]],
+    .values [.number, .number] [[1, 1], [2, 2]]], [0]⟩
+
+private def outerRightA := Analysis.build sources outerRightMissing
+#guard outerRightA.nonNullAt 0 == [2, 3]
+#guard (outerRightA.eqClassesAt 0).equiv 2 3 == true
+#guard (outerRightA.eqClassesAt 0).equiv 0 1 == false
+#guard (outerRightA.fdsAt 0).contains ⟨[2], 3⟩
+#guard !(outerRightA.fdsAt 0).contains ⟨[0], 1⟩
+
+-- Full outer join weakens both sides.
+private def outerFullMissing : MultiRoot :=
+  ⟨[.join (.full 2 2) (.eq (.col 0) (.col 2)) 0 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .filter (.eq (.col 0) (.col 1)) 1,
+    .values [.number, .number] [[1, 1], [2, 2]],
+    .values [.number, .number] [[1, 1], [3, 3]]], [0]⟩
+
+private def outerFullA := Analysis.build sources outerFullMissing
+#guard outerFullA.nonNullAt 0 == []
+#guard outerFullA.keysAt 0 == []
+#guard outerFullA.eqClassesAt 0 == []
+#guard outerFullA.fdsAt 0 == []
+
+-- Grouping key preservation: single grouping set (`none` and `some [[0]]`) vs multiple grouping sets (`some [[0], []]`).
+private def aggSingleNone : Grouping := { keys := [.col 0], sets := none, calls := [{ fn := .count }] }
+private def aggSingleSome : Grouping := { keys := [.col 0], sets := some [[0]], calls := [{ fn := .count }] }
+private def aggMultiSets : Grouping := { keys := [.col 0], sets := some [[0], []], calls := [{ fn := .count }] }
+
+private def aggPlanSingleNone : MultiRoot := .single [.aggregate aggSingleNone 0, .values [.number] [[1], [.null]]]
+private def aggPlanSingleSome : MultiRoot := .single [.aggregate aggSingleSome 0, .values [.number] [[1], [.null]]]
+private def aggPlanMultiSets : MultiRoot := .single [.aggregate aggMultiSets 0, .values [.number] [[1], [.null]]]
+
+#guard (Analysis.build sources aggPlanSingleNone).keysAt 0 == [[0]]
+#guard (Analysis.build sources aggPlanSingleSome).keysAt 0 == [[0]]
+#guard ((Analysis.build sources aggPlanSingleSome).fdsAt 0).contains ⟨[0], 1⟩
+-- Multiple grouping sets must NOT certify `[0]` as a StrictKey!
+#guard (Analysis.build sources aggPlanMultiSets).keysAt 0 == []
+
+/-- Counterexample: `GROUPING SETS ((0), ())` over a table containing NULL produces duplicate
+key tuples `[.null]` (one from group `[0]` and one from grand total `[]`), so `[0]` is NOT a `StrictKey`. -/
+theorem multi_grouping_sets_breaks_strictKey :
+    ¬ StrictKey (read (tables catalogDB aggPlanMultiSets.graph) 0) [0] := by
+  unfold StrictKey; decide
+
+-- Stale user declaration: declares `nullable_tbl` has NOT NULL col 0 and exact 1 row,
+-- which is stale/false on `catalogDB` (which has 2 rows with NULL in col 0).
+private def staleConstraints : TableConstraints :=
+  TableConstraints.ofLists
+    (bounds := [("nullable_tbl", CardBound.exact 1)])
+    (nonNull := [("nullable_tbl", [0])])
+    (keys := [("nullable_tbl", [{ cols := [0], nullsNotDistinct := false }])])
+
+private def staleCached := (ConstrainedAnalysis.build sources staleConstraints .empty).refreshReuse nullablePlan
+private def staleFresh := ConstrainedAnalysis.build sources staleConstraints nullablePlan
+
+-- Cached and fresh agree on the derived entries under the stale declaration...
+#guard staleCached.entries == staleFresh.entries
+-- ...but the stale declaration fails `TableConstraints.holds catalogDB`, so no sound rewrite
+-- can be discharged from the user declaration alone!
+theorem stale_declaration_fails_holds : ¬ staleConstraints.holds catalogDB := by
+  intro h
+  have hnn := h.2.1 "nullable_tbl" 0 (by decide)
+  exact hnn [.null, .scalar (.text "a")] (by decide) rfl
+
 end SummonDB.Tests.Metadata.Relational

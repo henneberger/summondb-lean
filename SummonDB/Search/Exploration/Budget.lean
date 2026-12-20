@@ -996,6 +996,219 @@ theorem choosePrefix_memoKey_congr {κ : Type} (m : MemoKey α κ) (c : α → N
     choosePrefix c fs x width k lb = choosePrefix c fs y width k lb := by
   rw [m.injective h]
 
+omit [DecidableEq α] [Hashable α] in
+theorem MemoKey.same_reaches {κ : Type} (m : MemoKey α κ) {x y : α} (h : m.key x = m.key y)
+    (fs : List (α → List α)) (z : α) : Reaches fs x z ↔ Reaches fs y z := by
+  rw [m.injective h]
+
+theorem MemoKey.same_choose {κ : Type} (m : MemoKey α κ) (c : α → Nat)
+    (fs : List (α → List α)) {x y : α} (h : m.key x = m.key y) (width : Option Nat) :
+    choose c fs x width = choose c fs y width := by
+  rw [m.injective h]
+
+theorem MemoKey.same_choiceStates {κ : Type} (m : MemoKey α κ) (trim : List α → List α)
+    (fs : List (α → List α)) {x y : α} (h : m.key x = m.key y) :
+    choiceStates trim fs [x] = choiceStates trim fs [y] := by
+  rw [m.injective h]
+
+/-! ### State conservation, budget accounting, and edge-case laws (zero budget, empty choices, merges) -/
+
+private theorem foldl_add_conservation (xs : List StepMetrics) (a b d e : Nat)
+    (hcons : ∀ m ∈ xs, m.inputStates + m.generatedCandidates = m.keptStates + m.droppedStates + m.memoHits) :
+    xs.foldl (fun acc m => acc + m.inputStates) a +
+      xs.foldl (fun acc m => acc + m.generatedCandidates) b + (d + e) =
+    xs.foldl (fun acc m => acc + m.keptStates) d +
+      xs.foldl (fun acc m => acc + m.droppedStates) e +
+      xs.foldl (fun acc m => acc + m.memoHits) 0 + (a + b) := by
+  induction xs generalizing a b d e with
+  | nil => simp; omega
+  | cons m ms ih =>
+    have hm := hcons m List.mem_cons_self
+    have hms : ∀ u ∈ ms, u.inputStates + u.generatedCandidates = u.keptStates + u.droppedStates + u.memoHits :=
+      fun u hu => hcons u (List.mem_cons_of_mem _ hu)
+    simp only [List.foldl_cons]
+    have h1 := ih (a + m.inputStates) (b + m.generatedCandidates) (d + m.keptStates) (e + m.droppedStates) hms
+    have hshift : ∀ (ys : List StepMetrics) (k : Nat),
+        ys.foldl (fun acc u => acc + u.memoHits) k = ys.foldl (fun acc u => acc + u.memoHits) 0 + k := by
+      intro ys
+      induction ys with
+      | nil => intro k; simp
+      | cons y ys ihy =>
+        intro k
+        simp only [List.foldl_cons]
+        rw [ihy (k + y.memoHits), ihy (0 + y.memoHits)]
+        omega
+    rw [hshift ms (0 + m.memoHits)]
+    omega
+
+private theorem traceChoices_step_conservation_aux (c : α → Nat) (width : Option Nat)
+    (lb : Option (ChoiceBound α)) (k : Nat) (fs : List (α → List α)) (xs : List α) :
+    ∀ m ∈ (traceKernel expandChoices c width lb k fs xs).2.1,
+      m.dedupedStates + m.memoHits = m.inputStates + m.generatedCandidates ∧
+      m.keptStates + m.droppedStates = m.dedupedStates ∧
+      m.inputStates + m.generatedCandidates = m.keptStates + m.droppedStates + m.memoHits := by
+  induction k generalizing fs xs with
+  | zero => cases fs <;> simp [traceKernel]
+  | succ k ih =>
+    cases fs with
+    | nil => simp [traceKernel]
+    | cons f fs =>
+      intro m hm
+      simp only [traceKernel, List.mem_cons] at hm
+      rcases hm with rfl | htail
+      · dsimp only
+        have hdedup : (expandChoices f xs).1.length ≤ xs.length + (expandChoices f xs).2 := by
+          have h1 := unique_length_le (xs ++ xs.flatMap f)
+          simpa [expandChoices, List.length_append] using h1
+        have hkept : (partitionBeam c width (expandChoices f xs).1).1.length ≤
+            (expandChoices f xs).1.length := by
+          cases width with
+          | none => exact le_rfl
+          | some w =>
+            simp only [partitionBeam, Option.elim_some, beam_length]
+            omega
+        omega
+      · exact ih fs _ m htail
+
+/-- Per-step state conservation for `choosePrefix`: every input state plus every generated
+    candidate is accounted for as kept, dropped, or merged (`memoHits`). -/
+theorem choosePrefix_step_conservation (c : α → Nat) (fs : List (α → List α)) (x : α)
+    (width : Option Nat) (k : Nat) (lb : Option (ChoiceBound α)) :
+    ∀ m ∈ (choosePrefix c fs x width k lb).certificate.steps,
+      m.dedupedStates + m.memoHits = m.inputStates + m.generatedCandidates ∧
+      m.keptStates + m.droppedStates = m.dedupedStates ∧
+      m.inputStates + m.generatedCandidates = m.keptStates + m.droppedStates + m.memoHits := by
+  have heq := resumeKernel_eq_traceKernel expandChoices c width lb k fs [x]
+  unfold choosePrefix KernelState.finish Certificate.ofTrace resumeChoose startChoose
+  dsimp only
+  rw [heq.2.1]
+  exact traceChoices_step_conservation_aux c width lb k fs [x]
+
+/-- Aggregate state conservation across an entire `choosePrefix` certificate. -/
+theorem choosePrefix_total_conservation (c : α → Nat) (fs : List (α → List α)) (x : α)
+    (width : Option Nat) (k : Nat) (lb : Option (ChoiceBound α)) :
+    let cert := (choosePrefix c fs x width k lb).certificate
+    cert.steps.foldl (fun acc m => acc + m.inputStates) 0 + cert.totalGenerated =
+      cert.steps.foldl (fun acc m => acc + m.keptStates) 0 + cert.totalDropped + cert.totalMemoHits := by
+  have hcons := fun m hm => (choosePrefix_step_conservation c fs x width k lb m hm).2.2
+  have h := foldl_add_conservation (choosePrefix c fs x width k lb).certificate.steps 0 0 0 0 hcons
+  simpa [choosePrefix, KernelState.finish, Certificate.ofTrace] using h
+
+/-- Stage budget accounting for `choosePrefix`: executed + remaining = schedule length,
+    finalFrontier matches the returned frontier, and pendingBranches tracks the unexpanded frontier. -/
+theorem choosePrefix_budget_accounting (c : α → Nat) (fs : List (α → List α)) (x : α)
+    (width : Option Nat) (k : Nat) (lb : Option (ChoiceBound α)) :
+    let res := choosePrefix c fs x width k lb
+    res.certificate.stepsExecuted = min k fs.length ∧
+    res.certificate.stepsRemaining = fs.length - k ∧
+    res.certificate.stepsExecuted + res.certificate.stepsRemaining = fs.length ∧
+    res.certificate.finalFrontier = res.frontier.length ∧
+    res.certificate.pendingBranches = if fs.length ≤ k then 0 else res.certificate.finalFrontier := by
+  have heq := resumeKernel_eq_traceKernel expandChoices c width lb k fs [x]
+  have hlen := traceChoices_steps_length c width lb k fs [x]
+  have hrem := traceChoices_remaining c width lb k fs [x]
+  have hpend := choosePrefix_pendingBranches_eq c fs x width k lb
+  unfold choosePrefix KernelState.finish Certificate.ofTrace resumeChoose startChoose at hpend ⊢
+  dsimp only at hpend ⊢
+  rw [heq.2.1, heq.2.2.2, hlen, hrem]
+  refine ⟨rfl, rfl, by omega, rfl, ?_⟩
+  simpa [heq.2.2.2, hrem] using hpend
+
+/-- Zero step budget (`k = 0`) preserves the input as incumbent, executes 0 stages, leaves
+    the full schedule pending, and certifies completeness iff the schedule is empty. -/
+theorem choosePrefix_zero_steps (c : α → Nat) (fs : List (α → List α)) (x : α)
+    (width : Option Nat) (lb : Option (ChoiceBound α)) :
+    let res := choosePrefix c fs x width 0 lb
+    res.plan = x ∧
+    res.cost = c x ∧
+    res.frontier = [x] ∧
+    res.certificate.stepsExecuted = 0 ∧
+    res.certificate.stepsRemaining = fs.length ∧
+    res.certificate.totalGenerated = 0 ∧
+    res.certificate.totalMemoHits = 0 ∧
+    res.certificate.totalDropped = 0 ∧
+    res.certificate.pendingBranches = (if fs.isEmpty then 0 else 1) ∧
+    res.certificate.complete = fs.isEmpty := by
+  cases fs with
+  | nil =>
+    simp [choosePrefix, startChoose, resumeChoose, resumeKernel, KernelState.init,
+      KernelState.finish, KernelState.branchBound, Certificate.ofTrace, pick]
+  | cons f fs =>
+    simp [choosePrefix, startChoose, resumeChoose, resumeKernel, KernelState.init,
+      KernelState.finish, KernelState.branchBound, Certificate.ofTrace, pick]
+
+/-- Empty schedule (`fs = []`) terminates immediately with exact certificate and zero gap,
+    even under zero beam width (`width = some 0`) or zero step budget (`k = 0`). -/
+theorem choosePrefix_nil_schedule (c : α → Nat) (x : α) (width : Option Nat) (k : Nat)
+    (lb : Option (ChoiceBound α)) :
+    let res := choosePrefix c [] x width k lb
+    res.plan = x ∧
+    res.cost = c x ∧
+    res.frontier = [x] ∧
+    res.certificate.stepsExecuted = 0 ∧
+    res.certificate.stepsRemaining = 0 ∧
+    res.certificate.pendingBranches = 0 ∧
+    res.certificate.complete = true ∧
+    res.certificate.lowerBound = some (c x) ∧
+    res.absGap = some 0 ∧
+    res.relativeGap = .exact := by
+  cases k <;>
+    simp [choosePrefix, startChoose, resumeChoose, resumeKernel, KernelState.init,
+      KernelState.finish, KernelState.branchBound, evalPendingBound, Certificate.ofTrace,
+      BranchBound.meet, BranchBound.toLowerBound, pick, RunResult.absGap, Certificate.absGap,
+      absGap, RunResult.relativeGap, Certificate.relativeGap, RelativeGap.ofBounds]
+
+/-- Empty choice step (`f = fun _ => []`) generates 0 candidates and incurs 0 memo hits
+    on any duplicate-free frontier. -/
+theorem expandChoices_empty (xs : List α) (hnd : xs.Nodup) :
+    (expandChoices (fun _ => []) xs).2 = 0 ∧
+    (expandChoices (fun _ => []) xs).1.length = xs.length ∧
+    xs.length + (expandChoices (fun _ => []) xs).2 - (expandChoices (fun _ => []) xs).1.length = 0 := by
+  have hflat : xs.flatMap (fun _ => ([] : List α)) = [] := by
+    induction xs with
+    | nil => rfl
+    | cons _ _ ih => simp [ih]
+  have hlen : (unique xs).length = xs.length := by
+    have hperm : List.Perm (unique xs) xs :=
+      (unique_perm_dedup xs).trans (by rw [List.Nodup.dedup hnd])
+    exact hperm.length_eq
+  simp [expandChoices, hflat, hlen]
+
+/-- Shared-state merge accounting: whenever an offered candidate `z ∈ f a` already exists in
+    the frontier `xs`, memo deduplication records at least one memo hit without rebuilding duplicates. -/
+theorem expandChoices_memoHits_pos_of_existing (f : α → List α) (xs : List α)
+    {a z : α} (ha : a ∈ xs) (hz : z ∈ f a) (hzx : z ∈ xs) :
+    0 < xs.length + (expandChoices f xs).2 - (expandChoices f xs).1.length := by
+  have hmem_gen : z ∈ xs.flatMap f := List.mem_flatMap.mpr ⟨a, ha, hz⟩
+  have hsub : ∀ u ∈ xs ++ xs.flatMap f, u ∈ xs ++ (xs.flatMap f).erase z := by
+    intro u hu
+    rcases List.mem_append.mp hu with h1 | h2
+    · exact List.mem_append_left _ h1
+    · by_cases huz : u = z
+      · subst huz; exact List.mem_append_left _ hzx
+      · exact List.mem_append_right _ ((List.mem_erase_of_ne huz).mpr h2)
+  have hperm_iff : ∀ u, u ∈ xs ++ xs.flatMap f ↔ u ∈ xs ++ (xs.flatMap f).erase z := by
+    intro u
+    constructor
+    · exact hsub u
+    · intro hu
+      rcases List.mem_append.mp hu with h1 | h2
+      · exact List.mem_append_left _ h1
+      · exact List.mem_append_right _ (List.mem_of_mem_erase h2)
+  have hlen_eq : (unique (xs ++ xs.flatMap f)).length =
+      (unique (xs ++ (xs.flatMap f).erase z)).length :=
+    unique_length_eq_of_mem_iff hperm_iff
+  have hle : (unique (xs ++ (xs.flatMap f).erase z)).length ≤
+      (xs ++ (xs.flatMap f).erase z).length := unique_length_le _
+  have herase : ((xs.flatMap f).erase z).length + 1 = (xs.flatMap f).length := by
+    rw [List.length_erase_of_mem hmem_gen]
+    have hpos : 0 < (xs.flatMap f).length := List.length_pos_of_mem hmem_gen
+    omega
+  simp only [expandChoices]
+  rw [hlen_eq]
+  rw [List.length_append] at hle
+  omega
+
 end ResumableBudget
 
 end SummonDB.DP

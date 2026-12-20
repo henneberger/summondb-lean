@@ -384,4 +384,69 @@ theorem test_neg_of_test_true {p : Pred} {r : Row} (h : test p r = true) :
   unfold test Pred.eval
   rw [hev]; rfl
 
+theorem test_neg_of_eval_false {p : Pred} {r : Row} (h : p.eval r = some false) :
+    test (.neg p) r = true := by
+  unfold test Pred.eval
+  rw [h]; rfl
+
+theorem eval_gt_eq_some_false_of_cellLe {r : Row} {a b : Expr}
+    (h : cellLe (a.eval r) (b.eval r) = true) :
+    (Pred.gt a b).eval r = some false := by
+  unfold cellLe at h
+  unfold Pred.eval Cell.sqlGt
+  cases hc : (a.eval r).compare? (b.eval r) with
+  | none => rw [hc] at h; cases h
+  | some o =>
+    rw [hc] at h
+    cases o with
+    | lt => rfl
+    | eq => rfl
+    | gt => cases h
+
+theorem eval_eq_eq_some_false_of_ne {r : Row} {a b : Expr}
+    (ha : a.eval r ≠ .null) (hb : b.eval r ≠ .null) (hne : a.eval r ≠ b.eval r) :
+    (Pred.eq a b).eval r = some false := by
+  unfold Pred.eval Cell.sqlEq
+  simp [ha, hb, hne]
+
+theorem ne_of_cellGt {x y : Cell} (h : cellGt x y = true) : x ≠ y := by
+  intro heq
+  subst heq
+  have hle : cellLe x x = true := by
+    unfold cellGt at h
+    cases hc : x.compare? x with
+    | none => rw [hc] at h; cases h
+    | some o => exact cellLe_refl_of_compare? hc
+  have hng := cellGt_eq_false_of_cellLe hle
+  rw [h] at hng; cases hng
+
+theorem ne_of_not_cellComparable {x y : Cell} (h : cellComparable x y = false)
+    (hx : cellLe x x = true) : x ≠ y := by
+  intro heq
+  subst heq
+  unfold cellComparable at h
+  have hs := compare?_isSome_of_cellLe hx
+  rw [hs] at h; cases h
+
+theorem cellComparable_of_cellLe {x y : Cell} (h : cellLe x y = true) :
+    cellComparable x y = true :=
+  compare?_isSome_of_cellLe h
+
+theorem cellComparable_symm {x y : Cell} (h : cellComparable x y = true) :
+    cellComparable y x = true :=
+  compare?_isSome_symm h
+
+theorem cellComparable_trans {x y z : Cell}
+    (hxy : cellComparable x y = true) (hyz : cellComparable y z = true) :
+    cellComparable x z = true :=
+  compare?_isSome_trans hxy hyz
+
+theorem test_notDistinct_iff (r : Row) (a b : Expr) :
+    test (.notDistinct a b) r = true ↔ a.eval r = b.eval r := by
+  simp [test, Pred.eval, Truth.accept]
+
+theorem eval_notDistinct_eq_some_false_iff (r : Row) (a b : Expr) :
+    (Pred.notDistinct a b).eval r = some false ↔ a.eval r ≠ b.eval r := by
+  simp [Pred.eval]
+
 end SummonDB.Storage

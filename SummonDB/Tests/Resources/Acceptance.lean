@@ -540,4 +540,156 @@ def peakA : ResourceVector := { peakMemory := 1000 }
 def peakB : ResourceVector := { peakMemory := 1000 }
 #guard memHeavyRW.price (peakA.serial peakB) < memHeavyRW.price peakA + memHeavyRW.price peakB
 
+/-! ### 16. Repeated-root build-once, unused-node invariance, and peak-vs-work separation -/
+
+-- Repeating root 0 three times changes only the head direct count (1 -> 3); tail counts stay identical.
+def tripleRootJoin : MultiRoot := ⟨sharedJoinGraph, [0, 0, 0]⟩
+#guard multiRootDirectCounts tripleRootJoin == [3, 0, 1, 1, 1]
+#guard multiRootSharedResources multiRootStats {} {} .zero tripleRootJoin ==
+       sharedResources multiRootStats {} {} .zero sharedJoinGraph
+
+-- Unused-node invariance: an adversarial charge of 999,999 work on the unreachable dead scan
+-- (offset 5 in `planWithDeadScan`) has ZERO effect on `chargeMultiRootPlan`.
+def adversarialDeadCharge : Charge :=
+  fun offset n get e =>
+    if offset == 5 then { e.resources with work := 999999, peakMemory := 999999 }
+    else defaultCharge offset n get e
+
+#guard chargeMultiRootPlan multiRootStats {} {} defaultOverhead planWithDeadScan adversarialDeadCharge ==
+       chargeMultiRootPlan multiRootStats {} {} defaultOverhead planWithDeadScan defaultCharge
+
+-- Peak live memory vs cumulative work:
+-- 3 serial repetitions scale `work` by 3x while `peakMemory` stays constant (strictly < 3x).
+def stageVec : ResourceVector := { work := 100, peakMemory := 4096 }
+#guard (stageVec.repeatSerial 3).work == 300
+#guard (stageVec.repeatSerial 3).peakMemory == 4096
+#guard (stageVec.repeatSerial 3).peakMemory < 3 * stageVec.peakMemory
+#guard (stageVec.serial stageVec).work == (stageVec.concurrent stageVec).work
+#guard (stageVec.serial stageVec).peakMemory < (stageVec.concurrent stageVec).peakMemory
+
+/-! ### 17. Memory pressure, guarded parallelism, observation snapshots, and cache invalidation -/
+
+def snapBase : FeedbackSnapshot :=
+  { statsEpoch := 7
+    feedbackEpoch := 1
+    memoryPressure := .none
+    grantController := memFb
+    dopController := dopFb
+    persistedGrant := some { planSignature := 42, statsEpoch := 7, grantBytes := 704000, validated := true }
+    dopState := some { currentDop := 8, lastValidatedDop := 8, baselineLatency := 400,
+                       planSignature := 42, statsEpoch := 7, hintCap := none }
+    initialGrant := 262144
+    initialDop := 1 }
+
+-- Under no memory pressure, resolved grant is 704 KB and `sortRes` (640 KB) does not spill.
+#guard (snapBase.resolveGrant 42).grantBytes == 704000
+#guard (applyMemoryGrant (snapBase.resolveGrant 42) sortRes).spillBytes == 0
+
+-- Under 50% memory pressure, resolved grant drops to 352 KB (< 640 KB), forcing 288 KB spill.
+def snapPressured : FeedbackSnapshot :=
+  snapBase.withUpdatedPressure { pressurePct := 50, availableCap := none }
+#guard (snapPressured.resolveGrant 42).grantBytes == 352000
+#guard (applyMemoryGrant (snapPressured.resolveGrant 42) sortRes).spillBytes == 640000 - 352000
+#guard (applyMemoryGrant (snapPressured.resolveGrant 42) sortRes).peakMemory == 352000
+#guard (applyMemoryGrant (snapPressured.resolveGrant 42) sortRes).work > sortRes.work
+
+-- Guarded parallelism vs unguarded parallelism under tight grant (6 KB):
+-- `heavyQuery` has peakMemory = 4096; unguarded DOP=8 raises peakMemory to 4096 + 7*1024 = 11264 > 6144 (spills!),
+-- while `applyGuarded` caps DOP to 3 (peakMemory = 6144 <= 6144, zero spill!).
+def tightDopSnap : FeedbackSnapshot :=
+  { statsEpoch := 7
+    feedbackEpoch := 1
+    memoryPressure := .none
+    grantController := { minGrant := 4096, maxGrant := 65536, headroomPct := 10, hBounds := by omega }
+    dopController := dopFb
+    persistedGrant := some { planSignature := 42, statsEpoch := 7, grantBytes := 6144, validated := true }
+    dopState := some { currentDop := 8, lastValidatedDop := 8, baselineLatency := 5000,
+                       planSignature := 42, statsEpoch := 7, hintCap := none }
+    initialGrant := 6144
+    initialDop := 8 }
+
+#guard (tightDopSnap.applyFixed 42 heavyQuery).spillBytes > 0
+#guard (tightDopSnap.resolveGuardedDOPConfig 42 heavyQuery).dop == 3
+#guard (tightDopSnap.applyGuarded 42 heavyQuery).spillBytes == 0
+
+-- PriceCacheEntry agreement and snapshot-update invalidation (Owner 00 interface).
+def cachedJoinEntries := tabulate (Node.resourceEstimate testStats {} {}) twoRootsSharedJoin.graph
+
+def snapCacheEntry : PriceCacheEntry :=
+  PriceCacheEntry.build snapBase 42 1 testStats {} {} defaultOverhead ResourceWeights.balanced
+    twoRootsSharedJoin cachedJoinEntries rfl (hashJoinChargeAt 2)
+
+-- Exact cache agreement on matching ObservationKey.
+#guard snapCacheEntry.lookup (snapBase.observationKey 42 1) ==
+       some (snapBase.pricePolicy 42 testStats {} {} defaultOverhead ResourceWeights.balanced
+         twoRootsSharedJoin (hashJoinChargeAt 2))
+
+-- Every feedback snapshot update invalidates the cached price entry (`lookup == none`).
+def snapAfterGrant := snapBase.withUpdatedGrant
+  { planSignature := 42, statsEpoch := 7, grantBytes := 131072, validated := true }
+def snapAfterDop := snapBase.withUpdatedDOP
+  { currentDop := 4, lastValidatedDop := 4, baselineLatency := 400,
+    planSignature := 42, statsEpoch := 7, hintCap := none }
+def snapAfterStats := snapBase.withUpdatedStatsEpoch 8
+
+#guard snapCacheEntry.lookup (snapAfterGrant.observationKey 42 1) == none
+#guard snapCacheEntry.lookup (snapAfterDop.observationKey 42 1) == none
+#guard snapCacheEntry.lookup (snapPressured.observationKey 42 1) == none
+#guard snapCacheEntry.lookup (snapAfterStats.observationKey 42 1) == none
+#guard snapCacheEntry.lookup (snapBase.observationKey 42 2) == none
+
+-- Stale feedback after stats epoch change (7 -> 8) falls back to initialGrant (262144) and initialDop (1).
+#guard (snapAfterStats.resolveGrant 42).grantBytes == 262144
+#guard (snapAfterStats.resolveDOPConfig 42).dop == 1
+
+/-! ### 18. Storage-layer cost constructors (Owner 13 interface) -/
+
+def fullBigScan : ResourceVector := seqScanResources {} {} 10000
+def prunedBigScan : ResourceVector := prunedSegmentScanResources {} {} 10 2000 1
+def dictBigScan : ResourceVector := dictEncodedScanResources {} {} 10000 4
+def metaAggBig : ResourceVector := metadataOnlyAggResources {} {} 10
+def lateMatBig : ResourceVector := lateMatFetchResources {} {} 10000 100 4 64
+
+#guard prunedBigScan.bytes < fullBigScan.bytes
+#guard prunedBigScan.seqIO < fullBigScan.seqIO
+#guard ResourceWeights.balanced.price prunedBigScan < ResourceWeights.balanced.price fullBigScan
+#guard dominates dictBigScan fullBigScan == true
+#guard metaAggBig.seqIO == 0
+#guard lateMatBig.bytes < fullBigScan.bytes
+
+/-! ### 19. Feedback-aware lower bounds (Owner 07) & policy-reversal weight matrix -/
+
+-- Sound lower bound under feedback snapshot (when latency=0, peakMemory=0, e.g., legacy weights).
+#guard multiRootPriceLowerBound testStats {} {} ResourceWeights.legacy twoRootsSharedJoin ≤
+       snapBase.pricePolicy 42 testStats {} {} defaultOverhead ResourceWeights.legacy
+         twoRootsSharedJoin defaultCharge
+
+-- Sound lower bound for ALL weights (including balanced) via `applyEnv_price_lowerBound`.
+def rootLBVec : ResourceVector := nodeLocalResources testStats {} {} twoRootsSharedJoin.graph 0
+#guard ResourceWeights.balanced.price (snapBase.applyFixed 42 rootLBVec) ≤
+       snapBase.pricePolicy 42 testStats {} {} defaultOverhead ResourceWeights.balanced
+         twoRootsSharedJoin defaultCharge
+
+-- Negative controls: unadjusted lower bound can fail if `rw.latency > 0` (DOP lowers latency)
+-- or `rw.peakMemory > 0` (memory grant caps peak memory).
+def latOnlyRW : ResourceWeights := { work := 0, latency := 1 }
+#guard latOnlyRW.price (applyDOP { dop := 8, startupPerWorker := 1, exchangeWorkPerWorker := 1 } heavyQuery) <
+       latOnlyRW.price heavyQuery
+#guard memHeavyRW.price (applyMemoryGrant tightGrant sortRes) < memHeavyRW.price sortRes
+
+-- Policy-reversal matrix over 3 join policies on `twoRootsSharedJoin` (nested-loop, hash, index-lookup).
+def idxSharedRes : ResourceVector :=
+  chargeMultiRootPlan testStats {} {} defaultOverhead twoRootsSharedJoin (indexLookupChargeAt 2)
+def randIOHeavyRW : ResourceWeights := { work := 1, randIO := 500 }
+
+-- 1. Legacy (work-only): index-lookup < hash < nested-loop
+#guard ResourceWeights.legacy.price idxSharedRes < ResourceWeights.legacy.price hjSharedRes
+#guard ResourceWeights.legacy.price hjSharedRes < ResourceWeights.legacy.price nlSharedRes
+-- 2. Random-I/O-heavy: hash < index-lookup (reverses index-lookup vs hash!)
+#guard randIOHeavyRW.price hjSharedRes < randIOHeavyRW.price idxSharedRes
+-- 3. Memory-heavy: nested-loop < hash (reverses hash vs nested-loop!)
+#guard memHeavyRW.price nlSharedRes < memHeavyRW.price hjSharedRes
+-- 4. Zero weights: exact 3-way tie at 0.
+#guard zeroRW.price nlSharedRes == 0 && zeroRW.price hjSharedRes == 0 && zeroRW.price idxSharedRes == 0
+
 end SummonDB.Tests.Resources

@@ -349,4 +349,31 @@ theorem CompositeDistribution.equiJoinInterval_wf (l r : CompositeDistribution) 
   · exact CardInterval.exact_wf _
   · exact CardInterval.ofBounds_wf _ _ _
 
+/-- Provenance preservation for collected joint statistics. -/
+theorem collectCompositeDistribution_provenance (t : Table) (cols : List Nat) (epoch : Nat) :
+    (collectCompositeDistribution t cols epoch).provenance =
+      { method := .exact, epoch := epoch, stale := false } := rfl
+
+/-- Unverified (sampled or stale) joint statistics never claim exact conjunctive bounds
+on non-NULL literals; they fall back to `[0, uniform, nonNullTupleCount]`. -/
+theorem CompositeDistribution.unverified_conjEq_wide {cd : CompositeDistribution}
+    (h : cd.provenance.isExactFresh = false) {v1 v2 : Cell}
+    (hv1 : v1 ≠ .null) (hv2 : v2 ≠ .null) :
+    (cd.conjEqInterval v1 v2).lower = 0 ∧
+    (cd.conjEqInterval v1 v2).upper = cd.nonNullTupleCount := by
+  have hnot : ¬ (v1 = .null ∨ v2 = .null) := by tauto
+  simp [CompositeDistribution.conjEqInterval, hnot, h, CardInterval.ofBounds]
+
+/-- Unverified (sampled or stale) joint statistics never claim exact equijoin bounds;
+they fall back to `[0, uniform, l.nonNullTupleCount * r.nonNullTupleCount]`. -/
+theorem CompositeDistribution.unverified_equiJoin_wide {l r : CompositeDistribution}
+    (h : l.provenance.isExactFresh = false ∨ r.provenance.isExactFresh = false) :
+    (l.equiJoinInterval r).lower = 0 ∧
+    (l.equiJoinInterval r).upper = l.nonNullTupleCount * r.nonNullTupleCount := by
+  have hboth : (l.provenance.isExactFresh && r.provenance.isExactFresh) = false := by
+    rcases h with hl | hr
+    · simp [hl]
+    · simp [hr]
+  simp [CompositeDistribution.equiJoinInterval, hboth, CardInterval.ofBounds]
+
 end SummonDB.Statistics

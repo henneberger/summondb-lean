@@ -24,6 +24,24 @@ structure StatProvenance where
 def StatProvenance.isExactFresh (p : StatProvenance) : Bool :=
   p.method == .exact && !p.stale
 
+def StatProvenance.isSampled (p : StatProvenance) : Bool :=
+  match p.method with
+  | .sampled _ _ => true
+  | _ => false
+
+theorem StatProvenance.sampled_not_exactFresh (s n epoch : Nat) (st : Bool) :
+    (StatProvenance.mk (.sampled s n) epoch st).isExactFresh = false := rfl
+
+theorem StatProvenance.stale_not_exactFresh (m : CollectionMethod) (epoch : Nat) :
+    (StatProvenance.mk m epoch true).isExactFresh = false := by
+  simp [StatProvenance.isExactFresh]
+
+theorem StatProvenance.feedback_not_exactFresh (obs epoch : Nat) (st : Bool) :
+    (StatProvenance.mk (.feedback obs) epoch st).isExactFresh = false := rfl
+
+theorem StatProvenance.synthetic_not_exactFresh (epoch : Nat) (st : Bool) :
+    (StatProvenance.mk .synthetic epoch st).isExactFresh = false := rfl
+
 structure CardInterval where
   lower : Nat
   estimate : Nat
@@ -191,6 +209,47 @@ theorem collectColumnDistribution_consistent (t : Table) (col numBuckets mcvLimi
         simp [lowerNum_le_upperNum hlo hhi]
   simp [h1, h2, h3, h4, h5, h6, h7]
 
+theorem ColumnDistribution.consistent_not_stale {d : ColumnDistribution}
+    (hc : d.consistent = true) : d.provenance.stale = false := by
+  unfold ColumnDistribution.consistent at hc
+  cases h : d.provenance.stale
+  · rfl
+  · simp [h] at hc
+
+/-- Build a sampled `ColumnDistribution` from a sample `sample` of a population of size
+`populationRows`. Explicitly tagged with `CollectionMethod.sampled`, so downstream consumers
+distinguish sampled estimates from certified exact bounds. -/
+def collectSampledColumnDistribution (sample : Table) (populationRows col : Nat)
+    (numBuckets : Nat := 8) (mcvLimit : Nat := 10)
+    (epoch : Nat := 0) : ColumnDistribution :=
+  let freqs := collectFreqs sample col
+  let nums := numericValues sample col
+  let scale (n : Nat) : Nat :=
+    if sample.length = 0 then 0 else min populationRows ((n * populationRows) / sample.length)
+  let sNull := scale (nullCount sample col)
+  let sNonNull := populationRows - sNull
+  let sNdv := if sNonNull = 0 then 0 else min sNonNull (max 1 (nonNullNDV sample col))
+  { rowCount := populationRows
+    nullCount := sNull
+    nonNullCount := sNonNull
+    ndv := sNdv
+    lowerNum := lowerNum? sample col
+    upperNum := upperNum? sample col
+    frequencies := freqs
+    mcvs := mcvList freqs mcvLimit
+    maxFreq := scale (maxFreq freqs)
+    sumSqFreq := sumSqFreq freqs
+    skewFactorBp := skewFactorBp freqs
+    topKeyShareBp := topKeyShareBp freqs
+    equiWidth := buildEquiWidth nums numBuckets
+    equiDepth := buildEquiDepth nums numBuckets
+    provenance := { method := .sampled sample.length populationRows, epoch := epoch, stale := false } }
+
+theorem collectSampledColumnDistribution_not_exactFresh
+    (sample : Table) (populationRows col numBuckets mcvLimit epoch : Nat) :
+    (collectSampledColumnDistribution sample populationRows col numBuckets mcvLimit epoch).provenance.isExactFresh = false :=
+  rfl
+
 /-!
 ## Certified Filter & Join Cardinality Intervals from `ColumnDistribution`
 -/
@@ -213,16 +272,32 @@ def ColumnDistribution.filterEqInterval (d : ColumnDistribution) (v : Cell) : Ca
     let uniform := if d.ndv = 0 then 0 else d.nonNullCount / d.ndv
     match v.number? with
     | some q =>
-      intersectHistInterval d.equiWidth d.equiDepth (·.eqLower q) (·.estimateEq q) (·.eqUpper q)
+      CardInterval.ofBounds 0 (min d.nonNullCount (d.equiDepth.estimateEq q)) d.rowCount
     | none => CardInterval.ofBounds 0 uniform d.nonNullCount
 
 def ColumnDistribution.filterGtInterval (d : ColumnDistribution) (c : ℚ) : CardInterval :=
-  intersectHistInterval d.equiWidth d.equiDepth
-    (·.rangeGtLower c) (·.estimateGt c) (·.rangeGtUpper c)
+  if d.provenance.isExactFresh then
+    intersectHistInterval d.equiWidth d.equiDepth
+      (·.rangeGtLower c) (·.estimateGt c) (·.rangeGtUpper c)
+  else
+    CardInterval.ofBounds 0 (min d.rowCount (d.equiDepth.estimateGt c)) d.rowCount
 
 def ColumnDistribution.filterLtInterval (d : ColumnDistribution) (c : ℚ) : CardInterval :=
-  intersectHistInterval d.equiWidth d.equiDepth
-    (·.rangeLtLower c) (·.estimateLt c) (·.rangeLtUpper c)
+  if d.provenance.isExactFresh then
+    intersectHistInterval d.equiWidth d.equiDepth
+      (·.rangeLtLower c) (·.estimateLt c) (·.rangeLtUpper c)
+  else
+    CardInterval.ofBounds 0 (min d.rowCount (d.equiDepth.estimateLt c)) d.rowCount
+
+theorem ColumnDistribution.filterGtInterval_unverified_wide {d : ColumnDistribution}
+    (h : d.provenance.isExactFresh = false) (c : ℚ) :
+    (d.filterGtInterval c).lower = 0 ∧ (d.filterGtInterval c).upper = d.rowCount := by
+  simp [ColumnDistribution.filterGtInterval, h, CardInterval.ofBounds]
+
+theorem ColumnDistribution.filterLtInterval_unverified_wide {d : ColumnDistribution}
+    (h : d.provenance.isExactFresh = false) (c : ℚ) :
+    (d.filterLtInterval c).lower = 0 ∧ (d.filterLtInterval c).upper = d.rowCount := by
+  simp [ColumnDistribution.filterLtInterval, h, CardInterval.ofBounds]
 
 /-- Certified interval for inner equi-join `l.c1 = r.c2`.
 Exact when both distributions are exact and fresh; otherwise falls back to containment-uniform
@@ -265,7 +340,9 @@ theorem collectColumnDistribution_filterGt_sound
     let d := collectColumnDistribution t col numBuckets mcvLimit epoch
     (d.filterGtInterval c).WF ∧
     (d.filterGtInterval c).Contains (t.filter (test (.gt (.col col) (.lit (.num c))))).length := by
-  dsimp only [collectColumnDistribution, ColumnDistribution.filterGtInterval, intersectHistInterval]
+  dsimp only [collectColumnDistribution, ColumnDistribution.filterGtInterval,
+    StatProvenance.isExactFresh, intersectHistInterval]
+  simp only [beq_self_eq_true, Bool.not_false, Bool.and_self, ↓reduceIte]
   have hW := (buildEquiWidth_represents (numericValues t col) numBuckets hk).table_filter_gt_interval c
   have hD := (buildEquiDepth_represents (numericValues t col) numBuckets hk).table_filter_gt_interval c
   refine ⟨CardInterval.intersect_wf _ _ _, ?_⟩
@@ -279,7 +356,9 @@ theorem collectColumnDistribution_filterLt_sound
     let d := collectColumnDistribution t col numBuckets mcvLimit epoch
     (d.filterLtInterval c).WF ∧
     (d.filterLtInterval c).Contains (t.filter (test (.gt (.lit (.num c)) (.col col)))).length := by
-  dsimp only [collectColumnDistribution, ColumnDistribution.filterLtInterval, intersectHistInterval]
+  dsimp only [collectColumnDistribution, ColumnDistribution.filterLtInterval,
+    StatProvenance.isExactFresh, intersectHistInterval]
+  simp only [beq_self_eq_true, Bool.not_false, Bool.and_self, ↓reduceIte]
   have hW := (buildEquiWidth_represents (numericValues t col) numBuckets hk).table_filter_lt_interval c
   have hD := (buildEquiDepth_represents (numericValues t col) numBuckets hk).table_filter_lt_interval c
   refine ⟨CardInterval.intersect_wf _ _ _, ?_⟩

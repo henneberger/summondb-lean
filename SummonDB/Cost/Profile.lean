@@ -548,4 +548,135 @@ theorem DOPFeedback.effectivePersistedDop_invalidated (fb : DOPFeedback) (st : D
   · simp [beq_false_of_ne h]
   · simp [beq_false_of_ne h]
 
+/-! ### Memory Pressure, Spill Separation, and Guarded Parallelism-Grant Interaction -/
+
+/-- System memory pressure parameters constraining the effective memory grant:
+    - `pressurePct` (0..100): percentage reduction applied to the requested grant (0 = no pressure)
+    - `availableCap`: optional hard ceiling from concurrent workload memory availability. -/
+structure MemoryPressure where
+  pressurePct : Nat := 0
+  availableCap : Option Nat := none
+  deriving Repr, DecidableEq, Inhabited
+
+def MemoryPressure.none : MemoryPressure := {}
+
+/-- Apply memory pressure to a requested grant `baseGrant`, respecting `fb.minGrant` floor
+    and `fb.maxGrant` ceiling. -/
+def MemoryGrantFeedback.applyPressure (fb : MemoryGrantFeedback)
+    (pressure : MemoryPressure) (baseGrant : Nat) : Nat :=
+  let clamped := min fb.maxGrant (max fb.minGrant baseGrant)
+  let pct := min pressure.pressurePct 100
+  let reduced := clamped - clamped * pct / 100
+  let capped := match pressure.availableCap with
+    | Option.none => reduced
+    | Option.some cap => min reduced cap
+  max fb.minGrant capped
+
+theorem MemoryGrantFeedback.applyPressure_none (fb : MemoryGrantFeedback) (baseGrant : Nat) :
+    fb.applyPressure .none baseGrant = min fb.maxGrant (max fb.minGrant baseGrant) := by
+  unfold applyPressure MemoryPressure.none
+  simp only [Nat.zero_le, Nat.min_eq_left, Nat.mul_zero, Nat.zero_div, Nat.sub_zero]
+  exact Nat.max_eq_right (Nat.le_min.mpr ⟨fb.hBounds, Nat.le_max_left _ _⟩)
+
+theorem MemoryGrantFeedback.applyPressure_bounds (fb : MemoryGrantFeedback)
+    (pressure : MemoryPressure) (baseGrant : Nat) :
+    fb.minGrant ≤ fb.applyPressure pressure baseGrant ∧
+      fb.applyPressure pressure baseGrant ≤ fb.maxGrant := by
+  unfold applyPressure
+  dsimp only
+  have hcl : min fb.maxGrant (max fb.minGrant baseGrant) ≤ fb.maxGrant := Nat.min_le_left _ _
+  have hred : min fb.maxGrant (max fb.minGrant baseGrant) -
+      min fb.maxGrant (max fb.minGrant baseGrant) * min pressure.pressurePct 100 / 100 ≤
+      fb.maxGrant := Nat.le_trans (Nat.sub_le _ _) hcl
+  constructor
+  · exact Nat.le_max_left _ _
+  · cases pressure.availableCap with
+    | none => exact Nat.max_le.mpr ⟨fb.hBounds, hred⟩
+    | some cap => exact Nat.max_le.mpr ⟨fb.hBounds, Nat.le_trans (Nat.min_le_left _ _) hred⟩
+
+/-- Memory pressure never increases a grant above the clamped base grant. -/
+theorem MemoryGrantFeedback.applyPressure_le_clamped (fb : MemoryGrantFeedback)
+    (pressure : MemoryPressure) (baseGrant : Nat) :
+    fb.applyPressure pressure baseGrant ≤ min fb.maxGrant (max fb.minGrant baseGrant) := by
+  unfold applyPressure
+  dsimp only
+  have hmin : fb.minGrant ≤ min fb.maxGrant (max fb.minGrant baseGrant) :=
+    Nat.le_min.mpr ⟨fb.hBounds, Nat.le_max_left _ _⟩
+  have hred := Nat.sub_le (min fb.maxGrant (max fb.minGrant baseGrant))
+    (min fb.maxGrant (max fb.minGrant baseGrant) * min pressure.pressurePct 100 / 100)
+  cases pressure.availableCap with
+  | none => exact Nat.max_le.mpr ⟨hmin, hred⟩
+  | some cap => exact Nat.max_le.mpr ⟨hmin, Nat.le_trans (Nat.min_le_left _ _) hred⟩
+
+/-- Under a spilling grant (`g.grantBytes < r.peakMemory`), `applyMemoryGrant` strictly lowers
+    peak live memory (`< r.peakMemory`) while keeping cumulative work non-decreasing and
+    strictly increasing `spillBytes`. -/
+theorem applyMemoryGrant_peak_vs_work_on_spill (g : MemoryGrant) (r : ResourceVector)
+    (h : g.grantBytes < r.peakMemory) :
+    (applyMemoryGrant g r).peakMemory < r.peakMemory ∧
+    r.work ≤ (applyMemoryGrant g r).work ∧
+    r.spillBytes < (applyMemoryGrant g r).spillBytes := by
+  unfold applyMemoryGrant
+  rw [if_neg (Nat.not_le_of_gt h)]
+  dsimp only
+  exact ⟨h, Nat.le_add_right _ _, by omega⟩
+
+/-- Memory grant preserves or increases every dimension except `peakMemory`. -/
+theorem applyMemoryGrant_price_ge_of_peak_zero (g : MemoryGrant) (rw : ResourceWeights)
+    (hPeak : rw.peakMemory = 0) (r : ResourceVector) :
+    rw.price r ≤ rw.price (applyMemoryGrant g r) := by
+  unfold applyMemoryGrant
+  split
+  · exact Nat.le_refl _
+  · dsimp only [ResourceWeights.price]
+    simp only [hPeak, Nat.zero_mul, Nat.add_zero]
+    have h1 : rw.work * r.work ≤ rw.work * (r.work + ceilDiv (r.peakMemory - g.grantBytes) (max 1 g.spillPageBytes) * g.spillWorkPerPage) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h2 : rw.seqIO * r.seqIO ≤ rw.seqIO * (r.seqIO + 2 * ceilDiv (r.peakMemory - g.grantBytes) (max 1 g.spillPageBytes)) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h3 : rw.bytes * r.bytes ≤ rw.bytes * (r.bytes + 2 * (r.peakMemory - g.grantBytes)) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h4 : rw.spillBytes * r.spillBytes ≤ rw.spillBytes * (r.spillBytes + (r.peakMemory - g.grantBytes)) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h5 : rw.latency * r.latency ≤ rw.latency * (r.latency + ceilDiv (r.peakMemory - g.grantBytes) (max 1 g.spillPageBytes) * g.spillWorkPerPage + 2 * ceilDiv (r.peakMemory - g.grantBytes) (max 1 g.spillPageBytes)) :=
+      Nat.mul_le_mul_left _ (by omega)
+    omega
+
+/-- DOP preserves or increases every dimension except `latency`. -/
+theorem applyDOP_price_ge_of_latency_zero (cfg : DOPConfig) (rw : ResourceWeights)
+    (hLat : rw.latency = 0) (r : ResourceVector) :
+    rw.price r ≤ rw.price (applyDOP cfg r) := by
+  unfold applyDOP
+  split
+  · exact Nat.le_refl _
+  · dsimp only [ResourceWeights.price]
+    simp only [hLat, Nat.zero_mul, Nat.add_zero]
+    have h1 : rw.work * r.work ≤ rw.work * (r.work + (cfg.dop - 1) * cfg.startupPerWorker + (cfg.dop - 1) * cfg.exchangeWorkPerWorker) :=
+      Nat.mul_le_mul_left _ (by omega)
+    have h2 : rw.bytes * r.bytes ≤ rw.bytes * (r.bytes + (cfg.dop - 1) * cfg.exchangeBytesPerWorker) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h3 : rw.peakMemory * r.peakMemory ≤ rw.peakMemory * (r.peakMemory + (cfg.dop - 1) * cfg.exchangeBytesPerWorker) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    have h4 : rw.startup * r.startup ≤ rw.startup * (r.startup + (cfg.dop - 1) * cfg.startupPerWorker) :=
+      Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+    omega
+
+/-- Guarded DOP selection against a memory grant: chooses the lowest-latency DOP in
+    `[minDop, maxDop]` whose post-DOP peak memory fits inside `g.grantBytes`. -/
+def DOPFeedback.guardedForGrant (fb : DOPFeedback) (r : ResourceVector) (g : MemoryGrant) :
+    DOPConfig :=
+  { dop := fb.choose r (some g.grantBytes)
+    startupPerWorker := fb.startupPerWorker
+    exchangeWorkPerWorker := fb.exchangeWorkPerWorker
+    exchangeBytesPerWorker := fb.exchangeBytesPerWorker }
+
+/-- Spill-avoidance theorem for guarded parallelism: whenever `minDop` fits inside `g.grantBytes`,
+    applying the guarded DOP followed by `applyMemoryGrant g` incurs zero additional spill. -/
+theorem DOPFeedback.guardedForGrant_no_spill (fb : DOPFeedback) (r : ResourceVector)
+    (g : MemoryGrant) (hmin : (fb.eval r fb.minDop).peakMemory ≤ g.grantBytes) :
+    applyMemoryGrant g (applyDOP (fb.guardedForGrant r g) r) =
+      applyDOP (fb.guardedForGrant r g) r := by
+  apply applyMemoryGrant_no_spill
+  exact fb.choose_mem_feasible r g.grantBytes hmin
+
 end SummonDB.Cost

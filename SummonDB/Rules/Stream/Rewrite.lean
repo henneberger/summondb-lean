@@ -104,6 +104,7 @@ def calcTrivialRule : Expansion where
             | nil => rfl
             | cons r rs ih => simp [test, Pred.eval, Truth.accept, ih]
           rw [hf]
+          rfl
         | false => rfl
       | _ => rfl
     | _ => rfl

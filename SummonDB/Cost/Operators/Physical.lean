@@ -241,4 +241,108 @@ theorem indexLookupJoinResources_mono_weights {w₁ w₂ : Weights} (hw : Weight
   exact ⟨hprobe, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
          Nat.le_refl _, Nat.le_refl _, Nat.add_le_add_left hprobe l, Nat.le_refl _, Nat.le_refl _⟩
 
+/-!
+## Storage Access & Columnar Cost Constructors (Interface for Owner 13)
+
+Pure `Cost`-layer resource constructors for storage pruning, dictionary-encoded scans,
+metadata-only aggregation, and late-materialization fetches. Imports no execution or
+storage modules.
+-/
+
+/-- Pruned segment/block scan resources: checks zone-map/bloom metadata across `totalSegments`
+    and sequentially scans only `liveRows` surviving rows (skipping pruned segments). -/
+def prunedSegmentScanResources (w : Weights) (sz : RowSizing)
+    (totalSegments liveRows : Nat) (metaWorkPerSegment : Nat := 1) : ResourceVector :=
+  let metaWork := totalSegments * metaWorkPerSegment * w.scalar
+  let scanWork := liveRows * w.scan
+  let b := liveRows * sz.rowBytes
+  let io := ceilDiv b (max 1 sz.pageBytes)
+  { work := metaWork + scanWork
+    seqIO := io
+    bytes := b
+    peakMemory := if liveRows = 0 then 0 else sz.pageBytes
+    latency := metaWork + scanWork + io }
+
+/-- Dictionary-encoded columnar scan resources: scans `rows` integer dictionary codes of width
+    `codeBytes` (default 4 bytes) instead of full `sz.rowBytes`. -/
+def dictEncodedScanResources (w : Weights) (sz : RowSizing)
+    (rows : Nat) (codeBytes : Nat := 4) : ResourceVector :=
+  let work := rows * w.scan
+  let b := rows * codeBytes
+  let io := ceilDiv b (max 1 sz.pageBytes)
+  { work := work
+    seqIO := io
+    bytes := b
+    peakMemory := if rows = 0 then 0 else sz.pageBytes
+    latency := work + io }
+
+/-- Metadata-only aggregation resources (`COUNT(*)`, `MIN`, `MAX` answered from `segments`
+    zone-map headers with zero data-page I/O). -/
+def metadataOnlyAggResources (w : Weights) (sz : RowSizing) (segments : Nat) : ResourceVector :=
+  let work := segments * w.scalar
+  let b := segments * sz.hashEntryBytes
+  { work := work
+    bytes := b
+    peakMemory := if segments = 0 then 0 else sz.hashEntryBytes
+    latency := work }
+
+/-- Late-materialization columnar fetch: scans narrow filter column (`filterColBytes`) over
+    `inputRows` and fetches wide payload (`payloadBytes`) only for `matchedRows`. -/
+def lateMatFetchResources (w : Weights) (sz : RowSizing)
+    (inputRows matchedRows filterColBytes payloadBytes : Nat) : ResourceVector :=
+  let filterBytes := inputRows * filterColBytes
+  let filterIO := ceilDiv filterBytes (max 1 sz.pageBytes)
+  let fetchBytes := matchedRows * payloadBytes
+  let work := inputRows * w.scalar + matchedRows * w.scan
+  { work := work
+    seqIO := filterIO
+    randIO := matchedRows
+    bytes := filterBytes + fetchBytes
+    peakMemory := if inputRows = 0 && matchedRows = 0 then 0 else sz.pageBytes
+    latency := work + filterIO + matchedRows }
+
+/-- Monotonicity of `prunedSegmentScanResources` in `liveRows` (fewer surviving rows never cost more). -/
+theorem prunedSegmentScan_mono_liveRows (w : Weights) (sz : RowSizing)
+    (totalSegments metaWorkPerSegment : Nat) {r₁ r₂ : Nat} (h : r₁ ≤ r₂) :
+    prunedSegmentScanResources w sz totalSegments r₁ metaWorkPerSegment ≤
+      prunedSegmentScanResources w sz totalSegments r₂ metaWorkPerSegment := by
+  unfold prunedSegmentScanResources
+  have hwork : r₁ * w.scan ≤ r₂ * w.scan := Nat.mul_le_mul_right _ h
+  have hb : r₁ * sz.rowBytes ≤ r₂ * sz.rowBytes := Nat.mul_le_mul_right _ h
+  have hio : ceilDiv (r₁ * sz.rowBytes) (max 1 sz.pageBytes) ≤
+      ceilDiv (r₂ * sz.rowBytes) (max 1 sz.pageBytes) := ceilDiv_mono_left hb
+  refine ⟨Nat.add_le_add_left hwork _, hio, Nat.le_refl _, hb, ?_,
+          Nat.le_refl _, Nat.le_refl _, ?_, Nat.le_refl _, Nat.le_refl _⟩
+  · dsimp only
+    by_cases hr1 : r₁ = 0
+    · simp [hr1]
+    · have hr2 : r₂ ≠ 0 := by omega
+      simp [hr1, hr2]
+  · dsimp only; omega
+
+/-- Monotonicity of `prunedSegmentScanResources` in `Weights`. -/
+theorem prunedSegmentScan_mono_weights {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
+    (sz : RowSizing) (totalSegments liveRows metaWorkPerSegment : Nat) :
+    prunedSegmentScanResources w₁ sz totalSegments liveRows metaWorkPerSegment ≤
+      prunedSegmentScanResources w₂ sz totalSegments liveRows metaWorkPerSegment := by
+  rcases hw with ⟨hscan, hscal, _, _⟩
+  unfold prunedSegmentScanResources
+  have hm := Nat.mul_le_mul_left (totalSegments * metaWorkPerSegment) hscal
+  have hs := Nat.mul_le_mul_left liveRows hscan
+  exact ⟨Nat.add_le_add hm hs, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
+         Nat.le_refl _, Nat.le_refl _,
+         Nat.add_le_add_right (Nat.add_le_add hm hs) _, Nat.le_refl _, Nat.le_refl _⟩
+
+/-- Dictionary-encoded scan componentwise dominates full-width sequential scan whenever
+    `codeBytes ≤ sz.rowBytes`. -/
+theorem dictEncodedScan_le_seqScan (w : Weights) (sz : RowSizing) (rows codeBytes : Nat)
+    (hc : codeBytes ≤ sz.rowBytes) :
+    dictEncodedScanResources w sz rows codeBytes ≤ seqScanResources w sz rows := by
+  unfold dictEncodedScanResources seqScanResources
+  have hb : rows * codeBytes ≤ rows * sz.rowBytes := Nat.mul_le_mul_left rows hc
+  have hio : ceilDiv (rows * codeBytes) (max 1 sz.pageBytes) ≤
+      ceilDiv (rows * sz.rowBytes) (max 1 sz.pageBytes) := ceilDiv_mono_left hb
+  exact ⟨Nat.le_refl _, hio, Nat.le_refl _, hb, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
+         Nat.add_le_add_left hio _, Nat.le_refl _, Nat.le_refl _⟩
+
 end SummonDB.Cost

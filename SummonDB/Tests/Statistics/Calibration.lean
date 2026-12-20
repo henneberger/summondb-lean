@@ -292,4 +292,81 @@ private def repeatedGraph : MultiRoot :=
 
 #guard (repeatedGraph.eval primaryDB).map List.length == [15, 20, 15]
 
+/-! ## 8. Tied Buckets, Sampled vs Certified Bounds, Stale Snapshots, and Multi-Stage DAG Tracing -/
+
+private def tiedAllNums : List ℚ := List.replicate 8 (5 : ℚ)
+private def tiedTwoNums : List ℚ := (List.replicate 4 (1 : ℚ)) ++ (List.replicate 4 (5 : ℚ))
+
+private def hWidthTiedAll := buildEquiWidth tiedAllNums 4
+private def hDepthTiedAll := buildEquiDepth tiedAllNums 4
+private def hDepthTiedTwo := buildEquiDepth tiedTwoNums 4
+
+-- Frequency conservation & tied-bucket exactness
+#guard (hWidthTiedAll.buckets.map (·.count)).sum == 8
+#guard (hDepthTiedAll.buckets.map (·.count)).sum == 8
+#guard hWidthTiedAll.eqLower 5 == 8 && hWidthTiedAll.eqUpper 5 == 8
+#guard hDepthTiedAll.eqLower 5 == 8 && hDepthTiedAll.eqUpper 5 == 8
+#guard (hDepthTiedTwo.buckets.map (·.count)).sum == 8
+#guard tiedTwoNums.dedup.length ≤ (hDepthTiedTwo.buckets.map (·.distinct)).sum
+#guard (hDepthTiedTwo.buckets.map (·.distinct)).sum ≤ tiedTwoNums.length
+
+-- Sampled vs certified bounds
+private def dSampledSkew := collectSampledColumnDistribution (skewedTable.take 5) 20 0 4 2 0
+#guard dSampledSkew.provenance.isSampled == true
+#guard dSampledSkew.provenance.isExactFresh == false
+#guard (dSampledSkew.filterGtInterval 2).lower == 0 && (dSampledSkew.filterGtInterval 2).upper == 20
+
+-- Stale snapshots across column, composite, index, feedback, and secondary providers
+private def staleComp := { cdCorr with provenance := { cdCorr.provenance with stale := true } }
+private def staleIdx := { idxSkew with provenance := { idxSkew.provenance with stale := true } }
+#guard staleComp.provenance.isExactFresh == false
+#guard (staleComp.conjEqInterval 1 10).lower == 0 && (staleComp.conjEqInterval 1 10).upper == 20
+#guard estimateRangesWithDive (some staleIdx) dSkewed [.eq 1] 2 ==
+  estimateRangesWithDive none dSkewed [.eq 1] 2
+
+-- Closed-range (`between`) index dive through standardRangeSupport + StatsProvider
+private def betweenPred : Pred :=
+  .and (.neg (.gt (.lit (.num 2)) (.col 0))) (.neg (.gt (.col 0) (.lit (.num 5))))
+private def actSkewBetween := (skewedTable.filter (test betweenPred)).length
+#guard supReg.deriveRange? betweenPred == some (0, .between 2 5)
+#guard provider.filterInterval "skewed" betweenPred == CardInterval.exact actSkewBetween
+#guard actSkewBetween == 4
+
+-- Secondary provenance preservation & table-function support hook
+private def secWithProv : SecondaryStatsProvider where
+  active s := s == "skewed" || s == "stale_tbl"
+  fresh s := s == "skewed"
+  provenance s := if s == "skewed" then { method := .exact, epoch := 7, stale := false }
+                  else { method := .synthetic, epoch := 0, stale := true }
+  rowCountHook s := if s == "skewed" then some 20 else none
+
+#guard (secWithProv.effectiveProvenance "skewed" { method := .exact, epoch := 0, stale := false }).epoch == 7
+#guard (secWithProv.effectiveProvenance "stale_tbl" { method := .exact, epoch := 3, stale := false }).epoch == 3
+
+-- Multi-stage DAG alias propagation (`scan -> project -> filter`) + missing-stats fallback
+private def mixedDB : DB := fun n => if n == "mixed" then mixedTable else []
+private def mixedProv : StatsProvider := StatsProvider.ofDB mixedDB ["mixed"] 4 2 0
+private def aliasDag : Graph :=
+  [.filter (.eq (.col 0) (.lit 200)) 0,
+   .project [.col 1, .col 0] 0,
+   .scan "mixed"]
+private def tracedAlias := mixedProv.traceSummaries (fun _ => 2) aliasDag
+private def evalAlias := tables mixedDB aliasDag
+
+-- Stage-by-stage estimated vs observed cardinalities:
+-- scan ("mixed"): est=6, obs=6; project ([col 1, col 0]): est=6, obs=6; filter (alias0 = 200): est=1, obs=2
+#guard (read tracedAlias 2).rowCount == 6 && (read evalAlias 2).length == 6
+#guard (read tracedAlias 1).rowCount == 6 && (read evalAlias 1).length == 6
+#guard (read tracedAlias 1).col 0 == ColumnSummary.ofTable mixedTable 1 0
+#guard (read tracedAlias 0).rowCount == 1 && (read evalAlias 0).length == 2
+-- Fallback path for missing table ("missing"): base rows = 0, unknownFallback preserves MassConserved
+private def fallbackDag : Graph := [.filter (.eq (.col 0) (.lit 1)) 0, .scan "missing"]
+private def tracedFallback := mixedProv.traceSummaries (fun _ => 2) fallbackDag
+#guard (read tracedFallback 1).rowCount == 0 && (read tracedFallback 0).rowCount == 0
+
+-- Feedback legality non-interference: adversarial observation cannot change certified bounds
+private def advFb := FeedbackStore.empty.record "skewed" (.eq (.col 0) (.lit 1)) 999999
+private def advProv := { provider with feedback := advFb }
+#guard (advProv.filterInterval "skewed" (.eq (.col 0) (.lit 1))) == CardInterval.exact 15
+
 end SummonDB.Tests.Statistics.Calibration
