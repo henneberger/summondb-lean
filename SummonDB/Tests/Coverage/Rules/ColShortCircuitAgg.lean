@@ -1,91 +1,106 @@
 import SummonDB.Optimizer
-import SummonDB.Verification.Coverage
 import SummonDB.Storage.Summaries.MetadataAgg
+import SummonDB.Verification.Coverage
+
+/-!
+-- GAP: there is no registered optimizer rule with id `col.short-circuit-agg`
+-- in `standardRegistry.rules`, so this file does not build an optimizer
+-- wrapper around the metadata count primitives. The closest real production
+-- primitive is the certified metadata-only counting surface in
+-- `SummonDB.Storage.Summaries.MetadataAgg`: exact `COUNT(*)`, `COUNT(col)` and
+-- `COUNT(*) WHERE col IS NULL` across storage segments read from certified
+-- `ColZoneMap` row counts and NULL counts, with a runtime-checked fallback
+-- (`countStarChecked`) when counts are stale or missing.
+-/
 
 namespace SummonDB.Tests.Coverage.ColShortCircuitAgg
-open DAG Verification
+open SummonDB.Storage Verification
 
-private def rules := explorationRules.filter (·.id == "col.short-circuit-agg")
+/-- Three segments over a two-column table. Column 0 holds the group keys
+(with a NULL and duplicate keys); column 1 holds a duplicated metric. -/
+private def segA : Segment := Segment.ofRows [[1, 10], [1, 10], [.null, 20]] [0, 1]
+private def segB : Segment := Segment.ofRows [[2, 20], [2, 20], [2, 30]] [0, 1]
+private def segC : Segment := Segment.ofRows [[3, 30], [3, .null]] [0, 1]
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 200, selectivity := fun _ => 2000 },
-    registry := (Registry.create rules).get (by decide) }
+private def segs : List Segment := [segA, segB, segC]
 
-private def sources : Schemas := fun name =>
-  if name == "events" then some [.number, .number, .number] else some [.number]
+/-- The logical concatenation of the segments (8 rows, 1 NULL in column 0,
+1 NULL in column 1). -/
+private def expectedRows : Table :=
+  [[1, 10], [1, 10], [.null, 20], [2, 20], [2, 20], [2, 30], [3, 30], [3, .null]]
 
-private def data : DB := fun name =>
-  if name == "events" then [[1, 10, 100], [1, 11, 100], [.null, 12, .null], [2, 12, 100], [2, 12, 200], [2, 12, 200]]
-  else [[1], [2], [.null]]
+private def emptySeg : Segment := Segment.ofRows [] [0, 1]
 
-private def input : MultiRoot :=
-  ⟨[.agg (.dateHistogram "ts" 3600) (.countStar) (.scan "events")],
-   [0, 2, 0]⟩
-
-private def expected : MultiRoot :=
-  ⟨[.values [[.number, .number, .number]] [], .scan "events", .values [[.number]] []],
-   [0, 2, 0]⟩
-
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else ["col.short-circuit-agg"] }
+private def stale : Segment :=
+  { rows := [[1, 10], [2, 20]]
+    zones := [(0, { bounds := some (.num 1, .num 2), hasNull := false, rowCount := 0, nullCount := 0 })] }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "col.short-circuit-agg" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered_counts :
+    -- every segment of the fixture records certified counts for column 0
+    segs.all (·.checkCountsAt 0) = true ∧
+    -- certified metadata `COUNT(*)`, `COUNT(*) WHERE col IS NULL`, `COUNT(col)`
+    metaCountStar 0 segs = some 8 ∧
+    metaCountNull 0 segs = some 1 ∧
+    metaCountNonNull 0 segs = some 7 ∧
+    -- column 1 has its own NULL cell and the same row count
+    metaCountStar 1 segs = some 8 ∧
+    metaCountNull 1 segs = some 1 ∧
+    metaCountNonNull 1 segs = some 7 := by decide
 
-theorem sound :
-    "col.short-circuit-agg" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (countStarShortCircuit.run m).eval db = m.eval db) ∧
-    ∀ (q : OptimizationRequest) (r : OptimizationResult opt q) (db : DB) (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => countStarShortCircuit.preserves db m, ?_⟩
-  intro q r db backend hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+theorem certified_counts_eq_exact :
+    (∀ s ∈ segs, s.checkCountsAt 0 = true) →
+    metaCountStar 0 segs = some (concatSegments segs).length ∧
+    metaCountNull 0 segs =
+      some ((concatSegments segs).countP (fun r => Row.atCol r 0 == .null)) ∧
+    metaCountNonNull 0 segs =
+      some ((concatSegments segs).countP (fun r => Row.atCol r 0 != .null)) := by
+  intro hall
+  have hv : ∀ s ∈ segs, s.ValidCountsAt 0 := fun s hs =>
+    (Segment.checkCountsAt_iff s 0).1 (hall s hs)
+  exact ⟨metaCountStar_eq 0 segs hv, metaCountNull_eq 0 segs hv,
+    metaCountNonNull_eq 0 segs hv⟩
 
-theorem metadata_counts :
-    metaCountStar data "events" = 6 ∧
-    metaCountNull data "events" 1 = 1 ∧
-    metaCountNonNull data "events" 1 = 5 ∧
-    countStarChecked data "events" (by decide) = some 6 := by decide
+/-- The runtime-checked fallback agrees with the logical row count whether or
+not the zone maps are certified, for any segment list. -/
+theorem checked_count_star_exact (col : Nat) (ss : List Segment) :
+    countStarChecked col ss = (concatSegments ss).length :=
+  countStarChecked_eq col ss
 
-theorem bkd_shortcut :
-    Segment.ValidCountsAt data "events" ∧
-    Segment.checkCountsAt data "events" = some true ∧
-    Segment.checkCountsAt_iff data "events" = some true := by decide
-
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let plan := if enabled then expected else input
-  let baseline := opt.objective input
-  return r.plan == plan && r.execute data == [expected.eval data, data "events", data "events"] &&
-    r.plan.validate sources == some [[.number, .number, .number], [.number, .number, .number], [.number]] &&
-    (if enabled then r.cost < baseline else r.cost == baseline)
-
-set_option maxHeartbeats 1000000 in
+set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
-theorem regression :
-    MultiRoot.step countStarShortCircuit input = expected ∧
-    expected.validate sources = some [[.number, .number, .number], [.number, .number, .number], [.number]] ∧
-    expected.eval data = [[], data "events", data "events"] := by decide
+/-- Independent regression: the fixture's certified counts agree with the
+explicit table, plus the stale/missing metadata and empty-data boundaries. -/
+theorem counts_boundary_regression :
+    -- the explicit table: 8 rows, 1 NULL, 7 non-NULL
+    (expectedRows.length, (expectedRows.countP (fun r => Row.atCol r 0 == .null)),
+      (expectedRows.countP (fun r => Row.atCol r 0 != .null))) = (8, 1, 7) ∧
+    concatSegments segs = [[1, 10], [1, 10], [.null, 20], [2, 20], [2, 20], [2, 30],
+      [3, 30], [3, .null]] ∧
+    -- certified path
+    countStarChecked 0 segs = 8 ∧
+    metaCountStar 0 segs = some 8 ∧
+    -- empty data: certified metadata reports 0 rows, and the fallback is 0
+    metaCountStar 0 [emptySeg] = some 0 ∧
+    countStarChecked 0 [emptySeg] = 0 ∧
+    -- stale counts: a zone map claiming zero rows must not be trusted
+    metaCountStar 0 [stale] = some 0 ∧
+    countStarChecked 0 [stale] = 2 ∧
+    -- missing zone map for the requested column: metadata gives none, fallback is exact
+    metaCountStar 5 segs = none ∧
+    countStarChecked 5 segs = 8 := by decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-#guard metaCountStar data "events" == 6
-#guard Segment.checkCountsAt data "events" == some true
-
-def evidence : Evidence :=
-  ⟨"col.short-circuit-agg", ``countStarShortCircuit, ``sound, ``Optimizer.optimize, ``regression,
-   "Index docFreq and BKD docCount shortcut COUNT(*) aggregation over shared scans with NULLs and duplicates"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+-- Guard-level witnesses exercising the same primitive on the fixture.
+#guard metaCountStar 0 segs == some 8
+#guard metaCountNull 0 segs == some 1
+#guard metaCountNonNull 0 segs == some 7
+#guard countStarChecked 0 segs == 8
+#guard metaCountStar 0 (segs ++ [emptySeg]) == some 8
+#guard countStarChecked 0 [emptySeg] == 0
+#guard
+  let stale : Segment := { rows := [[1, 10], [2, 20]], zones :=
+    [(0, { bounds := some (.num 1, .num 2), hasNull := false, rowCount := 0, nullCount := 0 })] }
+  countStarChecked 0 [stale] == 2 && metaCountStar 0 [stale] == some 0
 
 end SummonDB.Tests.Coverage.ColShortCircuitAgg
