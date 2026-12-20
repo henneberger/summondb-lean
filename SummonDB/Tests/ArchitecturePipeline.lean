@@ -1,3 +1,10 @@
+import SummonDB.Tests.Integration.Topics.Exclusion
+import SummonDB.Tests.Integration.Topics.Self
+import SummonDB.Tests.Integration.Topics.Literals
+import SummonDB.Tests.Integration.Topics.Cycle
+import SummonDB.Tests.Integration.Topics.Prune
+import SummonDB.Tests.Integration.Topics.Flatten
+import SummonDB.Tests.Integration.Topics.Shuffle
 import SummonDB.Tests.Integration.Analytical
 import SummonDB.Tests.Integration.Recursive
 import SummonDB.Tests.Integration.Relational
@@ -57,7 +64,11 @@ private def counted : Graph :=
   [.aggregate (globalGroup [.count]) 0, .sort [{col := 0}] 0 none 0, .scan "items"]
 
 private def witnesses : List (String × Graph) :=
-  [("expr.cse", [.project [double, .col 0, double] 0, .scan "items"]),
+  [("expr.in-list", [.join .semi (.eq (.col 0) (.col 1)) 0 1, .values [.number] [[1],[1],[.null],[2]],
+      .values [.number] [[1],[1],[.null]]]),
+   ("expr.or-to-saop", [.filter (.or (.eq (.col 0) (.lit 1)) (.eq (.col 0) (.lit 2))) 0,
+      .values [.number] [[1],[1],[.null],[2]]]),
+   ("expr.cse", [.project [double, .col 0, double] 0, .scan "items"]),
    ("scalar.normalize", [.filter (.and (.const true) (.const true)) 0, .scan "items"]),
    ("predicate.empty", [.filter .unknown 0, .scan "items"]),
    ("aggregate.reduce", counted),
@@ -72,8 +83,22 @@ private def witnesses : List (String × Graph) :=
    ("setop.factor-union", [.union true 0 1, .project [double] 1, .project [double] 1,
      .scan "items", .scan "right"])]
 
+#guard checkWitness ShuffleWitness
+
+#guard checkWitness FlattenWitness
+
+#guard checkWitness PruneWitness
+
+#guard checkWitness CycleWitness
+
+#guard checkWitness LiteralsWitness
+
+#guard checkWitness SelfWitness
+
+#guard checkWitness ExclusionWitness
+
 def allWitnesses : List Witness :=
-  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++ relational ++ analytical ++ recursiveCases
+  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++ relational ++ analytical ++ recursiveCases ++ [ExclusionWitness] ++ [SelfWitness] ++ [LiteralsWitness] ++ [CycleWitness] ++ [PruneWitness] ++ [FlattenWitness] ++ [ShuffleWitness]
 
 #guard allWitnesses.length == standardRegistry.rules.length
 #guard standardRegistry.rules.all fun r => allWitnesses.any (·.id == r.id)

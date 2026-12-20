@@ -345,8 +345,8 @@ open Lean in
 run_cmd do
   let allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
   let checkedDecls : List Name :=
-    [ `SummonDB.Rules.Graph.Pruning.exprUnshiftCols_eval,
-      `SummonDB.Rules.Graph.Pruning.predUnshiftCols_eval,
+    [ `SummonDB.exprUnshiftCols_eval,
+      `SummonDB.predUnshiftCols_eval,
       `SummonDB.Rules.Graph.Pruning.splitEdgeConjuncts_test,
       `SummonDB.Rules.Graph.Pruning.iterateRows_go_congr_width,
       `SummonDB.Rules.Graph.Pruning.iteration_run_transition_prune,

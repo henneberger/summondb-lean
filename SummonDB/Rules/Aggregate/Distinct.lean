@@ -2,6 +2,7 @@ import SummonDB.Rules.Aggregate.UnionPushdown
 import SummonDB.Semantics.Laws.Projection
 import SummonDB.Metadata.Facts
 import SummonDB.Metadata.Width
+import SummonDB.Semantics.Refinement.Sets
 
 namespace SummonDB.DAG
 
@@ -78,5 +79,75 @@ def groupElimRule : Expansion where
         · rfl
       · rfl
     | _ => rfl
+
+private theorem distinct_semi (k : JoinKind) (hk : k = .semi ∨ k = .anti)
+    (p : Pred) (l r : Table) (w : Nat) (hn : w ≠ 0) (hw : ∀ x ∈ l, List.length x = w) :
+    (distinctGroup w).run (joinRows k p l r) =
+      joinRows k p ((distinctGroup w).run l) r := by
+  have hf (q : Row → Bool) : ∀ x ∈ l.filter q, List.length x = w :=
+    fun x hx => hw x (List.mem_filter.mp hx).1
+  rw [distinctGroup_sound w l hn hw]
+  rcases hk with rfl | rfl <;>
+    simp only [joinRows, distinctGroup_sound w _ hn (hf _), FilterLaws.filter_eraseDups]
+
+def eagerDistinctRule : Expansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match prior g i with
+      | .join k p a b =>
+        match widthAt g a with
+        | some w =>
+          if (k = .semi ∨ k = .anti) ∧ w ≠ 0 ∧ spec = distinctGroup w then
+            ⟨[.join k p 0 (b+1), .aggregate spec a], 0⟩
+          else .keep n
+        | none => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next spec i =>
+      split
+      · next k p a b hi =>
+        split
+        · next w hw =>
+          split
+          · next h =>
+            simp only [Node.exec, ← prior_exec db g i, hi, h.2.2]
+            exact (distinct_semi k h.1 p _ _ w h.2.1
+              (rowWidthProperty.correct db trivial g a w hw)).symm
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+
+def pullupDistinctRule : Expansion where
+  apply g n := match n with
+    | .join k p i j =>
+      match prior g i with
+      | .aggregate spec a =>
+        match widthAt g a with
+        | some w =>
+          if (k = .semi ∨ k = .anti) ∧ w ≠ 0 ∧ spec = distinctGroup w then
+            ⟨[.aggregate spec 0, .join k p a j], 0⟩
+          else .keep n
+        | none => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next k p i j =>
+      split
+      · next spec a hi =>
+        split
+        · next w hw =>
+          split
+          · next h =>
+            simp only [Node.exec, ← prior_exec db g i, hi, h.2.2]
+            exact distinct_semi k h.1 p _ _ w h.2.1
+              (rowWidthProperty.correct db trivial g a w hw)
+          · rfl
+        · rfl
+      · rfl
+    · rfl
 
 end SummonDB.DAG

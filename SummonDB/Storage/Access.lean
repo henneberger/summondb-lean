@@ -1,3 +1,4 @@
+import SummonDB.Storage.RowIds
 import SummonDB.Storage.Columnar.Capability
 import SummonDB.Storage.Encoding.Dictionary
 import SummonDB.Storage.Encoding.RLE
@@ -29,6 +30,7 @@ def lookupMask {rows : Table} (index : BitmapLookup rows) (p : Pred) :
 def unaryRows (cells : List Cell) : Table := cells.map (fun c => [c])
 
 inductive FilterAccess (rows : Table) where
+  | postings (pages : List PostingPage) (covers : pages.flatMap PostingPage.rows = rows)
   | dictionary (dc : DictColumn) (valid : dc.ValidCodes) (covers : unaryRows dc.decodeAll = rows)
   | runs (rs : RleColumn) (covers : unaryRows (RleColumn.expand rs) = rows)
   | indexed (lookup : BitmapLookup rows)
@@ -37,6 +39,7 @@ inductive FilterAccess (rows : Table) where
 
 def FilterAccess.selectRows {rows : Table} (a : FilterAccess rows) (p : Pred) : Table :=
   match a with
+  | .postings pages _ => pages.flatMap (·.scan p)
   | .dictionary dc _ _ => applyBitmap (dc.filterMask (fun c => test p [c])) rows
   | .runs rs _ => unaryRows (RleColumn.expand (RleColumn.rleFilter (fun c => test p [c]) rs))
   | .indexed lookup =>
@@ -50,6 +53,9 @@ def FilterAccess.selectRows {rows : Table} (a : FilterAccess rows) (p : Pred) : 
 theorem FilterAccess.correct {rows : Table} (a : FilterAccess rows) (p : Pred) :
     a.selectRows p = rows.filter (test p) := by
   cases a with
+  | postings pages covers =>
+    subst rows
+    simp only [selectRows, PostingPage.scan_correct, List.filter_flatMap]
   | dictionary dc valid covers =>
     subst rows
     simp only [selectRows, DictColumn.filterMask_eq_map _ _ valid]
@@ -71,6 +77,51 @@ theorem FilterAccess.correct {rows : Table} (a : FilterAccess rows) (p : Pred) :
     | some mask =>
       simpa [mask.property] using deleteVectorPush_eq deleted p base
 
+private theorem maskCount (rows : Table) (p : Pred) :
+    popcount (bitmapOfPred p rows) = (rows.filter (test p)).length := by
+  rw [popcount_eq_applyBitmap_length _ rows (by simp [bitmapOfPred]), applyBitmap_ofPred]
+
+def countIndexed {rows : Table} (index : BitmapLookup rows) (p : Pred) :
+    Option { n : Nat // n = (rows.filter (test p)).length } :=
+  match p with
+  | .or a b => do
+    let l ← lookupMask index a
+    let r ← lookupMask index b
+    return ⟨popcount l.val + popcount r.val - popcount (bitmapAnd l.val r.val), by
+      have h := popcount_inclusion_exclusion l.val r.val (by
+        rw [l.property, r.property]; simp [bitmapOfPred])
+      rw [← h, Nat.add_sub_cancel, l.property, r.property, bitmapOr_ofPred, maskCount]⟩
+  | pred => do
+    let m ← lookupMask index pred
+    return ⟨popcount m.val, by rw [m.property, maskCount]⟩
+
+def FilterAccess.countWhere {rows : Table} (access : FilterAccess rows) (p : Pred) :
+    Option { n : Nat // n = (rows.filter (test p)).length } :=
+  match access with
+  | .postings pages covers =>
+    some ⟨(pages.map (·.count p)).sum, by rw [countPages, covers]⟩
+  | .dictionary dc valid covers =>
+    some ⟨popcount (dc.filterMask (fun c => test p [c])), by
+      rw [← maskCount, ← covers, DictColumn.filterMask_eq_map _ _ valid]
+      simp [unaryRows, bitmapOfPred, Function.comp_def]⟩
+  | .runs rs covers =>
+    some ⟨RleColumn.logicalLength (RleColumn.rleFilter (fun c => test p [c]) rs), by
+      rw [← covers, RleColumn.logicalLength_eq, RleColumn.rleFilter_expand]
+      simp [unaryRows, List.filter_map, Function.comp_def]⟩
+  | .indexed lookup => countIndexed lookup p
+  | .live .. => none
+
+def countFromIndex (encoded : (t : Table) → Option (FilterAccess t)) (spec : Grouping)
+    (rows : Table) : Option { t : Table // t = spec.run rows } :=
+  match spec with
+  | ⟨[], none, [⟨.count, false, p, []⟩]⟩ => do
+    let access ← encoded rows
+    let n ← access.countWhere p
+    return ⟨[[.num n.val]], by
+      rw [n.property]
+      simp [Grouping.run, project, AggCall.run, orderRows, Aggregate.eval, count]⟩
+  | _ => none
+
 abbrev CountsProvider :=
   (rows : Table) → (col : Nat) → Option {ss : List Segment //
     concatSegments ss = rows ∧ ∀ s ∈ ss, s.ValidCountsAt col}
@@ -79,7 +130,7 @@ def metadataAggregate (provider : CountsProvider) (spec : Grouping) (rows : Tabl
   match spec with
   | ⟨[], none, [⟨.count, false, .const true, []⟩]⟩ =>
     match provider rows 0 with
-    | some ss => [[.num ((metaCountStar 0 ss.val).getD rows.length)]]
+    | some ss => [[.num ((metaCountStar 0 ss.val).getD 0)]]
     | none => spec.run rows
   | ⟨[], none, [⟨.countExpr (.col i), false, .const true, []⟩]⟩ =>
     match provider rows i with

@@ -79,7 +79,9 @@ def metadataCountRule : Expansion where
             (cardBounds_sound .none db (TableBounds.holds_none db) g i)
           change [[Cell.num count]] = (globalGroup [.count]).run (read (tables db g) i)
           have ht (r : Row) : test (.const true) r = true := rfl
-          simp [globalGroup, scalarColumns, AggCall.run, orderRows, ht,
+          have hf (t : Table) : t.filter (test (.const true)) = t :=
+            List.filter_eq_self.mpr fun r _ => ht r
+          simp [globalGroup, scalarColumns, AggCall.run, orderRows, hf,
             Aggregate.eval, SummonDB.count, he]
         · rfl
       · rfl

@@ -67,4 +67,41 @@ private def refuses (id : String) (graph : Graph) : Bool := Id.run do
 #guard checkWitness {id := "setop.union-distinct", roots := [0, 1, 0], graph :=
   [.union false 0 1, .values [.number] [[1], [.null]], .values [.number] [[2]]]}
 
+#guard checkWitness { id := "agg.groupby-reorder", roots := [0, 1, 0], sources := analyticalSources,
+                      db := analyticalDB, graph := [.aggregate {keys := [.col 1, .col 0], calls := []} 0,
+    .sort [{col := 0}] 0 none 0, .scan "left"]}
+#guard checkWitness {id := "setop.intersect-except-join", roots := [0, 1, 0], graph :=
+  [.intersect false 0 1, .values [.number] [[1],[.null],[.null]], .values [.number] [[.null]]]}
+#guard refuses "setop.intersect-except-join"
+  [.intersect true 0 1, .values [.number] [[1],[1]], .values [.number] [[1]]]
+#guard refuses "agg.groupby-reduce"
+  [.aggregate {keys := [.col 0,.col 0], sets := some [[0],[1]], calls := []} 0, .scan "nums"]
+#guard refuses "agg.two-phase"
+  [.aggregate (globalGroup [.avg (.col 0)]) 0, .exchange .single 0, .union true 0 1,
+   .scan "left", .scan "right"]
+#guard refuses "agg.minmax-index" [.aggregate (globalGroup [.count]) 0, .scan "nums"]
+#guard refuses "agg.scalar-aggregate-merge"
+  [.join .inner (.const true) 0 1, .aggregate (globalGroup [.count]) 1,
+   .aggregate (globalGroup [.count]) 1, .scan "left", .scan "right"]
+#guard refuses "agg.state-class-split" [.aggregate (globalGroup [.count,.sum (.col 0)]) 0,
+  .scan "nums"]
+#guard refuses "agg.grouping-sets" [.aggregate (globalGroup [.count]) 0, .scan "nums"]
+#guard refuses "sort.topk-repartition-pushdown"
+  [.sort [{col := 0}] 0 none 0, .exchange (.hash [0]) 0, .scan "nums"]
+#guard refuses "sort.order-preserving-variants"
+  [.sort [{col := 0}] 0 (some 1) 0, .exchange .single 0, .scan "nums"]
+#guard refuses "agg.eager" [.aggregate (distinctGroup 1) 0, .join .inner (.const true) 0 1,
+  .project [.col 0] 1, .project [.col 0] 0, .scan "nums"]
+#guard refuses "agg.pullup" [.join .inner (.const true) 0 2, .aggregate (distinctGroup 1) 0,
+  .project [.col 0] 0, .scan "nums"]
+
+#guard refuses "win.topn"
+  [.filter (.eq (.col 1) (.lit (.num 1))) 0,
+   .window {partitionBy := [0], functions := [.rowNumber]} 0,
+   .project [.col 0] 0, .scan "nums"]
+#guard refuses "win.topn"
+  [.filter (.eq (.col 1) (.lit (.num 1))) 0,
+   .window {order := [{col := 0}], functions := [.rank]} 0,
+   .project [.col 0] 0, .scan "nums"]
+
 end SummonDB.Tests.Integration

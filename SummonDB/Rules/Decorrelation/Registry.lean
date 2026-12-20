@@ -1,6 +1,8 @@
+import SummonDB.Rules.Decorrelation.Domain
+import SummonDB.Rules.Decorrelation.Strategies
 import SummonDB.Rules.Decorrelation.Semi
 import SummonDB.Rewrite.Registry.Core
-import SummonDB.Rules.Decorrelation.Exists
+import SummonDB.Rules.Decorrelation.Once
 
 namespace SummonDB.Rules.Decorrelation
 open SummonDB.DAG
@@ -14,6 +16,16 @@ def decorrelationRules : List Rule :=
    .ofExpansion ⟨"subq.count-gt-zero-to-exists", "decorrelation", [.explore], 27,
      fun | .join .semi .. => true | _ => false⟩ countToExists,
    .ofExpansion ⟨"subq.sj-table-pullout", "decorrelation", [.explore], 28,
-     fun | .join .semi .. => true | _ => false⟩ pulloutValues]
+     fun | .join .semi .. => true | _ => false⟩ pulloutValues,
+   .ofExpansion ⟨"subq.uncorrelated-once", "decorrelation", [.explore], 29,
+     fun | .correlate .. => true | _ => false⟩ existsOnceRule,
+   .ofExpansion ⟨"subq.magic-decorrelate", "decorrelation", [.explore], 30,
+     fun | .correlate .. => true | _ => false⟩ restrictDomainRule,
+   .ofExpansion ⟨"subq.corr-in-lateral", "decorrelation", [.explore], 31,
+     fun | .correlate .semi .. => true | _ => false⟩ lateralPullup,
+   .ofExpansion ⟨"subq.sj-materialization", "decorrelation", [.explore], 32,
+     fun | .join .semi .. => true | _ => false⟩ semiMaterialize,
+   .ofExpansion ⟨"subq.in-to-exists", "decorrelation", [.explore], 33,
+     fun | .join .semi .. => true | _ => false⟩ semiApply]
 
 end SummonDB.Rules.Decorrelation

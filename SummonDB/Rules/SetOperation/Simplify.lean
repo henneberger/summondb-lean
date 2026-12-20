@@ -21,7 +21,7 @@ theorem matchBag_self (keep : Bool) (xs : Table) :
   | cons x xs ih =>
     cases keep <;> simp [matchBag, List.erase_cons_head, ih]
 
-private theorem matchBag_nodup_eq_filter (keep : Bool) {l : Table} (hnd : l.Nodup) (r : Table) :
+theorem matchBag_nodup_eq_filter (keep : Bool) {l : Table} (hnd : l.Nodup) (r : Table) :
     matchBag keep l r = l.filter (fun x => r.contains x == keep) := by
   induction l generalizing r with
   | nil => rfl

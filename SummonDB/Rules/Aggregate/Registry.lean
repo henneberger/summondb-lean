@@ -1,3 +1,4 @@
+import SummonDB.Rules.Aggregate.Keys
 import SummonDB.Rules.Aggregate.Combine
 import SummonDB.Rules.Aggregate.Distinct
 import SummonDB.Rules.Aggregate.Stack
@@ -40,6 +41,14 @@ def aggregateCandidateRules : List Rule :=
   , .ofExpansion ⟨"agg.minmax-index", "aggregate", cleanupPhases, 28,
       fun | .aggregate spec _ => spec == globalGroup [.count] | _ => false⟩ metadataCountRule
   , .ofExpansion ⟨"agg.grouping-sets", "aggregate", [.explore], 28,
-      fun | .aggregate spec _ => spec.sets.isSome | _ => false⟩ expandGroupingSetsRule ]
+      fun | .aggregate spec _ => spec.sets.isSome | _ => false⟩ expandGroupingSetsRule
+  , .ofExpansion ⟨"agg.eager", "aggregate", [.explore], 28,
+      fun | .aggregate spec _ => spec.calls.isEmpty | _ => false⟩ eagerDistinctRule
+  , .ofExpansion ⟨"agg.pullup", "aggregate", [.explore], 28,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ pullupDistinctRule
+  , .ofExpansion ⟨"agg.groupby-reduce", "aggregate", cleanupPhases, 28,
+      fun | .aggregate spec _ => spec.sets.isNone | _ => false⟩ (rekeyRule false)
+  , .ofExpansion ⟨"agg.groupby-reorder", "aggregate", [.explore], 28,
+      fun | .aggregate spec _ => spec.sets.isNone | _ => false⟩ (rekeyRule true) ]
 
 end SummonDB.DAG

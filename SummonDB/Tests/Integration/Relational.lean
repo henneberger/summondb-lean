@@ -34,6 +34,18 @@ def relational : List Witness :=
      [.join .semi (.gt (.col 2) (.lit 0)) 1 0, .aggregate (globalGroup [.count]) 1,
       lhsNode, rhsNode], roots := [0,1,0]},
    {id := "subq.sj-table-pullout", graph := [.join .semi eq02 0 1, lhsNode, oneNode]},
+   {id := "subq.uncorrelated-once", graph :=
+     [.correlate .semi (.eq (.col 2) (.lit 1)) (some 1) 0 1, lhsNode, rhsNode],
+     roots := [0,2,0]},
+   {id := "subq.magic-decorrelate", graph :=
+     [.correlate .semi eq02 (some 1) 0 1, lhsNode, rhsNode], roots := [0,2,0]},
+   {id := "subq.corr-in-lateral", graph :=
+     [.correlate .semi eq02 (some 1) 1 0,
+      .filter (.gt (.col 1) (.lit 150)) 1, lhsNode, rhsNode]},
+   {id := "subq.sj-materialization", graph :=
+     [.join .semi eq02 0 1, lhsNode, lhsNode], roots := [0,2,0]},
+   {id := "subq.in-to-exists", graph :=
+     [.join .semi eq02 0 1, lhsNode, rhsNode], roots := [0,2,0]},
    {id := "order.bushy", graph := chainInnerGraph},
    {id := "order.outer-reorder", graph := semiChainGraph},
    {id := "order.semi-right-comm", graph := semiRightInnerGraph},
@@ -64,6 +76,10 @@ private def additional : List Witness :=
      [.join .semi eq02 0 1, lhsNode, .values pairSchema [[.null, 3]]]},
    {id := "subq.exists-limit", graph :=
      [.join .anti (.const true) 1 0, .sort [{col := 0}] 0 (some 1) 1, lhsNode, rhsNode]},
+   {id := "subq.uncorrelated-once", graph :=
+     [.correlate .anti (.eq (.col 2) (.lit 3)) none 0 1, lhsNode, rhsNode]},
+   {id := "subq.magic-decorrelate", graph :=
+     [.correlate .anti eq02 (some 2) 0 1, lhsNode, rhsNode]},
    {id := "join.outer-to-inner", graph := fullToRightGraph},
    {id := "join.outer-to-inner", graph := fullToInnerGraph},
    {id := "decorrelate.unnest", graph :=
@@ -81,6 +97,12 @@ private def additional : List Witness :=
 #guard (filterThroughGrouping.match? (.gt (.col 1) (.lit 1))
   (.aggregate {keys := [.col 0], calls := [{fn := .count}]} 0)).isNone
 
+#guard !checkWitness {id := "subq.magic-decorrelate", graph :=
+  [.correlate .anti eq02 (some 0) 0 1, lhsNode, rhsNode]}
+#guard !checkWitness {id := "subq.corr-in-lateral", graph :=
+  [.correlate .semi eq02 (some 0) 1 0, .filter (.gt (.col 1) (.lit 150)) 1, lhsNode, rhsNode]}
+#guard !checkWitness {id := "subq.uncorrelated-once", graph :=
+  [.correlate .semi eq02 (some 1) 0 1, lhsNode, rhsNode]}
 #guard !checkWitness {id := "subq.sj-table-pullout", graph :=
   [.join .semi eq02 0 1, lhsNode, rhsNode]}
 #guard !checkWitness {id := "subq.count-gt-zero-to-exists", graph :=

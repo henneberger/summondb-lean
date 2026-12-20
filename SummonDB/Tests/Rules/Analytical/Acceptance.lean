@@ -555,6 +555,28 @@ def candidateWitnesses : List (String × Graph) :=
   , ("agg.grouping-sets",
       [.aggregate {keys := [.col 1], sets := some [[0], [], [0]], calls := [{fn := .count}]} 0,
        .scan "left"])
+  , ("sort.topk-repartition-pushdown",
+      [.sort [{col := 0}] 1 (some 2) 0, .exchange (.hash [0]) 0, .scan "nums"])
+  , ("sort.order-preserving-variants",
+      [.sort [{col := 0}] 0 none 0, .exchange .single 0, .scan "nums"])
+  , ("agg.eager",
+      [.aggregate (distinctGroup 1) 0, .join .semi (.eq (.col 0) (.col 1)) 0 1,
+       .project [.col 0] 0, .scan "nums"])
+  , ("agg.pullup",
+      [.join .semi (.eq (.col 0) (.col 1)) 0 2, .aggregate (distinctGroup 1) 0,
+       .project [.col 0] 0, .scan "nums"])
+  , ("setop.intersect-except-join",
+      [.minus false 0 1, .project [.col 0, .col 1] 1, .project [.col 0, .col 1] 1,
+       .scan "left", .scan "right"])
+  , ("agg.groupby-reduce",
+      [.aggregate {keys := [.col 1, .col 0, .col 1], calls := [{fn := .count}]} 0, .scan "left"])
+  , ("agg.groupby-reorder",
+      [.aggregate {keys := [.col 1, .col 0], calls := [{fn := .count}]} 0,
+       .sort [{col := 0}] 0 none 0, .scan "left"])
+  , ("win.topn",
+      [.filter (.eq (.col 1) (.lit (.num 1))) 0,
+       .window {order := [{col := 0}], functions := [.rowNumber]} 0,
+       .project [.col 0] 0, .scan "nums"])
   , ("agg.merge-stacked",
       [.aggregate (globalGroup [.sum (.col 0)]) 0,
        .aggregate (globalGroup [.sum (.col 0)]) 0, .scan "nums"])

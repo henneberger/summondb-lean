@@ -1,3 +1,4 @@
+import SummonDB.Physical.Join.FirstMatch
 import SummonDB.Storage.Access
 import SummonDB.DAG.Traversal.Indexed
 import SummonDB.Optimizer.Result.Core
@@ -13,6 +14,7 @@ structure Execution where
 
   columnar : ColumnarProvider := fun _ => none
   encoded : (rows : Table) → Option (FilterAccess rows) := fun _ => none
+  ordered : OrderProvider := fun _ _ => none
   counts : CountsProvider := fun _ _ => none
 
 namespace Execution
@@ -28,7 +30,12 @@ def runNode (x : Execution) (p : Policy) (offset : Nat)
       | some ss => scanSegments pred ss.val
       | none => execFilterWithColumnar x.columnar pred (get i)
   | .calc pred es i => execFilterProjectWithColumnar x.columnar pred es (get i)
-  | .aggregate spec i => metadataAggregate x.counts spec (get i)
+  | .sort keys skip take i => orderedSlice x.ordered keys skip take (get i)
+  | .aggregate spec i =>
+    match countFromIndex x.encoded spec (get i) with
+    | some result => result.val
+    | none => metadataAggregate x.counts spec (get i)
+  | .correlate .semi pred (some 1) i j => firstMatch pred (get i) (get j)
   | _ => runNodeWithIndex x.index p offset db get n
 
 theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
@@ -44,7 +51,11 @@ theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
         rfl
       · exact execFilterWithColumnar_correct _ _ _
   · exact exec_calc_withColumnar _ _ _ _ _ _
-  · exact metadataAggregate_correct _ _ _
+  · exact orderedSlice_correct _ _ _ _ _
+  · split
+    · next result _ => exact result.property
+    · exact metadataAggregate_correct _ _ _
+  · exact firstMatch_correct _ _ _
   · exact runNodeWithIndex_correct _ _ _ _ _ _
 
 def materialize (x : Execution) (p : Policy) (db : DB) :=

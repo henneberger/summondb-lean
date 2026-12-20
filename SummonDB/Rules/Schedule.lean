@@ -1,3 +1,11 @@
+import SummonDB.Rules.Predicate.Membership
+import SummonDB.Rules.Access.Exclusion
+import SummonDB.Rules.Join.Self
+import SummonDB.Rules.Projection.Literals
+import SummonDB.Rules.Recursion.Cycle
+import SummonDB.Rules.Projection.Prune
+import SummonDB.Rules.SetOperation.Flatten
+import SummonDB.Rules.Physical.Shuffle
 import SummonDB.Rules.Projection.Common
 import SummonDB.Rules.Access.Registry
 import SummonDB.Rules.Decorrelation.Registry
@@ -26,6 +34,7 @@ def standardRules : List Rule :=
     Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
     setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++
     recursionExtendedRules ++ Rules.Graph.graphRules ++ storageRules ++ streamCandidateRules
+    ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule, LiteralsTopicRule, SelfTopicRule, ExclusionTopicRule]
 
 set_option maxHeartbeats 2000000 in
 def standardRegistry : Registry :=

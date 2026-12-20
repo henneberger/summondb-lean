@@ -14,7 +14,14 @@ private def named (id : String) (g : Graph) : Witness := {id, graph := g, roots 
 private def c : Expr := .col 0
 
 private def extraCases : List (String × Witness × String) :=
-  [("merge.cte-reuse", {id := "materialize.share", roots := [0,1,0], graph :=
+  [("pred.or-expansion", scalar (.or (.and (.gt c (.lit 1)) (.eq (.col 1) (.lit 1)))
+      (.and (.gt c (.lit 1)) (.eq (.col 1) (.lit 5)))), "Factor a common conjunct in three-valued logic"),
+   ("pred.nonnull-demand", named "access.values-filter"
+      [.filter (.neg (.isNull c)) 0, .values [.number] [[1],[.null],[1]]],
+      "Propagate a non-null restriction into VALUES retaining duplicate non-null rows"),
+   ("proj.unused-cte", {id := "materialize.spool-inline", roots := [0,0], graph :=
+      [.scan "live", .tableSpool 0, .scan "dead"]}, "Remove spool and its unreferenced source during compaction"),
+   ("merge.cte-reuse", {id := "materialize.share", roots := [0,1,0], graph :=
      [.tableSpool 1, .tableSpool 0, lhsNode]}, "Share identical materialized CTEs across outputs"),
    ("subq.notin-antijoin", named "decorrelate.unnest"
       [.correlate .anti (.or eq02 (.or (.isNull c) (.isNull (.col 2)))) (some 1) 0 1, lhsNode, rhsNode],
@@ -89,6 +96,15 @@ private def scheduledCases : List (String × String × String) :=
    ("rec.pred-pushdown", "recursive.pred-pushdown", "Invariant filter on recursive input"),
    ("graph.redundant-label-check", "graph.redundant-label-check", "Repeated label test"),
    ("graph.filter-into-expand", "graph.seed-prune", "Push safe seed tests into bounded traversal"),
+   ("phys.shuffle-union-pushdown", "phys.shuffle-union-pushdown", "Push exchange into unmatched UNION ALL child"),
+   ("merge.setop-flatten", "merge.setop-flatten", "Reassociate right-nested UNION ALL in bounded steps"),
+   ("proj.prune", "proj.prune", "Narrow projection through UNION ALL"),
+   ("rec.cycle-elide", "rec.cycle-elide", "Check no revisits on literal bounded traversal"),
+   ("proj.literal-lifting", "proj.literal-lifting", "Move constant output slots above a spool"),
+   ("join.elim-self", "join.elim-self", "Unique non-null key self-join"),
+   ("access.constraint-exclusion", "access.constraint-exclusion", "Filter literal union branches using certified value bounds"),
+   ("expr.in-list", "expr.in-list", "Small literal semijoin to disjunction, including repeated NULLs"),
+   ("expr.or-to-saop", "expr.or-to-saop", "OR of single-column equalities to existential membership against VALUES"),
    ("graph.bfs-depth-reuse", "graph.bfs-depth-reuse", "Reuse bounded distinct traversal"),
    ("access.prewhere-pushdown", "access.prewhere-split", "Stage conjunctive scan filters")]
 
@@ -104,5 +120,10 @@ def ruleCases : List (String × Witness × String) :=
   [.calc (.notDistinct c c) [double, c, double] 0, .values [.number] [[1],[.null],[1]]]}
 #guard !checkWitness {id := "expr.cse", graph := [.project [c,c] 0, lhsNode]}
 #guard !checkWitness {id := "expr.cse", graph := [.project [double,c] 0, lhsNode]}
+
+#guard !checkWitness {id := "expr.or-to-saop", graph :=
+  [.filter (.or (.eq c (.lit 1)) (.eq (.col 1) (.lit 2))) 0, lhsNode]}
+#guard !checkWitness {id := "expr.in-list", graph :=
+  [.join .anti eq02 0 1, lhsNode, .values [.number] [[1],[.null]]]}
 
 end SummonDB.Tests.Integration

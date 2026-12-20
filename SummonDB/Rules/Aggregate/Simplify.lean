@@ -251,19 +251,17 @@ private theorem splitConstKeysAux_nonempty (ks : List Expr) (base : Nat)
     | abs _ | col _ | add _ _ | mul _ _ =>
       simp [splitConstKeysAux]
 
-theorem Grouping.constKeyPlan_sound (spec : Grouping)
-    (h : spec.hasEliminableConstKey = true) (t : Table) :
-    let (inner, proj) := spec.constKeyPlan
-    (inner.run t).map (project proj) = spec.run t := by
-  simp only [Grouping.hasEliminableConstKey, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-  rcases h with ⟨⟨hsets, _⟩, hnonlit⟩
-  unfold Grouping.constKeyPlan
-  dsimp only
-  set kept := (splitConstKeysAux spec.keys 0).1 with hkept_def
-  set keyProj := (splitConstKeysAux spec.keys 0).2 with hkeyProj_def
-  have hkept_ne : kept ≠ [] := splitConstKeysAux_nonempty spec.keys 0 hnonlit
-  have hspec_ne : spec.keys ≠ [] := by
-    intro hnil; rw [hnil] at hnonlit; simp at hnonlit
+theorem Grouping.restoreKeys (spec : Grouping) (kept keyProj : List Expr) (t : Table)
+    (hsets : spec.sets = none) (hspec_ne : spec.keys ≠ []) (hkept_ne : kept ≠ [])
+    (heval_full : ∀ (r : Row) (tail : Row),
+      project keyProj (project kept r ++ tail) = project spec.keys r)
+    (hinj : ∀ a ∈ t.map (project kept), ∀ b ∈ t.map (project kept),
+      project keyProj a = project keyProj b → a = b) :
+    (({spec with keys := kept}).run t).map
+      (project (keyProj ++ ((List.range spec.calls.length).map fun j => Expr.col (kept.length + j)))) =
+      spec.run t := by
+  have heval_key : ∀ r : Row, project keyProj (project kept r) = project spec.keys r :=
+    fun r => by simpa using heval_full r []
   have hkept_range_ne : (List.range kept.length).isEmpty = false := by
     simp [List.isEmpty_iff, hkept_ne]
   have hspec_range_ne : (List.range spec.keys.length).isEmpty = false := by
@@ -271,27 +269,11 @@ theorem Grouping.constKeyPlan_sound (spec : Grouping)
   unfold Grouping.run
   simp only [hsets, Option.getD_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     zipIdx_proj_range, hkept_range_ne, hspec_range_ne, Bool.false_eq_true, ↓reduceIte]
-  have heval_key : ∀ r : Row, project keyProj (project kept r) = project spec.keys r := fun r => by
-    have := splitConstKeysAux_eval spec.keys 0 r [] [] rfl
-    simpa [hkept_def, hkeyProj_def] using this
-  have heval_full : ∀ (r : Row) (tail : Row),
-      project keyProj (project kept r ++ tail) = project spec.keys r := fun r tail => by
-    have := splitConstKeysAux_eval spec.keys 0 r [] tail rfl
-    simpa [hkept_def, hkeyProj_def] using this
   have hmap_eq : t.map (project spec.keys) = (t.map (project kept)).map (project keyProj) := by
     rw [List.map_map]
     apply List.map_congr_left
     intro r _
     exact (heval_key r).symm
-  have hinj : ∀ a ∈ t.map (project kept), ∀ b ∈ t.map (project kept),
-      project keyProj a = project keyProj b → a = b := by
-    intro a ha b hb heq
-    rcases List.mem_map.mp ha with ⟨ra, _, rfl⟩
-    rcases List.mem_map.mp hb with ⟨rb, _, rfl⟩
-    have := splitConstKeysAux_reconstruct_inj spec.keys 0 [] (project kept ra) (project kept rb)
-      rfl (by simp [project, hkept_def]) (by simp [project, hkept_def])
-      (by simpa [hkept_def, hkeyProj_def] using heq)
-    exact this
   rw [hmap_eq, eraseDups_map_inj (project keyProj) (t.map (project kept)) hinj]
   rw [List.map_map, List.map_map]
   apply List.map_congr_left
@@ -320,6 +302,34 @@ theorem Grouping.constKeyPlan_sound (spec : Grouping)
       rw [← hlen_pk, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
       rw [List.getElem?_eq_getElem (by simpa using hi')]
       simp only [Option.getD_some, List.getElem_map]
+
+theorem Grouping.constKeyPlan_sound (spec : Grouping)
+    (h : spec.hasEliminableConstKey = true) (t : Table) :
+    let (inner, proj) := spec.constKeyPlan
+    (inner.run t).map (project proj) = spec.run t := by
+  simp only [Grouping.hasEliminableConstKey, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  rcases h with ⟨⟨hsets, _⟩, hnonlit⟩
+  unfold Grouping.constKeyPlan
+  dsimp only
+  set kept := (splitConstKeysAux spec.keys 0).1 with hkept_def
+  set keyProj := (splitConstKeysAux spec.keys 0).2 with hkeyProj_def
+  have hkept_ne : kept ≠ [] := splitConstKeysAux_nonempty spec.keys 0 hnonlit
+  have hspec_ne : spec.keys ≠ [] := by
+    intro hnil; rw [hnil] at hnonlit; simp at hnonlit
+  have heval_full : ∀ (r : Row) (tail : Row),
+      project keyProj (project kept r ++ tail) = project spec.keys r := fun r tail => by
+    have := splitConstKeysAux_eval spec.keys 0 r [] tail rfl
+    simpa [hkept_def, hkeyProj_def] using this
+  have hinj : ∀ a ∈ t.map (project kept), ∀ b ∈ t.map (project kept),
+      project keyProj a = project keyProj b → a = b := by
+    intro a ha b hb heq
+    rcases List.mem_map.mp ha with ⟨ra, _, rfl⟩
+    rcases List.mem_map.mp hb with ⟨rb, _, rfl⟩
+    have := splitConstKeysAux_reconstruct_inj spec.keys 0 [] (project kept ra) (project kept rb)
+      rfl (by simp [project, hkept_def]) (by simp [project, hkept_def])
+      (by simpa [hkept_def, hkeyProj_def] using heq)
+    exact this
+  exact spec.restoreKeys kept keyProj t hsets hspec_ne hkept_ne heval_full hinj
 
 namespace DAG
 

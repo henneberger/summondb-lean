@@ -1,3 +1,4 @@
+import SummonDB.Rules.SetOperation.Join
 import SummonDB.Rules.SetOperation.Distribute
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.SetOperation.Simplify
@@ -18,6 +19,8 @@ def setOpCandidateRules : List Rule :=
   , .ofExpansion ⟨"setop.join-distribute", "setop", [.explore], 37,
       fun | .join k .. => distributiveJoin k | _ => false⟩ joinDistributeRule
   , .ofExpansion ⟨"setop.union-distinct", "setop", cleanupPhases, 31,
-      fun | .union false .. => true | _ => false⟩ unionDistinctRule ]
+      fun | .union false .. => true | _ => false⟩ unionDistinctRule
+  , .ofExpansion ⟨"setop.intersect-except-join", "setop", [.explore], 28,
+      fun | .intersect false .. | .minus false .. => true | _ => false⟩ setJoinRule ]
 
 end SummonDB.DAG

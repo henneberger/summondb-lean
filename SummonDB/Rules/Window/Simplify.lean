@@ -91,12 +91,13 @@ theorem Window.run_optimize (w : Window) (t : Table) :
   intro fn _
   exact (fn.run_optimize (dedupSortKeys w.order) _ _ _).trans (fn.run_dedupSortKeys w.order _ _ _)
 
-theorem Window.run_unordered (fns : List WindowFn) (t : Table) :
-    Window.run {functions := fns} t =
-      t.zipIdx.map fun (r,i) => r ++ fns.map (WindowFn.run [] t r i) := by
+theorem Window.run_unpartitioned (fns : List WindowFn) (keys : List SortKey) (t : Table) :
+    Window.run {functions := fns, order := keys} t =
+      (orderRows keys t).zipIdx.map fun (r,i) =>
+        r ++ fns.map (WindowFn.run keys (orderRows keys t) r i) := by
   unfold Window.run
   cases t with
-  | nil => rfl
+  | nil => simp [orderRows_nil]
   | cons r rs =>
     have hmap : ((r :: rs).map (fun _ => ([] : Row))).eraseDups = [[]] := by
       have hconst : (r :: rs).map (fun _ => ([] : Row)) = [] :: rs.map (fun _ => ([] : Row)) := rfl
@@ -113,8 +114,13 @@ theorem Window.run_unordered (fns : List WindowFn) (t : Table) :
       rfl
     have hfilt : (r :: rs).filter (fun _ => ([] : Row) == []) = r :: rs :=
       List.filter_eq_self.mpr (fun _ _ => rfl)
-    simp only [List.map_nil, hmap, List.flatMap_cons, List.flatMap_nil, List.append_nil, hfilt,
-      orderRows, List.isEmpty_nil, ↓reduceIte, List.append_nil]
+    simp only [List.map_nil, hmap, List.flatMap_cons, List.flatMap_nil, List.append_nil, hfilt]
+
+theorem Window.run_unordered (fns : List WindowFn) (t : Table) :
+    Window.run {functions := fns} t =
+      t.zipIdx.map fun (r,i) => r ++ fns.map (WindowFn.run [] t r i) :=
+  Window.run_unpartitioned fns [] t
+
 /-! ## 2. Window merging (`win.merge`) -/
 
 /-- Whether a `WindowFn` depends only on partition row positions/counts and never inspects
