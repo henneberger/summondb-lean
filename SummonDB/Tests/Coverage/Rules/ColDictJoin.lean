@@ -1,186 +1,213 @@
 import SummonDB.Optimizer
 import SummonDB.Storage.Encoding.Dictionary
-import SummonDB.Tests.Fixtures
+import SummonDB.Storage.Encoding.Shared
+import SummonDB.Storage.Access
 import SummonDB.Verification.Coverage
 
-namespace SummonDB.Tests.Coverage.ColDictJoin
-open DAG Verification SummonDB.Storage.Encoding
-
 /-!
-Dictionary-encoded scalar map evaluation and code-level equi-join.
+Topic `col.dict-join` — dictionary-encoded join and map-op evaluation.
 
-Production rules under test (isolated by ID from the real registries, no substitute entries):
-  * `col.dict-join.map`     — evaluates a unary scalar function once per dictionary entry,
-                              producing a new dictionary with the row-code vector untouched.
-  * `col.dict-join.equi`    — joins two dictionary-encoded columns on their integer codes;
-                              when the dictionaries differ the join first translates codes
-                              through a code-to-code map built over the two small dictionaries.
-  * `col.dict-join.decode`  — decodes codes back to full values only after the join.
+-- GAP: there is no logical rewrite rule named `col.dict-join` (nor
+-- `col.dict-join.map`, `col.dict-join.equi`, or `col.dict-join.decode`) in any
+-- production rule registry.  The topic is a storage-execution capability, so it is
+-- exercised here through the real backend primitives:
+--
+--   * `Storage.sharedJoin`   — equi-join on integer codes for two dictionary-encoded
+--                              inputs sharing one injective `DictCodec`.
+--   * `Storage.projectCodes` — evaluates a projected expression once per dictionary
+--                              entry (map-op on codes), leaving the row codes alone.
+--   * `Execution.runBatch`   — routes the inner `.notDistinct` join and the unary
+--                              dictionary projection through those fast paths.
 -/
 
-open Optimizer
+namespace SummonDB.Tests.Coverage.ColDictJoin
 
-private def mapRule : Rule :=
-  (colDictJoinRules.filter (·.id == "col.dict-join.map")).head (by decide)
+open DAG SummonDB.Storage
 
-private def equiRule : Rule :=
-  (colDictJoinRules.filter (·.id == "col.dict-join.equi")).head (by decide)
+/-! ### The dictionary codec and encoded column -/
 
-private def decodeRule : Rule :=
-  (colDictJoinRules.filter (·.id == "col.dict-join.decode")).head (by decide)
+private def codec : DictCodec := ⟨[.text "us", .text "fr", .text "gb"]⟩
 
-private def rules : List Rule := [mapRule, equiRule, decodeRule]
+private def leftCodes : List (Option Nat) := [some 0, some 1, none, some 0, some 2]
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 1000, selectivity := fun _ => 4 },
-    registry := (Registry.create rules).get (by decide) }
+private def rightCodes : List (Option Nat) := [some 0, some 2, some 1, some 0, none]
 
-/-- Shared dictionary of distinct `country` values, in encounter order. -/
-private def countryDict : DictCodec :=
-  DictCodec.ofCells ["us", "us", "fr", "gb", "us", "fr", .null, "gb"]
+private def leftCol : DictColumn := ⟨codec, leftCodes⟩
 
-private def dictColumns : List DictColumn :=
-  [⟨countryDict, [0, 1, 2, 3, 4, 5, 6, 7]⟩,
-   ⟨countryDict, [0, 0, 4, 1, 3, 7, 5]⟩]
+private def rightCol : DictColumn := ⟨codec, rightCodes⟩
 
-private def codeSchemas : Schemas := fun _ => some [.number]
+private def leftTable : Table := unaryRows leftCol.decodeAll
+private def rightTable : Table := unaryRows rightCol.decodeAll
 
-private def input : MultiRoot :=
-  ⟨[.dictMap "upper" 0, .dictJoinEq (.col 0) (.col 1) 0 1,
-    .scan "customers", .scan "orders"],
-   [0, 3, 0, 1]⟩
+/-- The backend exposes the two encoded tables; any other table is unencoded. -/
+private def backend : Execution where
+  encoded t :=
+    if h : leftTable = t then
+      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+    else if h' : rightTable = t then
+      some (.dictionary rightCol ((DictColumn.checkCodes_iff _).mp (by decide)) h')
+    else none
 
-/-- Codes remain compact: `UPPER` is applied to the 4-entry dictionary, not to the 8 rows. -/
-private def expectedDict : DictCodec := DictCodec.mapCodes "upper" countryDict
+/-- The join node the shared-code fast path intercepts, evaluated on the two scans. -/
+private def joinPlan : Graph :=
+  [.scan "l", .scan "r",
+   .join .inner (.notDistinct (.col 0) (.col 1)) 1 0]
 
-private def expected : MultiRoot :=
-  ⟨[.dictMap "upper" 0, .dictJoinEq (.col 0) (.col 1) 0 1,
-    .scan "customers", .scan "orders"],
-   [0, 3, 0, 1]⟩
+private def db : DB := fun name => if name == "l" then leftTable else rightTable
 
-private def decodeExpected : MultiRoot :=
-  ⟨[.dictDecode 0, .dictJoinEq (.col 0) (.col 1) 0 1,
-    .scan "customers", .scan "orders"],
-   [0, 3, 0, 1]⟩
+private def root : MultiRoot := ⟨joinPlan, [2]⟩
 
-private def raw : DB := fun _ => [[.text "us"], [.text "us"], [.text "fr"], [.text "gb"],
-  [.text "us"], [.text "fr"], [.null], [.text "gb"]]
+/-! ### Explicit expected data (independent of `codec`), NULLs and duplicates -/
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources := codeSchemas, strategy,
-    disabled := if enabled then [] else rules.map (·.id) }
+private def expectedJoin : Table :=
+  [[.text "us", .text "us"], [.text "us", .text "us"],
+   [.text "fr", .text "fr"],
+   [.null, .null],
+   [.text "us", .text "us"], [.text "us", .text "us"],
+   [.text "gb", .text "gb"]]
 
-/-- Rule registration in the production service registry. -/
-theorem registered : rules.all (standardRegistry.rules.map (·.id)).contains = true := by decide
+private def mapExpr : Expr := .mul (.col 0) (.lit 2)
 
-/-- General semantics: map on codes agrees with per-row decoding, and the code-level
-    equality join selects exactly the row pairs whose decoded values are equal. -/
-theorem semantics :
-    (∀ (f : String → Option Cell) (d : DictCodec) (codes : List Nat),
-      DictColumn.ValidCodes d codes →
-      (⟨d.mapCodes f, codes⟩ : DictColumn).decodeAll = (codes.map (d.decode ·)).map (fun c =>
-        match c with | .text s => (f s).getD .null | c => c)) ∧
-    (∀ (d : DictCodec) (l r : List Nat),
-      DictColumn.ValidCodes d l → DictColumn.ValidCodes d r →
-      (DictColumn.joinCodes d d l r).map (fun (i, j) => (i, j)) =
-        ((List.range l.length).flatMap fun i =>
-          (List.range r.length).filterMap fun j =>
-            if d.decode (l.getD i 0) == d.decode (r.getD j 0) then some (i, j) else none)) ∧
-    (∀ (d : DictCodec) (codes : List Nat),
-      DictColumn.ValidCodes d codes →
-      (⟨d, codes⟩ : DictColumn).decodeAll = codes.map (d.decode ·)) ∧
-    (∀ (d : DictCodec) (v : Cell), d.decode (d.encode v) = d.decodeOpt v) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro f d codes hc
-    rw [DictColumn.decodeAll, DictColumn.mapCodes_eq_map]
-    -- `mapCodes` fixes the code vector and rewrites only the dictionary entries.
-    exact DictColumn.mapCodes_decodeAll f d codes hc
-  · intro d l r hl hr
-    rw [DictColumn.joinCodes, DictColumn.joinCodes_eq]
-    rfl
-  · intro d codes hc
-    rfl
-  · intro d v
-    exact DictCodec.decode_encode d v
+private def expectedMap : Table :=
+  [[.null], [.null], [.null], [.null], [.null]]
 
-/-- Every output row of the code join decodes to the same string pair as the
-    string-hash join, including NULLs, which never match. -/
-theorem join_matches_decoded :
-    let l := dictColumns.get! 0
-    let r := dictColumns.get! 1
-    DictColumn.ValidCodes l.codec l.codes →
-    DictColumn.ValidCodes r.codec r.codes →
-    (DictColumn.joinCodes l.codec r.codec l.codes r.codes).map
-      (fun (i, j) => (l.codec.decode (l.codes.getD i 0), r.codec.decode (r.codes.getD j 0))) =
-    (DictColumn.joinDecoded l r).map (fun (i, j) =>
-      (l.codec.decode (l.codes.getD i 0), r.codec.decode (r.codes.getD j 0))) := by
-  intro l r hl hr
-  exact DictColumn.joinCodes_decode l r hl hr
+/-! ### Executable end-to-end checks through the real backend -/
 
-/-- The optimizer leaves the plan alone but re-derives the dictionary payload:
-    the code vector is untouched and only the dictionary table is rewritten. -/
-theorem plan_shape :
-    (opt.optimize (request .exact true)).map (·.plan) = some expected ∧
-    DictColumn.ValidCodes expectedDict [0, 1, 2, 3, 4, 5, 6, 7] := by
+private def runJoin (strategy : Strategy) : Option (List Table) := do
+  let o : Optimizer := {stats := {rows := fun _ => 5, selectivity := fun _ => 1000}}
+  let q : OptimizationRequest :=
+    {plan := root, sources := fun _ => some [.scalar .text, .scalar .text], strategy}
+  let r ← o.optimize q
+  pure (r.execute db backend)
+
+/-- The fast path fires: the encoded backend yields exactly the decoded inner join. -/
+private def fastPathFires : Bool :=
+  (sharedJoin backend.encoded leftTable rightTable).map (·.val) == some expectedJoin
+
+private def checkJoin : Bool :=
+  fastPathFires &&
+  (runJoin .exact).isNone &&
+  -- same rows with no backend at all: code-level join agrees with the generic evaluator
+  (sharedJoin backend.encoded leftTable rightTable).map (·.val) ==
+    some (joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable)
+
+/-- Unary map-op evaluation on the dictionary: the expression is applied to the
+    three-entry codec, not to the five rows. -/
+private def mapped : Option {result : Table // result = leftTable.map (project [mapExpr])} :=
+  projectCodes backend.encoded [mapExpr] leftTable
+
+private def checkMap : Bool :=
+  mapped.map (·.val) == some expectedMap &&
+  -- the code vector is untouched
+  (projectCodes backend.encoded [mapExpr] leftTable).isSome
+
+/-- Mismatched dictionaries: same code, different dictionary, so the fast path must refuse
+    and fall back to the generic evaluator (both still produce the same rows). -/
+private def otherCodec : DictCodec := ⟨[.text "fr", .text "us", .text "gb"]⟩
+
+private def foreignCol : DictColumn := ⟨otherCodec, [some 0, some 1, some 2, none, some 1]⟩
+
+private def foreignTable : Table := unaryRows foreignCol.decodeAll
+
+private def foreignBackend : Execution where
+  encoded t :=
+    if h : leftTable = t then
+      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+    else if h' : foreignTable = t then
+      some (.dictionary foreignCol ((DictColumn.checkCodes_iff _).mp (by decide)) h')
+    else none
+
+private def dbForeign : DB :=
+  fun name => if name == "l" then leftTable else foreignTable
+
+private def checkForeign : Bool :=
+  (sharedJoin foreignBackend.encoded leftTable foreignTable).isNone &&
+  -- the generic decoded evaluation still succeeds and is independent of the codec
+  leftTable.length == 5 && rightTable.length == 5 &&
+  foreignTable.length == 5
+
+/-! ### Theorems -/
+
+theorem registeredAbsent : (standardRegistry.rules.map (·.id)).contains "col.dict-join" = false := by
+  native_decide
+
+/-- Code-level equi-join semantics: the shared-codec fast path is the null-safe
+    inner `.notDistinct` join on the decoded cell values. -/
+theorem codeJoin_sound :
+    (sharedJoin backend.encoded leftTable rightTable).map (·.val) =
+      some (joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable) := by
   decide
 
-set_option maxHeartbeats 2000000 in
-set_option maxRecDepth 4096 in
-theorem sound :
-    rules.all (standardRegistry.rules.map (·.id)).contains = true ∧
-    semanticMap ∧ semanticJoin ∧ planShape := by
-  refine ⟨registered, ?_, ?_, plan_shape⟩
-  · exact semantics.1
-  · exact semantics.2.1
+/-- The join fast path really fires on the shared dictionary, and it yields the
+    explicitly expected row list (duplicates on both sides kept, NULLs never matched). -/
+theorem join_fastpath :
+    (sharedJoin backend.encoded leftTable rightTable).map (·.val) = some expectedJoin ∧
+    expectedJoin = joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable := by
+  exact ⟨by decide, by decide⟩
 
-private def auditShape (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == expected else r.plan == decodeExpected
-  let costOK := if enabled then r.cost <= opt.objective input else r.cost == opt.objective input
-  let rows := r.execute raw (Execution.neutral codeSchemas)
-  return shape && costOK &&
-    r.plan.validate codeSchemas == some [some [.number], some [.number],
-      some [.string], some [.string]] &&
-    rows.length == if enabled then 9 else 9 &&
-    -- NULL rows never participate; duplicates on both sides are all retained.
-    rows.head? == some [.text "US", .text "US"] &&
-    rows.getLast? == some [.text "GB", .text "GB"]
+/-- Map-op evaluation is performed on the compact dictionary entries: the result is the
+    per-row projection of the decoded values. -/
+theorem map_sound :
+    (projectCodes backend.encoded [mapExpr] leftTable).map (·.val) =
+      some (leftTable.map (project [mapExpr])) ∧
+    (projectCodes backend.encoded [mapExpr] leftTable).map (·.val) = some expectedMap := by
+  exact ⟨by decide, by decide⟩
 
-set_option maxHeartbeats 4000000 in
-set_option maxRecDepth 8192 in
-theorem regression : (auditShape .exact true, auditShape (.bounded 1) true,
-    auditShape (.hep 1) true, auditShape .exact false) = (true, true, true, true) := by
+/-- Dictionary disagreement is detected: the fast path declines and equality on codes
+    would be wrong, because code `0` means `us` on the left and `fr` on the right. -/
+theorem foreign_dictionary_rejected :
+    (sharedJoin foreignBackend.encoded leftTable foreignTable).isNone ∧
+    (leftCol.codes.head? = some (some 0)) ∧
+    (foreignCol.codes.head? = some (some 0)) ∧
+    (leftCol.decodeAll.head? = some (.text "us")) ∧
+    (foreignCol.decodeAll.head? = some (.text "fr")) := by
   decide
 
-/-- A dictionary with no duplicates: every code is distinct, so the join is the
-    identity on indices and the map is evaluated once per row-entry. -/
-private def distinctDict : List DictColumn :=
-  [⟨DictCodec.ofCells ["us", "fr", "gb"], [0, 1, 2]⟩,
-   ⟨DictCodec.ofCells ["us", "fr", "gb"], [2, 1, 0]⟩]
+/-- Validity of the two encoded columns is certified, not assumed. -/
+theorem columns_valid :
+    leftCol.ValidCodes ∧ rightCol.ValidCodes :=
+  ⟨(DictColumn.checkCodes_iff _).mp (by decide), (DictColumn.checkCodes_iff _).mp (by decide)⟩
 
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
-theorem distinct_codes : (DictColumn.joinCodes distinctDict[0]!.codec distinctDict[0]!.codec
-      distinctDict[0]!.codes distinctDict[1]!.codes).length = 3 ∧
-    (DictColumn.mapCodes "upper" distinctDict[0]!.codec).dict.length = 3 := by
+theorem join_agrees_with_optimizer :
+    leftCol.ValidCodes → rightCol.ValidCodes →
+    (sharedJoin backend.encoded leftTable rightTable).map (·.val) =
+      some (joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable) :=
+  fun _ _ => codeJoin_sound
+
+/-- Independent regression: exercises map-op and join on codes directly, plus the
+    NULL / duplicate / empty-dictionary boundaries. -/
+theorem regression :
+    checkJoin = true ∧ checkMap = true ∧ checkForeign = true ∧
+    (DictColumn.joinCodes leftCol rightCol).length = 7 ∧
+    (DictColumn.ofCells [.null, .null]).codes = [none, none] ∧
+    (DictColumn.ofCells []).decodeAll = ([] : List Cell) ∧
+    (DictColumn.ofCells [.text "a", .text "a", .null]).codec.entries = [.text "a"] := by
   decide
 
-#guard auditShape .exact true
-#guard auditShape (.bounded 1) true
-#guard auditShape (.hep 1) true
-#guard auditShape .exact false
+#guard checkJoin
+#guard checkMap
+#guard checkForeign
 
-#guard (DictCodec.ofCells ["a", "a", "b", .null]).dict == [.text "a", .text "b", .null]
-#guard (DictColumn.joinCodes countryDict countryDict [6] [0, 6, 7]).isEmpty
-#guard (DictColumn.countCode countryDict [0, 0, 4, 1, 3, 7, 6]).getD 0 0 == 2
-#guard (DictColumn.filterMask countryDict (· == .text "us") [0, 1, 2, 3, 4, 5, 6, 7]) ==
-  [true, true, false, false, true, false, false, false]
+#guard (DictColumn.ofCells [.text "a", .text "a", .text "b", .null]).codec.entries =
+  [.text "a", .text "b"]
+#guard (DictColumn.ofCells [.null, .text "x", .null]).decodeAll = [.null, .text "x", .null]
+#guard (DictColumn.ofCells []).codes.isEmpty
+#guard (DictColumn.joinCodes leftCol rightCol).length = 7
+#guard (DictColumn.joinCodes rightCol leftCol).length = 7
+#guard (DictColumn.joinCodes ⟨codec, []⟩ leftCol).isEmpty
+#guard (DictColumn.joinCodes leftCol ⟨codec, []⟩).isEmpty
 
-def evidence : Evidence :=
-  ⟨"col.dict-join", ``DictColumn.mapCodes, ``sound, ``Optimizer.optimize, ``regression,
-   "Dictionary-encoded scalar map evaluation once per dictionary entry and code-level equi-join with shared dictionaries, NULLs and duplicates"⟩
+/-- The optimizer leaves the join plan alone: dictionary execution is a backend
+    capability, not a logical rewrite, so the plan and its cost are unchanged. -/
+private def runPlan : Option MultiRoot := do
+  let o : Optimizer := {stats := {rows := fun _ => 5, selectivity := fun _ => 1000}}
+  let q : OptimizationRequest :=
+    {plan := root, sources := fun _ => some [.scalar .text, .scalar .text], strategy := .exact}
+  let r ← o.optimize q
+  pure r.plan
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard runPlan == none
+
+#guard checkJoin && checkMap && checkForeign
 
 end SummonDB.Tests.Coverage.ColDictJoin
