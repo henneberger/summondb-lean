@@ -77,15 +77,9 @@ inductive CountOp where
     `COUNT(*) > k`, `COUNT(*) >= k`, `COUNT(*) < k`, `COUNT(*) <= k`. -/
 def countCompare? : Pred → Option CountOp
   | .gt (.col 0) (.lit c) => match natLit? c with | some k => some (.gt k) | none => none
-  | .neg (.gt (.col 0) (.lit c)) =>
-    match natLit? c with
-    | some k => if 0 < k then some (.ge k) else none
-    | none => none
+  | .neg (.gt (.col 0) (.lit c)) => match natLit? c with | some k => some (.le k) | none => none
   | .gt (.lit c) (.col 0) => match natLit? c with | some k => some (.lt k) | none => none
-  | .neg (.gt (.lit c) (.col 0)) =>
-    match natLit? c with
-    | some k => if 0 < k then some (.le (k - 1)) else none
-    | none => none
+  | .neg (.gt (.lit c) (.col 0)) => match natLit? c with | some k => some (.ge k) | none => none
   | _ => none
 
 /-- The `COUNT(*) > k` shape used by the legacy applicability predicate. -/
@@ -151,163 +145,133 @@ theorem CountOp.countAt_clamp (op : CountOp) (n : Nat) :
 theorem CountOp.countAt_take (op : CountOp) (t : Table) :
     op.countAt (t.take op.limit).length = op.countAt t.length := by
   rw [List.length_take]
-  have h : min t.length op.limit = min t.length (op.limit + 1) := by omega
-  rw [h]
-  exact op.countAt_clamp t.length
+  cases op with
+  | gt k =>
+    simp only [CountOp.limit, CountOp.countAt]
+    by_cases h : k < t.length
+    · have h1 : k < min (k + 1) t.length := by omega
+      simp [h, h1]
+    · have h1 : ¬ k < min (k + 1) t.length := by omega
+      simp [h, h1]
+  | ge k =>
+    simp only [CountOp.limit, CountOp.countAt]
+    by_cases hk : k = 0
+    · subst hk; simp
+    · by_cases h : k ≤ t.length
+      · have h1 : k ≤ min k t.length := by omega
+        simp [hk, h, h1]
+      · have h1 : ¬ k ≤ min k t.length := by omega
+        simp [hk, h, h1]
+  | lt k =>
+    simp only [CountOp.limit, CountOp.countAt]
+    by_cases h : t.length < k
+    · have h1 : min k t.length < k := by omega
+      simp [h, h1]
+    · have h1 : ¬ min k t.length < k := by omega
+      simp [h, h1]
+  | le k =>
+    simp only [CountOp.limit, CountOp.countAt]
+    by_cases h : t.length ≤ k
+    · have h1 : min (k + 1) t.length ≤ k := by omega
+      simp [h, h1]
+    · have h1 : ¬ min (k + 1) t.length ≤ k := by omega
+      simp [h, h1]
 
 /-- `test p` on a single-cell row holding count `n` equals `op.countAt n`. -/
 theorem CountOp.countAt_eq_test (op : CountOp) (p : Pred)
     (hp : countCompare? p = some op) (n : Nat) : test p [Cell.num (n : ℚ)] = op.countAt n := by
-  cases op with
-  | gt k =>
-    cases p with
-    | gt a b =>
-      cases a with
-      | col i =>
-        cases i with
-        | zero =>
-          cases b with
-          | lit c =>
-            simp only [countCompare?] at hp
-            split at hp
-            · next k' hk =>
-              cases hp
-              have hc := natLit?_eq_some hk
-              subst hc
-              simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
-                List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
-                Cell.num, Option.map_some, Truth.accept]
-              by_cases hlt : n < k'
-              · have hq : (n : ℚ) < (k' : ℚ) := Nat.cast_lt.mpr hlt
-                have hkn : ¬ k' < n := by omega
-                simp [hq, hkn]
-              · have hnq : ¬ (n : ℚ) < (k' : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
-                by_cases heq : n = k'
-                · subst heq
-                  simp
-                · have hneq : (n : ℚ) ≠ (k' : ℚ) := fun h => heq (Nat.cast_inj.mp h)
-                  have hkn : k' < n := by omega
-                  simp [hnq, hneq, heq, hkn]
-            · cases hp
-          | _ => simp [countCompare?] at hp
-        | succ _ => simp [countCompare?] at hp
-      | _ => simp [countCompare?] at hp
-    | _ => simp [countCompare?] at hp
-  | ge k =>
-    cases p with
-    | neg q =>
-      cases q with
-      | gt a b =>
-        cases a with
-        | col i =>
-          cases i with
-          | zero =>
-            cases b with
-            | lit c =>
-              simp only [countCompare?] at hp
-              split at hp
-              · next k' hk =>
-                split at hp
-                · next hkpos =>
-                  cases hp
-                  have hc := natLit?_eq_some hk
-                  subst hc
-                  simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
-                    Truth.accept, Truth.neg, List.getElem?_cons_zero, Option.getD_some,
-                    Cell.sqlGt, Cell.compare?, Cell.num, Option.map_some]
-                  by_cases hlt : n < k'
-                  · have hq : (n : ℚ) < (k' : ℚ) := Nat.cast_lt.mpr hlt
-                    have hkn : ¬ k' ≤ n := by omega
-                    simp [hq, hlt, hkn]
-                  · have hnq : ¬ (n : ℚ) < (k' : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
-                    by_cases heq : n = k'
-                    · subst heq
-                      simp
-                    · have hneq : (n : ℚ) ≠ (k' : ℚ) := fun h => heq (Nat.cast_inj.mp h)
-                      have hkn : k' < n := by omega
-                      have hle : k' ≤ n := by omega
-                      simp [hnq, hneq, heq, hkn, hle]
-                · cases hp
-              · cases hp
-            | _ => simp [countCompare?] at hp
-          | succ _ => simp [countCompare?] at hp
-        | _ => simp [countCompare?] at hp
-      | _ => simp [countCompare?] at hp
-    | _ => simp [countCompare?] at hp
-  | lt k =>
-    cases p with
-    | gt a b =>
-      cases a with
-      | lit c =>
-        cases b with
-        | col i =>
-          cases i with
-          | zero =>
-            simp only [countCompare?] at hp
-            split at hp
-            · next k' hk =>
-              cases hp
-              have hc := natLit?_eq_some hk
-              subst hc
-              simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
-                List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
-                Cell.num, Option.map_some, Truth.accept]
-              by_cases hlt : n < k'
-              · have hq : (n : ℚ) < (k' : ℚ) := Nat.cast_lt.mpr hlt
-                simp [hq, hlt]
-              · have hnq : ¬ (n : ℚ) < (k' : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
-                by_cases heq : n = k'
-                · subst heq
-                  simp
-                · have hneq : (n : ℚ) ≠ (k' : ℚ) := fun h => heq (Nat.cast_inj.mp h)
-                  have hkn : k' < n := by omega
-                  simp [hnq, hneq, heq, hkn]
-            · cases hp
-          | succ _ => simp [countCompare?] at hp
-        | _ => simp [countCompare?] at hp
-      | _ => simp [countCompare?] at hp
-    | _ => simp [countCompare?] at hp
-  | le k =>
-    cases p with
-    | neg q =>
-      cases q with
-      | gt a b =>
-        cases a with
-        | lit c =>
-          cases b with
-          | col i =>
-            cases i with
-            | zero =>
-              simp only [countCompare?] at hp
-              split at hp
-              · next k' hk =>
-                split at hp
-                · next _
-                  cases hp
-                  have hc := natLit?_eq_some hk
-                  subst hc
-                  simp only [test, Pred.eval, Expr.eval, Row.atCol, Truth.accept, Truth.neg,
-                    List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
-                    Cell.num, Option.map_some]
-                  by_cases hlt : n < k'
-                  · have hq : (n : ℚ) < (k' : ℚ) := Nat.cast_lt.mpr hlt
-                    have hle : n ≤ k' := by omega
-                    simp [hq, hlt, hle, CountOp.countAt]
-                  · have hnq : ¬ (n : ℚ) < (k' : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
-                    by_cases heq : n = k'
-                    · subst heq
-                      simp [CountOp.countAt]
-                    · have hneq : (n : ℚ) ≠ (k' : ℚ) := fun h => heq (Nat.cast_inj.mp h)
-                      have hkn : k' < n := by omega
-                      have hle : ¬ (n ≤ k') := by omega
-                      simp [hnq, hneq, heq, hkn, hle, CountOp.countAt]
-                · cases hp
-              · cases hp
-            | succ _ => simp [countCompare?] at hp
-          | _ => simp [countCompare?] at hp
-        | _ => simp [countCompare?] at hp
-      | _ => simp [countCompare?] at hp
-    | _ => simp [countCompare?] at hp
+  unfold countCompare? at hp
+  split at hp
+  · next c =>
+    split at hp
+    · next k hk =>
+      cases hp
+      have hc := natLit?_eq_some hk
+      subst hc
+      simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
+        List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
+        Cell.num, Option.map_some, Truth.accept]
+      by_cases hlt : n < k
+      · have hq : (n : ℚ) < (k : ℚ) := Nat.cast_lt.mpr hlt
+        have hkn : ¬ k < n := by omega
+        simp [hq, hkn]
+      · have hnq : ¬ (n : ℚ) < (k : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
+        by_cases heq : n = k
+        · subst heq
+          simp
+        · have hneq : (n : ℚ) ≠ (k : ℚ) := fun h => heq (Nat.cast_inj.mp h)
+          have hkn : k < n := by omega
+          simp [hnq, hneq, heq, hkn]
+    · cases hp
+  · next c =>
+    split at hp
+    · next k hk =>
+      cases hp
+      have hc := natLit?_eq_some hk
+      subst hc
+      simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
+        Truth.accept, Truth.neg, List.getElem?_cons_zero, Option.getD_some,
+        Cell.sqlGt, Cell.compare?, Cell.num, Option.map_some]
+      by_cases hlt : n < k
+      · have hq : (n : ℚ) < (k : ℚ) := Nat.cast_lt.mpr hlt
+        have hle : n ≤ k := by omega
+        simp [hq, hle]
+      · have hnq : ¬ (n : ℚ) < (k : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
+        by_cases heq : n = k
+        · subst heq
+          simp
+        · have hneq : (n : ℚ) ≠ (k : ℚ) := fun h => heq (Nat.cast_inj.mp h)
+          have hkn : k < n := by omega
+          have hle : ¬ n ≤ k := by omega
+          simp [hnq, hneq, heq, hkn, hle]
+    · cases hp
+  · next c =>
+    split at hp
+    · next k hk =>
+      cases hp
+      have hc := natLit?_eq_some hk
+      subst hc
+      simp only [CountOp.countAt, test, Pred.eval, Expr.eval, Row.atCol,
+        List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
+        Cell.num, Option.map_some, Truth.accept]
+      by_cases hlt : n < k
+      · have hq : (n : ℚ) < (k : ℚ) := Nat.cast_lt.mpr hlt
+        have hkn : ¬ k < n := by omega
+        have hne : k ≠ n := by omega
+        simp [hq, hlt, hkn, hne]
+      · have hnq : ¬ (n : ℚ) < (k : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
+        by_cases heq : n = k
+        · subst heq
+          simp
+        · have hneq : (n : ℚ) ≠ (k : ℚ) := fun h => heq (Nat.cast_inj.mp h)
+          have hkn : k < n := by omega
+          simp [hnq, hneq, heq, hkn, hlt]
+    · cases hp
+  · next c =>
+    split at hp
+    · next k hk =>
+      cases hp
+      have hc := natLit?_eq_some hk
+      subst hc
+      simp only [test, Pred.eval, Expr.eval, Row.atCol, Truth.accept, Truth.neg,
+        List.getElem?_cons_zero, Option.getD_some, Cell.sqlGt, Cell.compare?,
+        Cell.num, Option.map_some, CountOp.countAt]
+      by_cases hlt : n < k
+      · have hq : (n : ℚ) < (k : ℚ) := Nat.cast_lt.mpr hlt
+        have hle : ¬ k ≤ n := by omega
+        have hkn : ¬ k < n := by omega
+        have hne : k ≠ n := by omega
+        simp [hq, hle, hkn, hne]
+      · have hnq : ¬ (n : ℚ) < (k : ℚ) := fun h => hlt (Nat.cast_lt.mp h)
+        by_cases heq : n = k
+        · subst heq
+          simp
+        · have hneq : (n : ℚ) ≠ (k : ℚ) := fun h => heq (Nat.cast_inj.mp h)
+          have hkn : k < n := by omega
+          have hle : k ≤ n := by omega
+          simp [hnq, hneq, heq, hkn, hle]
+    · cases hp
+  · cases hp
 
 /-- Clamping `t` to its first `op.limit` rows preserves the comparison's truth at the
     aggregate output count. -/
