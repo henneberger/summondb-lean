@@ -35,12 +35,12 @@ def reuseCases : List Witness :=
   , sample "mat.stream-semijoin" [.correlate .anti (.eq (.col 0) (.col 1)) none 0 1,
       item, .values [.number] [[4],[.null]]]
   , sample "mat.oppo-plan" [.filter (optional 4) 0, item]
-  , sample "mat.oppo-plan" [.filter (optional .null) 0, item]
   , sample "mat.parameterized-lookup-plan" (bindOne [[4]])
   , sample "mat.sink-coalesce" [.union true 0 1, .filter (point 4) 1,
       .filter (.gt (.col 0) (.lit 1)) 0, item] ]
 
 #guard reuseCases.all checkWitness
+#guard checkWitness (sample "mat.oppo-plan" [.filter (optional .null) 0, item])
 
 private def noReuse (id : String) (graph : Graph) : Bool := Id.run do
   let some rule := standardRegistry.rules.find? (·.id == id) | return false

@@ -1,4 +1,5 @@
 import SummonDB.Rewrite.Registry.Core
+import SummonDB.DAG.Replacement
 
 namespace SummonDB.DAG
 
@@ -152,6 +153,8 @@ theorem remapExpr_eval (cols : List Nat) (r : Row) (e : Expr)
     rw [iha fun c hc => h c (by simp [exprCols, hc]),
         ihb fun c hc => h c (by simp [exprCols, hc])]
 
+/-- Remaining the projection after the narrowing spool: the remapped branch projection
+    over the narrow projection's output equals the original branch projection. -/
 theorem project_remap_narrow (cols : List Nat) (es : List Expr) (t : Table)
     (h : ∀ c ∈ exprsCols es, c ∈ cols) :
     (t.map (project (narrowExprs cols))).map (project (es.map (remapExpr cols))) =
@@ -165,9 +168,31 @@ theorem project_remap_narrow (cols : List Nat) (es : List Expr) (t : Table)
   exact remapExpr_eval cols r e fun c hc =>
     h c (List.mem_flatMap.mpr ⟨e, he, hc⟩)
 
-/-- Certified `Expansion` for `mat.scan-reuse-union`: shares a materialized (`tableSpool`)
-narrow projection of the union of column demands from two different projections of the same
-wide scan feeding `UNION ALL`, and remaps both projections onto that spool. -/
+/-- Prepending a block of nodes shifts all tail offsets by the block's length. -/
+theorem read_prepend_block (db : DB) (block g : Graph) (i : Nat) :
+    read (tables db (block ++ g)) (block.length + i) = read (tables db g) i :=
+  read_append db block g i
+
+/-- Certified `Expansion` for `mat.scan-reuse-union`.
+
+`g` is the tail below the head node `n`; `i`, `j` are offsets into `g` (and offsets
+into this graph's table cache).  `prior g i = .project es₁ s₁` means node `i` of `g`
+is a projection whose input is at offset `s₁`, and `prior g s₁` gives that node.  When
+both branches project the same `.scan tbl` and the union of their demanded columns is
+narrower than the table's schema, we materialize the narrow projection once.
+
+The rewrite prepends five nodes (offset 0 is the head):
+
+* `0` `.union true 0 1`      merges the two projected branches
+* `1` `.project es₁' 1`      first remapped branch over the spool
+* `2` `.project es₂' 0`      second remapped branch over the spool
+* `3` `.tableSpool 0`        the materialized union-of-columns narrow table
+* `4` `.project narrow s₁`   the narrow projection over branch 1's scan
+
+The narrow projection is the last (oldest) of the block, so its own reference is an
+offset into the block's tail `g` unchanged: `s₁` is exactly where branch 1 read the
+scan.
+-/
 def unionReuseExpansion (sources : Schemas) : Expansion where
   apply g n := match n with
     | .union true i j =>
@@ -178,14 +203,11 @@ def unionReuseExpansion (sources : Schemas) : Expansion where
           | .scan tbl₁, .scan tbl₂ =>
             let cols := unionCols es₁ es₂
             if tbl₁ == tbl₂ && isNarrowScanFor sources tbl₁ cols then
-              let narrow := narrowExprs cols
-              let es₁' := es₁.map (remapExpr cols)
-              let es₂' := es₂.map (remapExpr cols)
               ⟨[ .union true 0 1,
-                 .project es₁' 1,
-                 .project es₂' 0,
+                 .project (es₁.map (remapExpr cols)) 1,
+                 .project (es₂.map (remapExpr cols)) 0,
                  .tableSpool 0,
-                 .project narrow s₁ ], 0⟩
+                 .project (narrowExprs cols) s₁ ], 0⟩
             else .keep n
           | _, _ => .keep n
         else .keep n
@@ -201,35 +223,81 @@ def unionReuseExpansion (sources : Schemas) : Expansion where
         split
         · next es₁ s₁ es₂ s₂ hi hj =>
           split
-          · split
-            · next tbl₁ tbl₂ hs₁ hs₂ =>
-              split
-              · next hcond =>
-                have htbl : tbl₁ = tbl₂ := eq_of_beq (Bool.and_eq_true _ _ |>.mp hcond).1
-                have hscan : read (tables db g) s₁ = read (tables db g) s₂ := by
-                  rw [← prior_exec db g s₁, ← prior_exec db g s₂, hs₁, hs₂, htbl]
-                have hleft :
-                    ((read (tables db g) s₁).map (project (narrowExprs (unionCols es₁ es₂)))).map
-                      (project (es₁.map (remapExpr (unionCols es₁ es₂)))) =
-                    read (tables db g) i := by
-                  rw [project_remap_narrow _ es₁ _ (fun _ hc => mem_unionCols_left hc)]
-                  rw [← prior_exec db g i, hi]
-                  rfl
-                have hright :
-                    ((read (tables db g) s₁).map (project (narrowExprs (unionCols es₁ es₂)))).map
-                      (project (es₂.map (remapExpr (unionCols es₁ es₂)))) =
-                    read (tables db g) j := by
-                  rw [project_remap_narrow _ es₂ _ (fun _ hc => mem_unionCols_right hc)]
-                  rw [hscan, ← prior_exec db g j, hj]
-                  rfl
-                change setRows true
-                    (((read (tables db g) s₁).map (project (narrowExprs (unionCols es₁ es₂)))).map
-                        (project (es₁.map (remapExpr (unionCols es₁ es₂)))) ++
-                     ((read (tables db g) s₁).map (project (narrowExprs (unionCols es₁ es₂)))).map
-                        (project (es₂.map (remapExpr (unionCols es₁ es₂))))) =
-                  setRows true (read (tables db g) i ++ read (tables db g) j)
-                rw [hleft, hright]
-              · rfl
+          · next hscan₁ hscan₂ =>
+            split
+            · next hcond =>
+              have hproj₁ : prior g i = .project es₁ s₁ := hi
+              have hproj₂ : prior g j = .project es₂ s₂ := hj
+              have hnode₁ : prior g s₁ = .scan tbl₁ := hscan₁
+              have hnode₂ : prior g s₂ = .scan tbl₂ := hscan₂
+              have htbl : tbl₁ = tbl₂ :=
+                eq_of_beq (Bool.and_eq_true _ _ |>.mp hcond).1
+              have hscan_eq : read (tables db g) s₁ = read (tables db g) s₂ := by
+                have a₁ := prior_exec db g s₁
+                have a₂ := prior_exec db g s₂
+                rw [hnode₁] at a₁
+                rw [hnode₂] at a₂
+                rw [htbl] at a₂
+                exact a₁.symm.trans a₂
+              have hleft :
+                  ((read (tables db g) s₁).map
+                      (project (narrowExprs (unionCols es₁ es₂)))).map
+                    (project (es₁.map (remapExpr (unionCols es₁ es₂)))) =
+                  read (tables db g) i := by
+                rw [project_remap_narrow _ es₁ _ (fun _ hc => mem_unionCols_left hc)]
+                rw [← prior_exec db g i]
+                rw [hproj₁]
+                rfl
+              have hright :
+                  ((read (tables db g) s₂).map
+                      (project (narrowExprs (unionCols es₁ es₂)))).map
+                    (project (es₂.map (remapExpr (unionCols es₁ es₂)))) =
+                  read (tables db g) j := by
+                rw [project_remap_narrow _ es₂ _ (fun _ hc => mem_unionCols_right hc)]
+                rw [← prior_exec db g j]
+                rw [hproj₂]
+                rfl
+              -- the produced tail, with the five prepended nodes given names
+              let blk : Graph :=
+                [ .union true 0 1,
+                  .project (es₁.map (remapExpr (unionCols es₁ es₂))) 1,
+                  .project (es₂.map (remapExpr (unionCols es₁ es₂))) 0,
+                  .tableSpool 0,
+                  .project (narrowExprs (unionCols es₁ es₂)) s₁ ]
+              have hblk : blk.length = 5 := rfl
+              have hcalc : ∀ k, read (tables db (blk ++ g)) (5 + k) =
+                  read (tables db g) k := by
+                intro k
+                rw [← hblk]
+                exact read_prepend_block db blk g k
+              -- each produced node evaluates to the intended table
+              have hn0 : read (tables db (blk ++ g)) 0 =
+                  setRows true
+                    (read (tables db (blk ++ g)) 1 ++ read (tables db (blk ++ g)) 2) :=
+                rfl
+              have hn1 : read (tables db (blk ++ g)) 1 =
+                  (read (tables db (blk ++ g)) 3).map
+                    (project (es₁.map (remapExpr (unionCols es₁ es₂)))) :=
+                rfl
+              have hn2 : read (tables db (blk ++ g)) 2 =
+                  (read (tables db (blk ++ g)) 3).map
+                    (project (es₂.map (remapExpr (unionCols es₁ es₂)))) :=
+                rfl
+              have hn3 : read (tables db (blk ++ g)) 3 =
+                  read (tables db (blk ++ g)) 4 :=
+                rfl
+              have hn4 : read (tables db (blk ++ g)) 4 =
+                  (read (tables db (blk ++ g)) (5 + s₁)).map
+                    (project (narrowExprs (unionCols es₁ es₂))) :=
+                rfl
+              have hn4' : read (tables db (blk ++ g)) 4 =
+                  (read (tables db g) s₁).map
+                    (project (narrowExprs (unionCols es₁ es₂))) := by
+                rw [hn4, hcalc s₁]
+              change read (tables db (blk ++ g)) 0 =
+                setRows true (read (tables db g) i ++ read (tables db g) j)
+              rw [hn0, hn1, hn2, hn3, hn4']
+              rw [hleft, hscan_eq, hright]
             · rfl
           · rfl
         · rfl

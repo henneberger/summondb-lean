@@ -54,7 +54,8 @@ def pruneUnionExpansion (sources : Schemas) : Expansion where
                (read (tables db g) b).map (project es)) =
             (read (tables db g) i).map (project es)
           rw [← prior_exec db g i, hi]
-          exact (project_unionAll es (read (tables db g) a) (read (tables db g) b)).symm
+          exact (project_unionAll es (read (tables db g) a)
+            (read (tables db g) b)).symm
         · rfl
       · rfl
     | «calc» p es i =>
@@ -67,7 +68,8 @@ def pruneUnionExpansion (sources : Schemas) : Expansion where
                ((read (tables db g) b).filter (test p)).map (project es)) =
             ((read (tables db g) i).filter (test p)).map (project es)
           rw [← prior_exec db g i, hi]
-          exact (calc_unionAll p es (read (tables db g) a) (read (tables db g) b)).symm
+          exact (calc_unionAll p es (read (tables db g) a)
+            (read (tables db g) b)).symm
         · rfl
       · rfl
     | _ => rfl

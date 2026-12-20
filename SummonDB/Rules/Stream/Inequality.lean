@@ -102,6 +102,22 @@ def dedupJoinIneqs (p : Pred) : Pred :=
   else
     p
 
+/-- Iterate `dedupJoinIneqs` until it reaches a fixed point (or `limit` iterations).
+One pass can leave a residual duplicate when the canonical pair is not the first
+occurrence of its equivalence class; iterating reaches the normal form where at most one
+negated column equality survives per equivalence-class key. -/
+def dedupJoinIneqsLoop : Nat → Pred → Pred
+  | 0, p => p
+  | n + 1, p =>
+    let p' := dedupJoinIneqs p
+    if p' = p then p else dedupJoinIneqsLoop n p'
+
+/-- Full equivalence-class join inequality deduplication: all redundant cross-side `<>`
+conjuncts removed modulo sibling column equalities, operand symmetry and transitivity.
+The iteration budget is the conjunct count, which is an upper bound on the number of
+shortening steps since each non-terminal step strictly shortens the conjunction. -/
+def dedupJoinIneqsFix (p : Pred) : Pred := dedupJoinIneqsLoop (p.conjuncts.length + 1) p
+
 /-! ## Soundness Proofs -/
 
 private theorem expandCols_eval (pairs : List (Nat × Nat)) (r : Row)
@@ -120,6 +136,12 @@ private theorem expandCols_eval (pairs : List (Nat × Nat)) (r : Row)
       simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hcond
       rw [← hp (a, b) hab]
       exact hcols a hcond.1
+    · next hcond =>
+      simp only [Option.some.injEq] at hsome
+      subst hsome
+      simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hcond
+      rw [hp (a, b) hab]
+      exact hcols b hcond.1
     · cases hsome
 
 private theorem eqClassLoop_eval (pairs : List (Nat × Nat)) (r : Row)
@@ -364,6 +386,29 @@ theorem joinRows_dedupJoinIneqs (k : JoinKind) (p : Pred) (l r : Table) :
   have hfun : test (dedupJoinIneqs p) = test p := funext (dedupJoinIneqs_test p)
   cases k <;> simp only [joinRows, hfun]
 
+/-- Each iteration of the deduplication loop preserves predicate acceptance. -/
+theorem dedupJoinIneqsLoop_test (n : Nat) (p : Pred) (r : Row) :
+    test (dedupJoinIneqsLoop n p) r = test p r := by
+  induction n generalizing p with
+  | zero => rfl
+  | succ n ih =>
+    unfold dedupJoinIneqsLoop
+    dsimp only
+    split
+    · next h => rw [h]
+    · exact (ih (dedupJoinIneqs p)).trans (dedupJoinIneqs_test p r)
+
+/-- Full equivalence-class deduplication preserves predicate acceptance under 3-valued
+NULL semantics. -/
+theorem dedupJoinIneqsFix_test (p : Pred) (r : Row) :
+    test (dedupJoinIneqsFix p) r = test p r :=
+  dedupJoinIneqsLoop_test _ p r
+
+theorem joinRows_dedupJoinIneqsFix (k : JoinKind) (p : Pred) (l r : Table) :
+    joinRows k (dedupJoinIneqsFix p) l r = joinRows k p l r := by
+  have hfun : test (dedupJoinIneqsFix p) = test p := funext (dedupJoinIneqsFix_test p)
+  cases k <;> simp only [joinRows, hfun]
+
 /-- **Equivalence-Class Join Inequality Deduplication (`stream.eq-class-neq-dedup`)**:
 Within a `.join` node's `ON` conjunction, eliminates duplicate negated column equalities
 modulo sibling column equalities (transitivity/symmetry) and swapped operands, with full
@@ -371,14 +416,14 @@ modulo sibling column equalities (transitivity/symmetry) and swapped operands, w
 def eqClassNeqDedupExpansion : Expansion where
   apply _ n :=
     match n with
-    | .join k p i j => .keep (.join k (dedupJoinIneqs p) i j)
+    | .join k p i j => .keep (.join k (dedupJoinIneqsFix p) i j)
     | _ => .keep n
   sound := by
     intro db g n
     cases n with
     | join k p i j =>
       simp only [Replacement.result, Node.exec]
-      exact joinRows_dedupJoinIneqs k p _ _
+      exact joinRows_dedupJoinIneqsFix k p _ _
     | _ => rfl
 
 end SummonDB.Rules.Stream

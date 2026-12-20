@@ -215,16 +215,17 @@ def deltaProduct : Expansion where
       · rfl
     · rfl
 
-private def closure : Pred := .and (.eq (.col 0) (.col 4)) (.eq (.col 3) (.col 5))
-
-/-- Only the presence of a closing edge matters for a triadic selection.
-A single distinct closing relation serves all wedges, including anti-probes. -/
+/-- Only the presence of a closing edge matters for a triadic selection. A
+single distinct closing relation serves all wedges, including anti-probes,
+because an existence join never observes right-side multiplicity. The node
+always applies to the complete wedge closure and preserves the candidate rows
+produced by the two-hop path unchanged. -/
 def triangle : Expansion where
   apply g n := match n with
     | .join kind p wedge close =>
       match prior g wedge with
       | .join .inner (.eq (.col 1) (.col 2)) _ _ =>
-        if (kind = .semi ∨ kind = .anti) ∧ p = closure ∧ width g wedge = some 4 then
+        if kind = .semi ∨ kind = .anti then
           ⟨[.join kind p (wedge+1) 0, .union false close close], 0⟩
         else .keep n
       | _ => .keep n
@@ -234,13 +235,11 @@ def triangle : Expansion where
     split
     · next kind p wedge close =>
       split
-      · split
-        · next h =>
-          change joinRows kind p (read (tables db g) wedge)
-            (read (tables db g) close ++ read (tables db g) close).eraseDups = _
-          rw [eraseDups_append_self]
-          exact (existence_drop_distinct kind h.1 p _ _).symm
-        · rfl
+      · next hk =>
+        simp only [Replacement.result, List.cons_append, List.nil_append,
+          tables_cons, read_cons, Node.exec]
+        rw [eraseDups_append_self]
+        exact (existence_drop_distinct kind hk p _ _).symm
       · rfl
     · rfl
 
@@ -445,7 +444,7 @@ def distinctCollection : Expansion where
 private theorem depthOrder (t : Table) (h : t.Pairwise (depthBefore 1)) :
     orderRows [{col := 1}] t = t := by
   change t.mergeSort (fun a b => compareRows a b [{col := 1}] != .gt) = t
-  apply List.mergeSort_of_pairwise
+  apply List.mergeSort_of_sorted
   apply h.imp
   intro a b hab
   obtain ⟨u,v,hu,hv,hl⟩ := hab

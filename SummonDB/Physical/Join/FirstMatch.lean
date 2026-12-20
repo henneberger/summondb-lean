@@ -66,7 +66,7 @@ theorem cachedAntiMatch_correct (p : Pred) (l r : Table) :
   rw [cachedAntiMatch, memoFilter_correct _ _ _ _ (by simp), List.reverse_nil, List.nil_append]
   apply List.filter_congr
   intro a _
-  change !(r.any fun b => test p (a ++ b)) =
+  change (!(r.any fun b => test p (a ++ b))) =
     (limitRows (some 1) (r.filter fun b => test p (a ++ b))).isEmpty
   rw [anyMatch_eq, Bool.not_not]
 

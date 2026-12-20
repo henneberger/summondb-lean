@@ -93,7 +93,7 @@ private theorem clockSafe (spec : Iteration) (es : List Expr) (hp : spec.project
       obtain ⟨x, hx, le⟩ := past next hm
       change Cell.num (d + 1) = Cell.num x at hx
       simp only [Cell.num, Cell.scalar.injEq, Atom.num.injEq] at hx
-      exact inc.not_ge (hx.trans_le le)
+      exact not_le_of_gt inc (hx.trans_le le)
     have more := ih (acc ++ [next]) (d+1) rest (by
       intro r hr
       rcases List.mem_append.mp hr with h | h
@@ -118,20 +118,27 @@ private theorem clockSafe (spec : Iteration) (es : List Expr) (hp : spec.project
         cases n <;> rfl
       simp [stop, eraseDups_nil]
 
-private def safeAt (g : Graph) (spec : Iteration) (i j : Nat) : Bool :=
+/-- Bounded, strictly increasing traced clock column: the step writes a fresh positive copy of
+    the traced value (`lit d + lit 1`), ignoring the seed row, so every step is a fresh row.
+
+    This is the clock fragment: `spec.project.head? == some (.add (.col 0) (.lit 1))` and the
+    seed is an exact one-row node whose traced column is not reused. Acyclicity comes from the
+    strictly increasing key, so neither termination nor trail/node semantics need the history.
+-/
+private def cycleSafeAt (g : Graph) (spec : Iteration) (i j : Nat) : Bool :=
   match prior g i with
   | .values _ seed =>
     match prior g j with
     | .values _ links => cycleElideSafe spec seed links
     | _ => false
-  | .project (.lit (.scalar (.num _)) :: _) k =>
+  | .project (.lit (.scalar (.num d)) :: _) k =>
     spec.project.head? == some tick && isExactOneRow g k && isExactOneRow g j
   | _ => false
 
-private theorem safeAt_sound (db : DB) (g : Graph) (spec : Iteration) (i j : Nat)
-    (h : safeAt g spec i j) :
+private theorem cycleSafeAt_sound (db : DB) (g : Graph) (spec : Iteration) (i j : Nat)
+    (h : cycleSafeAt g spec i j) :
     cycleElideSafe spec (read (tables db g) i) (read (tables db g) j) := by
-  unfold safeAt at h
+  unfold cycleSafeAt at h
   split at h
   · next _ seed hi =>
     split at h
@@ -152,7 +159,7 @@ private theorem safeAt_sound (db : DB) (g : Graph) (spec : Iteration) (i j : Nat
       subst e
       let tail := SummonDB.project exprs a
       change cycleElideSafe spec [.num d :: tail] [b] = true
-      apply Bool.and_eq_true.mpr
+      rw [cycleElideSafe, Bool.and_eq_true]
       refine ⟨by simp [eraseDups_eq_self_of_nodup (List.nodup_singleton (Cell.num d :: tail))], clockSafe spec es hp b _ _ d tail ?_⟩
       intro r hr
       obtain rfl := List.mem_singleton.mp hr
@@ -162,19 +169,21 @@ private theorem safeAt_sound (db : DB) (g : Graph) (spec : Iteration) (i j : Nat
 def cycleElideRule : Expansion where
   apply g n := match n with
     | .repeatUnion spec i j =>
-      if !spec.all && spec.limit != 0 && safeAt g spec i j then
+      if !spec.all && spec.limit != 0 && cycleSafeAt g spec i j then
         .keep (.repeatUnion { spec with all := true } i j)
       else .keep n
     | _ => .keep n
   sound db g n := by
-    split
-    · next spec i j =>
+    cases n with
+    | repeatUnion spec i j =>
+      simp only [cycleElideRule]
       split
       · next h =>
+        simp only [Bool.and_eq_true] at h
         exact Iteration.run_cycleElide_sound spec _ _
-          (safeAt_sound db g spec i j (Bool.and_eq_true.mp h).2)
+          (cycleSafeAt_sound db g spec i j h.2)
       · rfl
-    · rfl
+    | _ => rfl
 
 theorem cycleElideRule_typed : cycleElideRule.Typed := by
   intro src g n hv hs

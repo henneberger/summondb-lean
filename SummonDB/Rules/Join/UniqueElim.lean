@@ -1,5 +1,6 @@
 import SummonDB.Metadata.Cardinality.Singleton
 import SummonDB.Metadata.Width
+import SummonDB.Metadata.Properties.Fused
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Semantics.Refinement.Joins
 import SummonDB.DAG.Equivalence.Consumers
@@ -57,6 +58,64 @@ theorem project_append_left (es : List Expr) (a b : Row)
   apply List.map_congr_left
   intro e he
   exact expr_eval_append_left a b e (List.all_eq_true.mp hes e he)
+
+/- ## 1b. Right-Side Strict-Key Uniqueness on the Join Predicate
+
+A right side that is unique on the join key bounds the number of matches per left row even
+when the right table itself has many rows (a primary-key dimension under `c.id = o.customer_id`).
+Both facts come from unconditional, architecture-existing certified metadata: row widths and the
+fused candidate-key set.
+-/
+
+private def widthAt (g : Graph) (idx : Nat) : Option Nat :=
+  read (tabulate rowWidthProperty.derive g) idx
+
+private def joinFactsAt (g : Graph) (idx : Nat) : FusedFacts :=
+  read (tabulate (fusedFactsProperty TableConstraints.none).derive g) idx
+
+/-- Certified strict candidate keys derived for node `idx` of `g` (unconditional facts). -/
+def joinRightKeysAt (g : Graph) (idx : Nat) : KeySet :=
+  (joinFactsAt g idx).2.2.2.2.keys
+
+theorem joinRightKeysAt_holds (db : DB) (g : Graph) (idx : Nat) :
+    (joinRightKeysAt g idx).holds (read (tables db g) idx) := by
+  have h := (fusedFactsProperty TableConstraints.none).correct db
+    (TableConstraints.holds_none db) g idx
+  have hf : (joinFactsAt g idx).2.2.2.2.holds (read (tables db g) idx) := h.2.2.2.2
+  exact hf.2.1
+
+/-- Certified right-side match bound from a strict key on the right side whose every column is
+bound by the join predicate to a left column. -/
+def uniqueKeyBound (g : Graph) (i j : Nat) (p : Pred) : Bool :=
+  match widthAt g i with
+  | some wl =>
+    match joinMatchBound (some wl) p (joinRightKeysAt g j) none with
+    | .atMostOne => true
+    | .unbounded => false
+  | none => false
+
+theorem uniqueKeyBound_sound (db : DB) (g : Graph) (i j : Nat) (p : Pred)
+    (h : uniqueKeyBound g i j p = true) :
+    UniqueKeyMatch p (read (tables db g) i) (read (tables db g) j) := by
+  unfold uniqueKeyBound at h
+  cases hw : widthAt g i with
+  | none => simp [hw] at h
+  | some wl =>
+    simp only [hw] at h
+    cases hmb : joinMatchBound (some wl) p (joinRightKeysAt g j) none with
+    | unbounded => simp [hmb] at h
+    | atMostOne =>
+      have hWid := rowWidthProperty.correct db trivial g i
+      have hKeys := joinRightKeysAt_holds db g j
+      have hW : ∀ wl', (some wl : Option Nat) = some wl' →
+          ∀ x ∈ read (tables db g) i, x.length = wl' := by
+        intro wl' hwl'
+        simp only [Option.some.injEq] at hwl'
+        subst hwl'
+        exact hWid wl hw
+      have hres := joinMatchBound_sound hW hKeys hmb
+      intro x hx
+      simpa [limitRows] using hres x hx
 
 /-! ## 2. Unique-Side LEFT JOIN Elimination (`join.elim-outer-unique`) -/
 
@@ -365,9 +424,6 @@ theorem joinRows_inner_skew_salt (p : Pred) (l r : Table) (bs : List Table)
 
 /-! ## 8. Executable Unconditional Expansions Using Certified `CardBound` and `RowWidth` -/
 
-private def widthAt (g : Graph) (idx : Nat) : Option Nat :=
-  read (tabulate rowWidthProperty.derive g) idx
-
 private theorem project_semi_result (db : DB) (g : Graph) (es : List Expr) (p : Pred)
     (i j : Nat) :
     Replacement.result ⟨[.project es 0, .join .semi p i j], 0⟩ db g =
@@ -375,17 +431,19 @@ private theorem project_semi_result (db : DB) (g : Graph) (es : List Expr) (p : 
   simp [Replacement.result, List.cons_append, List.nil_append, tables_cons, read, Node.exec]
 
 /-- Eliminate a `LEFT JOIN` (or exact-1 `.const true` `INNER JOIN`) beneath `.project es` when
-the right side has certified `CardBound.upper ≤ 1` (resp. `CardBound.exact 1`) and `es` only
-references left columns. Also reduces `INNER JOIN` with `CardBound.upper ≤ 1` under left-only
-projection to `SEMI JOIN`. -/
+the right side matches at most one row per left row -- either because it has certified
+`CardBound.upper ≤ 1`, or because it is certified *unique on the join key* (a strict candidate key
+bound by the join predicate) -- or when it has certified `CardBound.exact 1` for `.const true`
+`INNER JOIN`, and `es` only references left columns. Also reduces `INNER JOIN` with the same
+unique-right bound under left-only projection to `SEMI JOIN`. -/
 def uniqueJoinElimExpansion : Expansion where
   apply g n := match n with
     | .project es idx =>
       match prior g idx with
-      | .join (.left _) _ i j =>
+      | .join (.left _) p i j =>
         match widthAt g i with
         | some wl =>
-          if es.all (exprColsBelow wl) && isAtMostOneRow g j then
+          if es.all (exprColsBelow wl) && (isAtMostOneRow g j || uniqueKeyBound g i j p) then
             .keep (.project es i)
           else .keep n
         | none => .keep n
@@ -399,7 +457,7 @@ def uniqueJoinElimExpansion : Expansion where
       | .join .inner p i j =>
         match widthAt g i with
         | some wl =>
-          if es.all (exprColsBelow wl) && isAtMostOneRow g j then
+          if es.all (exprColsBelow wl) && (isAtMostOneRow g j || uniqueKeyBound g i j p) then
             ⟨[.project es 0, .join .semi p i j], 0⟩
           else .keep n
         | none => .keep n
@@ -425,10 +483,13 @@ def uniqueJoinElimExpansion : Expansion where
             dsimp only
             split
             · next hc =>
-              simp only [Bool.and_eq_true] at hc
+              simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
               simp only [Replacement.result, Replacement.keep, tables_cons, read_cons, Node.exec, hprior]
               exact (project_leftJoin_elim rw p _ _ es wl (hwidth wl hw) hc.1
-                (uniqueKeyMatch_of_length_le_one p _ _ (isAtMostOneRow_sound db g j hc.2))).symm
+                (by
+                  rcases hc.2 with hcard | hkey
+                  · exact uniqueKeyMatch_of_length_le_one p _ _ (isAtMostOneRow_sound db g j hcard)
+                  · exact uniqueKeyBound_sound db g i j p hkey)).symm
             · rfl
         | inner =>
           cases p with
@@ -463,11 +524,14 @@ def uniqueJoinElimExpansion : Expansion where
                 dsimp only
                 split
                 · next hc =>
-                  simp only [Bool.and_eq_true] at hc
+                  simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
                   rw [project_semi_result]
                   simp only [Node.exec, hprior]
                   exact (project_innerJoin_eq_semi_of_unique (.const false) _ _ es wl (hwidth wl hw) hc.1
-                    (uniqueKeyMatch_of_length_le_one _ _ _ (isAtMostOneRow_sound db g j hc.2))).symm
+                    (by
+                      rcases hc.2 with hcard | hkey
+                      · exact uniqueKeyMatch_of_length_le_one _ _ _ (isAtMostOneRow_sound db g j hcard)
+                      · exact uniqueKeyBound_sound db g i j _ hkey)).symm
                 · rfl
           | _ =>
             dsimp only
@@ -477,11 +541,14 @@ def uniqueJoinElimExpansion : Expansion where
               dsimp only
               split
               · next hc =>
-                simp only [Bool.and_eq_true] at hc
+                simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
                 rw [project_semi_result]
                 simp only [Node.exec, hprior]
                 exact (project_innerJoin_eq_semi_of_unique _ _ _ es wl (hwidth wl hw) hc.1
-                  (uniqueKeyMatch_of_length_le_one _ _ _ (isAtMostOneRow_sound db g j hc.2))).symm
+                  (by
+                    rcases hc.2 with hcard | hkey
+                    · exact uniqueKeyMatch_of_length_le_one _ _ _ (isAtMostOneRow_sound db g j hcard)
+                    · exact uniqueKeyBound_sound db g i j _ hkey)).symm
               · rfl
         | semi | anti | right _ | full _ _ => rfl
       | _ => rfl

@@ -5,6 +5,21 @@ import SummonDB.Metadata.Ordering.TopK
 namespace SummonDB
 namespace DAG
 
+/-- `access.topn-pushdown` (connector-level Top-N pushdown).
+
+Resolves the `ORDER BY ... LIMIT N` (`sort keys offset (some fetch)`) directly into the
+connector access path it reads, so the remote source performs the ordering and returns at
+most `N` rows (single pushdown, local `TopN` removed):
+
+* `values s rows`  — the complete relation is already in the plan, so the bounded top-K
+  slice is computed in place whenever the schema sorts on every key and accepts every row
+  (`topKSlice`, the verified bounded top-K of `TopK.lean`);
+* `tableSpool j`   — the connector stream is already materialised in a spool: the sort is
+  re-installed under the spool, so ordering/fetch executes on the connector side.
+
+Both branches are exact: no ordering, tie, `NULLS FIRST`/`NULLS LAST`, or `OFFSET`
+semantics are weakened, and the surrounding plan (any local filter, shard merge or second
+consumer) is left untouched by `Expansion.rebuild`. -/
 def topFetchExpansion : Expansion where
   apply g n := match n with
     | .sort (k :: ks) offset (some fetch) i =>
@@ -57,6 +72,24 @@ def TopFetchTopicRule : Rule :=
     ⟨"access.topn-pushdown", "access", [.explore], 45,
       fun | .sort (_ :: _) _ (some _) _ => true | _ => false⟩
     topFetchExpansion
+
+/-- Every point of the `access.topn-pushdown` expansion preserves all root results of a
+`MultiRoot` for every database. -/
+theorem topFetchExpansion_preserves (db : DB) (m : MultiRoot) :
+    (MultiRoot.rebuild topFetchExpansion none m).eval db = m.eval db :=
+  MultiRoot.rebuild_correct topFetchExpansion none db m
+
+/-- The pass of this topic preserves all root results of a `MultiRoot` for every database. -/
+theorem topFetchPass_preserves (db : DB) (m : MultiRoot) :
+    ((topFetchExpansion.toPass "access.topn-pushdown").run m).eval db = m.eval db :=
+  topFetchExpansion_preserves db m
+
+/-- Two applications of the topic pass (the rule's fixed point) still agree with the
+original multi-root plan on every database. -/
+theorem topFetchPass_idempotent (db : DB) (m : MultiRoot) :
+    ((topFetchExpansion.toPass "access.topn-pushdown").run
+      ((topFetchExpansion.toPass "access.topn-pushdown").run m)).eval db = m.eval db := by
+  rw [topFetchPass_preserves, topFetchPass_preserves]
 
 end DAG
 end SummonDB

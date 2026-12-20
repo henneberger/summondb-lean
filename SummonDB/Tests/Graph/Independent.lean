@@ -210,6 +210,65 @@ private def graphPairs : List (String × MultiRoot × MultiRoot) :=
 #guard ((twoHop true).eval advDB).head?.map List.length !=
   ((twoHop false).eval advDB).head?.map List.length
 
+private def planningWitnesses : List (String × MultiRoot) :=
+  let seed := Node.values nodeSchema [[1]]
+  let edge := Node.values edgeSchema (advDB "edges")
+  let eq := Pred.eq (.col 0) (.col 1)
+  let start := Pred.eq (.col 0) (.lit 1)
+  let hop := Node.repeatUnion (walk false 3) 0 1
+  let depth := Node.repeatUnion ⟨.eq (.col 0) (.col 2), Frontier.depthStep, true, 3⟩ 0 1
+  let initial := Node.values edgeSchema [[1,0]]
+  let minima := Node.aggregate {keys := [.col 0], calls := [{fn := .min (.col 1)}]} 0
+  let path := Node.project [.col 0,.col 3] 0
+  let link := Pred.eq (.col 1) (.col 2)
+  let pair := Node.join .inner link 0 1
+  let small := Node.values edgeSchema [[1,2]]
+  let first := Pred.eq (.col 0) (.lit 1)
+  let second := Pred.eq (.col 0) (.lit 2)
+  [("rec.magic-sets", shared [.join .semi eq 0 2,
+       .repeatUnion ⟨eq,[.col 0],false,3⟩ 0 1, (.values nodeSchema (advDB "seeds")), seed]),
+   ("rec.schema-shape-reduce", shared [.repeatUnion ⟨start,[.lit 2],false,3⟩ 0 1,seed,edge]),
+   ("graph.qpp-boundary-predicates", shared [.calc start [.col 0] 0,
+       .repeatUnion ⟨.and start eq,[.col 2],false,3⟩ 0 1,(.values nodeSchema (advDB "seeds")),edge]),
+   ("graph.path-mat-elide", shared [.project [.col 0] 0,
+       .repeatUnion ⟨.eq (.col 0) (.col 2),[.col 3,.col 1],true,2⟩ 0 1,initial,edge]),
+   ("rec.late-mat", shared [.repeatUnion ⟨.eq (.col 0) (.col 2),[.col 3,.lit 1],true,2⟩ 0 2,
+       .project [.col 0,.lit 1] 0,seed,edge]),
+   ("rec.invariant-build-side", shared [hop,seed,edge]),
+   ("rec.using-key", shared [minima,depth,initial,edge]),
+   ("rec.key-state-join", shared [.join .inner eq 4 0,minima,depth,initial,edge,seed]),
+   ("rec.direction", shared [.join .semi eq 1 0,.repeatUnion (walk false 1) 0 1,seed,edge]),
+   ("rec.ordered-queue", shared [.sort [] 0 (some 1) 0,hop,seed,edge]),
+   ("graph.shortest-path", shared [.aggregate (Frontier.minCol 1) 0,
+       .filter second 0,depth,initial,edge]),
+   ("graph.selective-path-nfa", shared [.repeatUnion
+       ⟨.and (.and (.eq (.col 0) (.col 2)) (.eq (.col 1) (.col 4))) (.gt (.col 3) (.lit 0)),
+        [.col 3,.col 5],false,3⟩ 0 1,initial,.values [.number,.number,.number,.number] [[1,2,0,1]]]),
+   ("graph.anonymous-chain-fuse", shared [path,.join .inner link 1 0,.project [.col 0,.col 1] 0,edge]),
+   ("graph.matrix-traverse", shared [path,.join .inner link 0 4,path,pair,edge,edge,small]),
+   ("graph.delta-mxm", shared [path,.join .inner link 0 2,.union true 0 1,small,edge]),
+   ("graph.triadic", shared [.join .semi (.and (.eq (.col 0) (.col 4)) (.eq (.col 3) (.col 5))) 0 2,
+       pair,edge,edge]),
+   ("graph.undirected-union", shared [hop,seed,.values edgeSchema [[1,2],[2,1]]]),
+   ("graph.split-trail", shared [.repeatUnion (walk false 3) 1 0,.filter (.or first second) 1,seed,
+       .union true 0 1,.filter first 1,.filter second 0,edge]),
+   ("graph.rel-uniqueness", shared [.join .inner (.and link (.neg (.eq (.col 0) (.col 2)))) 0 1,
+       .filter first 1,.filter second 0,edge]),
+   ("graph.into-vs-all-heuristic", shared [.project [.col 0,.col 1] 0,pair,small,
+       .values nodeSchema [[1],[2]]]),
+   ("graph.ordered", shared [.sort [{col := 1}] 0 none 0,depth,initial,edge]),
+   ("graph.shortest-fixed-length", shared [.aggregate (Frontier.minCol 0) 0,.project [.lit 2] 0,
+       pair,edge,edge]),
+   ("graph.collect-distinct", shared [.union false 0 0,.filter (.neg (.isNull (.col 0))) 0,
+       .uncollect 0 false 0,.values [.array .number] [[.array [.num 1,.num 1,.num 2]]]]),
+   ("graph.label-infer", shared [.join .inner eq 0 2,.filter start 0,(.values nodeSchema (advDB "seeds")),edge]),
+   ("graph.label-scan-join", shared [.correlate .semi (.and eq (.eq (.col 2) (.lit 2))) (some 1) 0 1,
+       (.values nodeSchema (advDB "seeds")),edge]),
+   ("graph.varlen-anchor-promotion", shared [.join .semi eq 0 1,.join .semi eq 1 2,hop,seed,edge]),
+   ("graph.eager", shared [.tableModify "seeds" .insert 0,.tableSpool 0,seed]),
+   ("graph.merge-specialize", shared [.tableModify "seeds" .insert 0,.join .anti eq 0 1,seed,.scan "seeds"]),
+   ("graph.tx-batching", shared [.union true 0 2,.tableModify "seeds" .insert 0,seed,seed])]
+
 def witnesses : List (String × MultiRoot) :=
   [("graph.transition-prune", wTransitionPrune),
    ("graph.seed-prune", wSeedPrune),
@@ -217,7 +276,7 @@ def witnesses : List (String × MultiRoot) :=
    ("graph.bfs-depth-reuse", wBfsDepthReuse),
    ("graph.redundant-label-check", wRedundantLabel),
    ("graph.edge-multiplicity-collapse", parallelEdges false)] ++
-    graphPairs.map (fun (id, m, _) => (id, m))
+    graphPairs.map (fun (id, m, _) => (id, m)) ++ planningWitnesses
 
 private def exercisesRule (r : DAG.Rule) : Bool := Id.run do
   let some (_, m) := witnesses.find? (·.1 == r.id) | return false

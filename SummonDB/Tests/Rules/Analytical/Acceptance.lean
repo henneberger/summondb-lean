@@ -589,7 +589,34 @@ def candidateWitnesses : List (String × Graph) :=
   , ("agg.filter-extract",
       [.aggregate {keys := [], calls :=
         [{fn := .count, filter := .gt (.col 0) (.lit 15)},
-         {fn := .sum (.col 0), filter := .gt (.col 0) (.lit 15)}]} 0, .scan "left"]) ]
+         {fn := .sum (.col 0), filter := .gt (.col 0) (.lit 15)}]} 0, .scan "left"])
+  , ("agg.distinct-split", [.aggregate {calls := [{fn := .countExpr (.col 0), distinct := true},
+        {fn := .count}]} 0, .scan "nums"])
+  , ("agg.injective-key-elim", [.aggregate {keys := [.col 0, .abs (.col 0)], calls := []} 0, .scan "nums"])
+  , ("agg.domain-restriction", [.aggregate (globalGroup [.count]) 0, .join .semi (.const true) 1 0,
+       .project [.col 0] 0, .scan "nums"])
+  , ("agg.distinct-join-components", [.aggregate (distinctGroup 1) 0, .join .semi (.const true) 0 0,
+       .project [.col 0] 0, .scan "nums"])
+  , ("agg.semi-cte-reuse", [.join .semi (.const true) 1 2, .tableSpool 0,
+       .aggregate (distinctGroup 1) 0, .scan "nums"])
+  , ("agg.limited-distinct", [.sort [] 0 (some 1) 0, .union false 0 0, .scan "nums"])
+  , ("agg.groupby-top-key", [.sort [{col := 0}] 0 (some 2) 0,
+       .aggregate {keys := [.col 0], calls := [{fn := .count}]} 0, .scan "nums"])
+  , ("agg.measures", [.aggregate (globalGroup [.avg (.col 0)]) 0, .project [.col 0] 0, .scan "nums"])
+  , ("agg.percentile-fusion", [.join .inner (.const true) 0 1,
+       .sort [{col := 0}] 0 (some 1) 1, .sort [{col := 0}] 1 (some 1) 0, .scan "nums"])
+  , ("col.topn-metric-first", [.sort [{col := 1}] 0 (some 2) 0,
+       .aggregate {keys := [.col 0], calls := [{fn := .count},{fn := .sum (.col 0)}]} 0, .scan "nums"])
+  , ("col.tsdb-post-agg-dim-extract", [.aggregate
+       {keys := [.col 0, .call (.coalesce .number) (.col 0) (.lit 0)], calls := []} 0, .scan "nums"])
+  , ("setop.union-streaming", [.calc (.gt (.col 0) (.lit 0)) [.col 0] 0, .union true 0 0, .scan "nums"])
+  , ("sort.local-sort-widen", [.sort [{col := 0}] 1 (some 2) 0, .exchange .single 0, .scan "nums"])
+  , ("sort.interesting-orders-fsm", [.sort [{col := 0}] 0 none 0, .tableSpool 0,
+       .sort [] 0 (some 1) 0, .scan "nums"])
+  , ("sort.split-span-union", [.sort [{col := 0},{col := 1}] 0 none 0, .union true 0 1,
+       .project [.lit 1,.col 0] 1, .project [.lit 2,.col 0] 0, .scan "nums"])
+  , ("win.join-pushdown", [.join .semi (.const true) 0 1,
+       .window {functions := [.rowNumber]} 0, .scan "nums"]) ]
 
 private def exercisesCandidate (r : DAG.Rule) : Bool := Id.run do
   let some (_, g) := candidateWitnesses.find? (·.1 == r.id) | return false

@@ -61,6 +61,8 @@ theorem sealedIn_test (c : Nat) (xs : List Atom) (r : Row) :
 private def atoms (rs : Table) : List Atom :=
   rs.filterMap fun row => match row with | [.scalar a] => some a | _ => none
 
+/-! ## Production rewrite: semi-join over a one-column constant `VALUES` to `= ANY(ARRAY[...])` -/
+
 def sealValues : Expansion where
   apply g n := match n with
     | .join .semi (.eq (.col c) (.col w)) i j =>

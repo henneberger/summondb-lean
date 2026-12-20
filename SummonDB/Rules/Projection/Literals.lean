@@ -202,7 +202,10 @@ def literalLiftingExpansion : Expansion where
 def LiteralsTopicRule : Rule :=
   .ofExpansion
     ⟨"proj.literal-lifting", "projection", [.explore], 45,
-      fun | .tableSpool _ => true | _ => false⟩
+      fun
+        | .project es _ | .calc _ es _ => (ProjectionLiterals.narrowConstSlots? es).isSome
+        | .tableSpool _ => true
+        | _ => false⟩
     literalLiftingExpansion
 
 end DAG

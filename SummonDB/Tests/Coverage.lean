@@ -1,3 +1,5 @@
+import SummonDB.Tests.Coverage.ConstFold
+import SummonDB.Tests.Coverage.BoolSimplify
 import SummonDB.Tests.Coverage.Projection
 import SummonDB.Tests.Coverage.JoinPrune
 import SummonDB.Tests.Coverage.Delta
@@ -44,6 +46,8 @@ theorem compositeRegression :
 private def evidence : List Evidence :=
   [Coverage.Projection.evidence,
    Coverage.JoinPrune.evidence,
+   Coverage.BoolSimplify.evidence,
+   Coverage.ConstFold.evidence,
    ⟨"cost.metadata", ``cardProperty, ``cardBounds_sound, ``Statistics.rowBoundProperty,
     ``Metadata.Acceptance.diamondOneEmptyInner_always_empty,
     "Certified cardinality transfers under declared source bounds"⟩,

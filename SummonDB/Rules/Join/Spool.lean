@@ -11,6 +11,17 @@ theorem spoolSemi (p : Pred) (l r : Table) :
     rw [List.filter_cons, List.flatMap_cons]
     cases h : r.filter (fun b => test p (a ++ b)) <;> simp [h, ih]
 
+/-- Pushing a semi-join of the spooled relation against the probe input into the consumer:
+    every row of `l` that has no partner in `r` contributes no inner-join matches anyway, so
+    the semi-join can be folded into the immediate inner join. This is the local, structurally
+    applicable fragment of cross-CTE join-filter pushdown: the semi-join consumer's domain
+    filter is realised once by the shared `tableSpool` producer instead of re-derived from the
+    unfiltered spool at every consumer.
+
+    Shape (one node): a `join inner p i j` whose left input `i` is `tableSpool l` and whose
+    right input `j` is a runtime filter relation; it is rewritten into
+    `join inner p 0 (j+2)` (probe input), `tableSpool 0` (the shared filtered domain, i.e. the
+    semi-join result), and `join semi p l j` (the domain filter that yields it). -/
 def cteJoinFilter : Expansion where
   apply g n := match n with
     | .join .inner p i j =>

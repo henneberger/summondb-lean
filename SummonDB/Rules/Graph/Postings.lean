@@ -123,7 +123,10 @@ def anchor : Expansion where
       · split
         · simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
             read_cons, Node.exec]
-          simp [DAG.read, List.filter_filter, test_and, Bool.and_comm]
+          simp only [DAG.read, List.getElem?_cons_zero, Option.getD_some, List.filter_filter]
+          apply List.filter_congr
+          intro a _
+          rw [test_and, Bool.and_comm]
         · rfl
     · rfl
 

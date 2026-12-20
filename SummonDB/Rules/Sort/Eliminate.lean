@@ -41,6 +41,9 @@ private theorem orderedTags (keys : List SortKey) (x y : Cell)
     cases hv : k.compareRows [x] [y] <;> simp [hv,compareRows] at hxy ⊢
   · contradiction
 
+/-- A table is already in the requested order. In particular, a nonempty sort
+with an offset or a fetch bound is retained when its input is ordered: the sort
+is redundant while the requested offset/fetch still executes. -/
 private def orderedInput (g : Graph) (i : Nat) (keys : List SortKey) : Bool :=
   match prior g i with
   | .values _ rows => orderRows keys rows == rows
@@ -76,7 +79,8 @@ def sortElimRule : Expansion where
   apply g n := match n with
     | .sort keys o f i =>
       if orderedInput g i keys then
-        if o = 0 ∧ f = none then .bypass i else .keep (.sort [] o f i)
+        if o = 0 ∧ f = none then .bypass i
+        else .keep (.sort [] o f i)
       else .keep n
     | _ => .keep n
   sound db g n := by

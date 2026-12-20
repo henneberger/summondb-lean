@@ -49,7 +49,7 @@ private theorem eligible (j : Nat) (cs : List AggCall) (t : Table)
   obtain ⟨r,hr,hkr⟩ := List.mem_map.mp hm
   constructor
   · rw [← hkr]
-    simp [attachPayload,project]
+    simp [attachPayload,project, Nat.add_comm]
   · have hmem : r ∈ group j t (attachPayload j cs t k) := by
       unfold group
       exact List.mem_filter.mpr ⟨hr,by rw [hkey,hkr]; exact beq_self_eq_true _⟩

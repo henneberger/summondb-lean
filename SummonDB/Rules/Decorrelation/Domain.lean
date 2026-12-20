@@ -114,3 +114,34 @@ def eliminateDomainRule : Expansion where
     · rfl
 
 end SummonDB.Rules.Decorrelation
+
+namespace SummonDB.Rules.Decorrelation
+open DAG
+
+/-! ## Magic set: distinct outer bindings
+
+`restrictDomainRule` rewrites a bounded (`.some (n + 1)`) `.semi` / `.anti` correlate into a
+residual join whose right side is a semi-join of the inner block against the deduplicated
+outer *domain* `(l ++ l).eraseDups` — the distinct outer bindings, i.e. the magic set.
+-/
+
+/-- The distinct correlation-key values of the deduplicated outer domain. -/
+def magicSet (keyCols : List Nat) (domain : Table) : Table :=
+  (domain.map fun r => keyCols.map fun c => r.getD c .null).eraseDups
+
+/-- Every magic-set key is the key projection of a row of the outer domain. -/
+theorem magicSet_mem (keyCols : List Nat) (domain : Table) {k : Row}
+    (hk : k ∈ magicSet keyCols domain) :
+    ∃ a ∈ domain, keyCols.map (fun c => a.getD c .null) = k := by
+  have h' : k ∈ (domain.map fun r => keyCols.map fun c => r.getD c .null).eraseDups := hk
+  have hm := SetEq.mem_eraseDups.mp h'
+  rcases List.mem_map.mp hm with ⟨a, ha, hk⟩
+  exact ⟨a, ha, hk⟩
+
+/-- The magic set is contained in the key projection of the outer domain. -/
+theorem magicSet_subset (keyCols : List Nat) (domain : Table) :
+    ∀ k ∈ magicSet keyCols domain, k ∈ domain.map fun r => keyCols.map fun c => r.getD c .null := by
+  intro k hk
+  exact SetEq.mem_eraseDups.mp hk
+
+end SummonDB.Rules.Decorrelation

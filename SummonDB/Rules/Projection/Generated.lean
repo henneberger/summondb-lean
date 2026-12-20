@@ -21,6 +21,12 @@ theorem reuse_eval (es : List Expr) (r : Row) (e : Expr) :
       simpa [List.getElem_idxOf, project] using Expr.subst_eval es r e
     · rfl
 
+theorem reuse_list_eval (es xs : List Expr) (r : Row) :
+    project (xs.map (reuse es)) (project es r) =
+      project xs (project es r) := by
+  simp only [project, List.map_map, Function.comp_def]
+  exact List.map_congr_left fun e _ => reuse_eval es r e
+
 theorem filter_reuse (es : List Expr) (p : Pred) (t : Table) :
     (t.map (project es)).filter (test (p.mapExpr (reuse es))) =
       (t.map (project es)).filter (test p) := by
@@ -57,10 +63,7 @@ def expansion : Expansion where
         simp only [Node.exec, List.map_map]
         congr 1
         funext r
-        change project _ (project es r) = project xs (project es r)
-        unfold project
-        rw [List.map_map]
-        exact List.map_congr_left fun e _ => reuse_eval es r e
+        exact (reuse_list_eval es xs r).symm
       · rfl
     · rfl
 

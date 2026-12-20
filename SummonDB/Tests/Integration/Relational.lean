@@ -5,8 +5,43 @@ namespace SummonDB.Tests.Integration
 open DAG
 open SummonDB.Tests.Rules.Join.Wave09
 
+private def membershipInput (kind : JoinKind) : Witness :=
+  {id := "expr.in-values-to-any", roots := [0,1,0], graph :=
+    [.join kind (.eq (.col 0) (.col 1)) 0 1,
+     .values [.number] [[2],[.null],[4],[4]], .values [.number] [[4],[4],[.null]]]}
+
+private def spoolJoin (kind : JoinKind) : Witness :=
+  {id := "pred.cte-join-filter-pushdown", roots := [0,1,2,0], graph :=
+    [.join kind (.eq (.col 0) (.col 1)) 0 1, .tableSpool 1, .tableSpool 1,
+     .scan "items", .values [.number] [[4],[.null]]]}
+
+private def spoolProjection (es : List Expr) : Witness :=
+  {id := "proj.costed-placement", roots := [0,1,0], graph :=
+    [.project es 0, .tableSpool 0, .values [.number,.number] [[2,8],[2,8],[.null,5]]]}
+
+private def interleavedSeries : Witness :=
+  {id := "phys.interleaved-mstvf", roots := [0,1,0], graph :=
+    [.project [double] 0, .tableFunctionScan (.series 1 5 2)]}
+
+#guard eval Tests.db (membershipInput .semi).graph == [[4],[4]]
+#guard eval Tests.db (spoolJoin .inner).graph == [[4,4],[4,4]]
+#guard eval Tests.db (spoolProjection [.col 1]).graph == [[8],[8],[5]]
+#guard eval Tests.db interleavedSeries.graph == [[2],[6],[10]]
+
+private def noOffer (w : Witness) : Bool := Id.run do
+  let some r := standardRegistry.rules.find? (·.id == w.id) | return false
+  let some p := CertifiedPlan.check w.sources ⟨w.graph, w.roots⟩ | return false
+  return (r.offer p.val).isEmpty
+
+#guard noOffer (membershipInput .anti)
+#guard noOffer (spoolJoin .semi)
+#guard noOffer (spoolProjection [.col 0,.col 1])
+#guard noOffer {interleavedSeries with graph :=
+  [.project [double] 0, .tableFunctionScan (.series 1 4097 1)]}
+
 def relational : List Witness :=
-  [{id := "join.outer-to-inner", graph := leftNullRejectGraph},
+  [membershipInput .semi, spoolJoin .inner, spoolProjection [.col 1], interleavedSeries,
+   {id := "join.outer-to-inner", graph := leftNullRejectGraph},
    {id := "join.empty-prune", graph := innerEmptyR},
    {id := "join.empty-anti-bypass", graph := antiEmptyR},
    {id := "join.cross-to-inner", graph := crossGraph},

@@ -366,7 +366,23 @@ def excludesNegEqLit (b : ColBounds) (v : Cell) : Bool :=
     | .bounded lo hi _ => lo == v && hi == v
     | .unknown => false
 
-/-- Statically check whether `p` is unsatisfiable on every row satisfying `bounds`. -/
+/-- Check whether the literal-only predicate `l₁ = l₂` is statically false.
+`col c = v` is handled by `excludesEqLit`; this covers constant CHECK constraints whose
+`NULL`-free equality is decided literally (e.g. `WHERE 2021 = 2020`). -/
+def excludesLitEq (a b : Cell) : Bool :=
+  if a == .null || b == .null then true
+  else decide (a ≠ b)
+
+/-- Check whether `NOT (l₁ = l₂)` is statically false, i.e. a literal `NULL`-free equality. -/
+def excludesNegLitEq (a b : Cell) : Bool :=
+  if a == .null || b == .null then true
+  else decide (a = b)
+
+/-- Statically check whether `p` is unsatisfiable on every row satisfying `bounds`.
+Extends per-column literal exclusion with literal-vs-literal contradiction (`l₁ op l₂`)
+so a residual clause built from a CHECK constraint's constant and the query literal
+(`WHERE y = 2021` against a table whose `CHECK (y = 2020)` is already recorded as bounds)
+is excluded even when both sides are literals. -/
 def predExcluded (bounds : Nat → ColBounds) : Pred → Bool
   | .const false | .unknown => true
   | .and a b => predExcluded bounds a || predExcluded bounds b
@@ -376,6 +392,7 @@ def predExcluded (bounds : Nat → ColBounds) : Pred → Bool
       | .empty | .bounded _ _ false => true
       | _ => false
   | .eq (.col c) (.lit v) | .eq (.lit v) (.col c) => excludesEqLit (bounds c) v
+  | .eq (.lit a) (.lit b) => excludesLitEq a b
   | .notDistinct (.col c) (.lit v) | .notDistinct (.lit v) (.col c) =>
       excludesNotDistinctLit (bounds c) v
   | .gt (.col c) (.lit v) => excludesGtLit (bounds c) v
@@ -389,7 +406,43 @@ def predExcluded (bounds : Nat → ColBounds) : Pred → Bool
   | .neg (.gt (.lit v) (.col c)) => excludesNegLtLit (bounds c) v
   | .neg (.eq (.col c) (.lit v)) | .neg (.eq (.lit v) (.col c)) =>
       excludesNegEqLit (bounds c) v
+  | .neg (.eq (.lit a) (.lit b)) => excludesNegLitEq a b
   | _ => false
+
+/-- Soundness of `excludesLitEq`: two literals with a NULL or distinct values are never
+`sqlEq`-true. -/
+private theorem excludesLitEq_sound {a b : Cell} (h : excludesLitEq a b = true) :
+    a.sqlEq b ≠ some true := by
+  unfold excludesLitEq at h
+  by_cases ha : a = .null
+  · subst ha; simp [Cell.sqlEq]
+  · by_cases hb : b = .null
+    · subst hb; simp [Cell.sqlEq]
+    · have hae : (a == .null) = false := beq_false_of_ne ha
+      have hbe : (b == .null) = false := beq_false_of_ne hb
+      simp only [hae, hbe, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at h
+      have hne : a ≠ b := of_decide_eq_true h
+      intro hsq
+      simp only [Cell.sqlEq] at hsq
+      rw [if_neg (by simp [ha, hb])] at hsq
+      have : decide (a = b) = true := Option.some.inj hsq
+      exact hne (of_decide_eq_true this)
+
+/-- Soundness of `excludesNegLitEq`: `NOT (l₁ = l₂)` is false when a literal is NULL or
+the two literals are equal. -/
+private theorem excludesNegLitEq_sound {a b : Cell} (h : excludesNegLitEq a b = true) :
+    (a.sqlEq b).neg ≠ some true := by
+  unfold excludesNegLitEq at h
+  by_cases ha : a = .null
+  · subst ha; simp [Cell.sqlEq, Truth.neg]
+  · by_cases hb : b = .null
+    · subst hb; simp [Cell.sqlEq, Truth.neg]
+    · have hae : (a == .null) = false := beq_false_of_ne ha
+      have hbe : (b == .null) = false := beq_false_of_ne hb
+      simp only [hae, hbe, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at h
+      have hab : a = b := of_decide_eq_true h
+      subst hab
+      simp [Cell.sqlEq, Truth.neg, ha]
 
 private theorem test_eq_false_of_eval_ne_true {p : Pred} {r : Row}
     (h : p.eval r ≠ some true) : test p r = false := by
@@ -601,6 +654,13 @@ theorem predExcluded_sound {t : Table} {bounds : Nat → ColBounds} {p : Pred}
       | col c =>
         intro r hr
         exact test_eq_false_of_eval_ne_true (excludesEqLit_sound (hb c) hex r hr).2
+      | lit w =>
+        intro r hr
+        apply test_eq_false_of_eval_ne_true
+        intro htrue
+        have hex' : excludesLitEq v w = true := hex
+        simp only [Pred.eval, Expr.eval] at htrue
+        exact excludesLitEq_sound hex' htrue
       | _ => cases hex
     | _ => cases hex
   | notDistinct e₁ e₂ =>
@@ -737,6 +797,14 @@ theorem predExcluded_sound {t : Table} {bounds : Nat → ColBounds} {p : Pred}
           intro htrue
           exact (excludesNegEqLit_sound (hb c) hex r hr).2
             ((Pred.neg_spec r (.eq (.lit v) (.col c))).mp htrue)
+        | lit w =>
+          intro r hr
+          apply test_eq_false_of_eval_ne_true
+          intro htrue
+          have hex' : excludesNegLitEq v w = true := hex
+          have he := (Pred.neg_spec r (.eq (.lit v) (.lit w))).mp htrue
+          simp only [Pred.eval, Expr.eval] at he
+          exact excludesNegLitEq_sound hex' (by rw [he]; rfl)
         | _ => cases hex
       | _ => cases hex
     | _ => cases hex
@@ -1111,3 +1179,4 @@ def ExclusionTopicRule : Rule :=
     constraintExclusionRule
 
 end SummonDB.DAG
+

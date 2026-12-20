@@ -4,7 +4,6 @@ import SummonDB.DAG.Inputs
 
 namespace SummonDB.Rules.Graph.Boundary
 open SummonDB.DAG Pruning
-
 /-- Bind the invariant start key once, before traversal. Duplicate demand keys
 do not duplicate paths and NULL demand keys cannot match through SQL equality. -/
 theorem bindBefore (s : Iteration) (c w : Nat) (hlen : s.project.length = w)

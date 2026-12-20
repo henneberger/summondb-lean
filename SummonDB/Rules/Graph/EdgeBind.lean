@@ -8,14 +8,21 @@ namespace SummonDB.DAG
 /-!
 # Certified Edge-Binding Elision (`graph.edge-bind-elide`)
 
-Drops unused trailing columns from a literal `.values` edge input of `repeatUnion`
-when the iteration condition (`spec.condition`) and step projection (`spec.project`)
-only reference a strict prefix of the edge columns.
+Skips resolving a representative edge id (a tensor lookup through the
+materialize / deduplicate / delta layers of the recursion) when nothing in the
+iteration reads the edge columns.
 
-Because rows are narrowed via `List.take k` without deduplication, exact row order
-and bag multiplicities are preserved for both `spec.all = true` and `spec.all = false`.
-Because `Expansion.rebuild` leaves the original graph tail intact, any other root or
-consumer referencing the original literal edge table retains all columns unchanged.
+Concretely: the edge input of a `repeatUnion spec i j` is a literal `.values`
+relation whose every row has uniform width `w + n` (frontier width `w`, `n > 0`
+edge columns).  If neither `spec.condition` nor `spec.project` mentions a
+column at or beyond index `w + k` (for a `k` strictly smaller than `n`), then
+the edge rows may be narrowed to `List.take k` without changing the recursion.
+
+Because rows are narrowed via `List.take k` (never deduplicated), exact row
+order and bag multiplicities are preserved for both `spec.all = true` and
+`spec.all = false`.  Because `Expansion.rebuild` leaves the original graph tail
+intact, any other root or consumer referencing the original literal edge table
+retains all columns unchanged.
 -/
 
 /-- Minimum row prefix width needed to evaluate `e` (`0` if `e` references no columns). -/
@@ -33,11 +40,89 @@ def predColBound : Pred → Nat
   | .and a b | .or a b => max (predColBound a) (predColBound b)
   | .neg p => predColBound p
 
-/-- Minimum edge-row prefix width needed by `spec` when frontier rows have width `w`. -/
+/-- Minimum edge-row prefix width needed by `spec` when frontier rows have width `w`.
+Clamped at `0` so a solver that cannot see any edge usage never requests a negative prefix. -/
 def usedEdgePrefix (w : Nat) (spec : Iteration) : Nat :=
   let projBound := spec.project.foldl (fun acc e => max acc (exprColBound e)) 0
   let totalBound := max (predColBound spec.condition) projBound
   totalBound - w
+
+theorem exprColBound_le_of_colsBelow {w : Nat} {e : Expr}
+    (h : exprColsBelow w e = true) : exprColBound e ≤ w := by
+  induction e generalizing w with
+  | abs x ih => simpa [exprColBound] using ih h
+  | lit v => simp [exprColBound]
+  | col i =>
+    simp only [exprColsBelow, decide_eq_true_eq] at h
+    simp [exprColBound]; omega
+  | add a b iha ihb =>
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp only [exprColBound]
+    exact max_le (iha h.1) (ihb h.2)
+  | mul a b iha ihb =>
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp only [exprColBound]
+    exact max_le (iha h.1) (ihb h.2)
+  | call op a b iha ihb =>
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp only [exprColBound]
+    exact max_le (iha h.1) (ihb h.2)
+
+theorem predColBound_le_of_colsBelow {w : Nat} {p : Pred}
+    (h : predColsBelow w p = true) : predColBound p ≤ w := by
+  induction p generalizing w with
+  | const b => simp [predColBound]
+  | unknown => simp [predColBound]
+  | isNull a =>
+    simp only [predColsBelow] at h
+    simpa [predColBound] using exprColBound_le_of_colsBelow h
+  | notDistinct a b =>
+    simp only [predColsBelow, Bool.and_eq_true] at h
+    simp only [predColBound]
+    exact max_le (exprColBound_le_of_colsBelow h.1) (exprColBound_le_of_colsBelow h.2)
+  | gt a b =>
+    simp only [predColsBelow, Bool.and_eq_true] at h
+    simp only [predColBound]
+    exact max_le (exprColBound_le_of_colsBelow h.1) (exprColBound_le_of_colsBelow h.2)
+  | eq a b =>
+    simp only [predColsBelow, Bool.and_eq_true] at h
+    simp only [predColBound]
+    exact max_le (exprColBound_le_of_colsBelow h.1) (exprColBound_le_of_colsBelow h.2)
+  | and a b iha ihb =>
+    simp only [predColsBelow, Bool.and_eq_true] at h
+    simp only [predColBound]
+    exact max_le (iha h.1) (ihb h.2)
+  | or a b iha ihb =>
+    simp only [predColsBelow, Bool.and_eq_true] at h
+    simp only [predColBound]
+    exact max_le (iha h.1) (ihb h.2)
+  | neg a ih =>
+    simp only [predColsBelow] at h
+    simpa [predColBound] using ih h
+
+theorem project_bound_le (es : List Expr) (w : Nat)
+    (h : es.all (exprColsBelow w) = true) :
+    es.foldl (fun acc e => max acc (exprColBound e)) 0 ≤ w := by
+  induction es with
+  | nil => simp
+  | cons e es ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [List.foldl_cons]
+    exact max_le (exprColBound_le_of_colsBelow h.1) (ih h.2)
+
+/-- A guard that asks for zero edge columns whenever the condition and projection are
+fully visible in the frontier: the used prefix is then empty. -/
+theorem usedEdgePrefix_zero (w : Nat) (spec : Iteration)
+    (hproj : spec.project.all (exprColsBelow (w + usedEdgePrefix w spec)) = true)
+    (hcond : predColsBelow (w + usedEdgePrefix w spec) spec.condition = true) :
+    usedEdgePrefix w spec = 0 := by
+  have h1 := predColBound_le_of_colsBelow hcond
+  have h2 := project_bound_le spec.project (w + usedEdgePrefix w spec) hproj
+  have h3 : max (predColBound spec.condition)
+      (spec.project.foldl (fun acc e => max acc (exprColBound e)) 0) ≤
+      w + usedEdgePrefix w spec := max_le h1 h2
+  unfold usedEdgePrefix at h3 ⊢
+  omega
 
 theorem expr_eval_append_take (a b : Row) (k : Nat) (e : Expr)
     (he : exprColsBelow (a.length + k) e = true) :
@@ -136,9 +221,11 @@ theorem iteration_run_edge_bind_elide (spec : Iteration) (w k : Nat)
     rcases List.mem_map.mp hr with ⟨x, _, rfl⟩
     simp [SummonDB.project, hplen]
 
-/-- Local DAG expansion for `graph.edge-bind-elide`: drops unused trailing columns from a
-literal `.values` edge input of `repeatUnion` when `spec.condition` and `spec.project`
-only reference a strict prefix of the edge columns. -/
+/-! ### The pass -/
+
+/-- `graph.edge-bind-elide`: narrow an unused trailing-column edge relation of a
+`repeatUnion` to the prefix of columns the iteration condition and step projection
+actually read. -/
 def edgeBindElideRule : Expansion where
   apply g n := match n with
     | .repeatUnion spec i j =>
@@ -150,9 +237,9 @@ def edgeBindElideRule : Expansion where
         | some w =>
           let k := usedEdgePrefix w spec
           if spec.project.length == w &&
-              decide (k < edgeSchema.length) &&
+              spec.project.all (exprColsBelow (w + k)) &&
               predColsBelow (w + k) spec.condition &&
-              spec.project.all (exprColsBelow (w + k)) then
+              decide (k < edgeSchema.length) then
             ⟨[.repeatUnion spec (i + 1) 0,
               .values (edgeSchema.take k) (rows.map (List.take k))], 0⟩
           else .keep n
@@ -173,16 +260,16 @@ def edgeBindElideRule : Expansion where
           split
           · next hguard =>
             simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hguard
-            rcases hguard with ⟨⟨⟨hplen, _⟩, hcond⟩, hproj⟩
+            rcases hguard with ⟨⟨⟨hplen, hproj⟩, hcond⟩, hk⟩
             simp only [Replacement.result, List.cons_append, List.nil_append,
               tables_cons, read_cons, Node.exec]
             have hlinks : DAG.read (tables db g) j = rows := by
               rw [← prior_exec db g j, hp]; rfl
+            have hseed : ∀ r ∈ DAG.read (tables db g) i, r.length = w :=
+              Property.correct rowWidthProperty db trivial g i w hw
             rw [hlinks]
-            exact iteration_run_edge_bind_elide spec w (usedEdgePrefix w spec)
-              hplen hcond hproj
-              (DAG.read (tables db g) i) rows
-              (Property.correct rowWidthProperty db trivial g i w hw)
+            exact iteration_run_edge_bind_elide spec w
+              (usedEdgePrefix w spec) hplen hcond hproj hseed rows
           · rfl
       | _ => rfl
     | _ => rfl

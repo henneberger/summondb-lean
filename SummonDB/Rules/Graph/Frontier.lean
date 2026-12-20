@@ -35,7 +35,7 @@ def invariantBuild : Expansion where
         · rfl
     · rfl
 
-private def depthGroups : Grouping :=
+private def depthGroups : Grouping := 
   { keys := [.col 0], calls := [{fn := .min (.col 1)}] }
 
 private theorem minimum {xs : List ℚ} {q : ℚ} (h : xs.min? = some q) :
@@ -380,7 +380,7 @@ theorem layers (s : Iteration) (seed edges : Table)
     split
     · exact hs
     · let fresh := if s.all then step batch else (step batch).eraseDups.filter (!acc.contains ·)
-      have hf : ∀ x ∈ fresh, x.length = 2 ∧ x.atCol 1 = Cell.num (d+1) := by
+      have hf : ∀ x ∈ fresh, x.length = 2 ∧ Row.atCol x 1 = Cell.num (d+1) := by
         intro x hx
         have hm : x ∈ step batch := by
           unfold fresh at hx
