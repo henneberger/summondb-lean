@@ -170,8 +170,9 @@ theorem project_remap_narrow (cols : List Nat) (es : List Expr) (t : Table)
 
 /-- Prepending a block of nodes shifts all tail offsets by the block's length. -/
 theorem read_prepend_block (db : DB) (block g : Graph) (i : Nat) :
-    read (tables db (block ++ g)) (block.length + i) = read (tables db g) i :=
-  read_append db block g i
+    read (tables db (block ++ g)) (block.length + i) = read (tables db g) i := by
+  rw [Nat.add_comm]
+  exact read_append db block g i
 
 /-- Certified `Expansion` for `mat.scan-reuse-union`.
 
@@ -223,81 +224,83 @@ def unionReuseExpansion (sources : Schemas) : Expansion where
         split
         · next es₁ s₁ es₂ s₂ hi hj =>
           split
-          · next hscan₁ hscan₂ =>
+          · next _ =>
             split
-            · next hcond =>
-              have hproj₁ : prior g i = .project es₁ s₁ := hi
-              have hproj₂ : prior g j = .project es₂ s₂ := hj
-              have hnode₁ : prior g s₁ = .scan tbl₁ := hscan₁
-              have hnode₂ : prior g s₂ = .scan tbl₂ := hscan₂
-              have htbl : tbl₁ = tbl₂ :=
-                eq_of_beq (Bool.and_eq_true _ _ |>.mp hcond).1
-              have hscan_eq : read (tables db g) s₁ = read (tables db g) s₂ := by
-                have a₁ := prior_exec db g s₁
-                have a₂ := prior_exec db g s₂
-                rw [hnode₁] at a₁
-                rw [hnode₂] at a₂
-                rw [htbl] at a₂
-                exact a₁.symm.trans a₂
-              have hleft :
-                  ((read (tables db g) s₁).map
-                      (project (narrowExprs (unionCols es₁ es₂)))).map
-                    (project (es₁.map (remapExpr (unionCols es₁ es₂)))) =
-                  read (tables db g) i := by
-                rw [project_remap_narrow _ es₁ _ (fun _ hc => mem_unionCols_left hc)]
-                rw [← prior_exec db g i]
-                rw [hproj₁]
-                rfl
-              have hright :
-                  ((read (tables db g) s₂).map
-                      (project (narrowExprs (unionCols es₁ es₂)))).map
-                    (project (es₂.map (remapExpr (unionCols es₁ es₂)))) =
-                  read (tables db g) j := by
-                rw [project_remap_narrow _ es₂ _ (fun _ hc => mem_unionCols_right hc)]
-                rw [← prior_exec db g j]
-                rw [hproj₂]
-                rfl
-              -- the produced tail, with the five prepended nodes given names
-              let blk : Graph :=
-                [ .union true 0 1,
-                  .project (es₁.map (remapExpr (unionCols es₁ es₂))) 1,
-                  .project (es₂.map (remapExpr (unionCols es₁ es₂))) 0,
-                  .tableSpool 0,
-                  .project (narrowExprs (unionCols es₁ es₂)) s₁ ]
-              have hblk : blk.length = 5 := rfl
-              have hcalc : ∀ k, read (tables db (blk ++ g)) (5 + k) =
-                  read (tables db g) k := by
-                intro k
-                rw [← hblk]
-                exact read_prepend_block db blk g k
-              -- each produced node evaluates to the intended table
-              have hn0 : read (tables db (blk ++ g)) 0 =
-                  setRows true
-                    (read (tables db (blk ++ g)) 1 ++ read (tables db (blk ++ g)) 2) :=
-                rfl
-              have hn1 : read (tables db (blk ++ g)) 1 =
-                  (read (tables db (blk ++ g)) 3).map
-                    (project (es₁.map (remapExpr (unionCols es₁ es₂)))) :=
-                rfl
-              have hn2 : read (tables db (blk ++ g)) 2 =
-                  (read (tables db (blk ++ g)) 3).map
-                    (project (es₂.map (remapExpr (unionCols es₁ es₂)))) :=
-                rfl
-              have hn3 : read (tables db (blk ++ g)) 3 =
-                  read (tables db (blk ++ g)) 4 :=
-                rfl
-              have hn4 : read (tables db (blk ++ g)) 4 =
-                  (read (tables db (blk ++ g)) (5 + s₁)).map
-                    (project (narrowExprs (unionCols es₁ es₂))) :=
-                rfl
-              have hn4' : read (tables db (blk ++ g)) 4 =
-                  (read (tables db g) s₁).map
-                    (project (narrowExprs (unionCols es₁ es₂))) := by
-                rw [hn4, hcalc s₁]
-              change read (tables db (blk ++ g)) 0 =
-                setRows true (read (tables db g) i ++ read (tables db g) j)
-              rw [hn0, hn1, hn2, hn3, hn4']
-              rw [hleft, hscan_eq, hright]
+            · next tbl₁ tbl₂ hscan₁ hscan₂ =>
+              split
+              · next hcond =>
+                have hproj₁ : prior g i = .project es₁ s₁ := hi
+                have hproj₂ : prior g j = .project es₂ s₂ := hj
+                have hnode₁ : prior g s₁ = .scan tbl₁ := hscan₁
+                have hnode₂ : prior g s₂ = .scan tbl₂ := hscan₂
+                have htbl : tbl₁ = tbl₂ :=
+                  eq_of_beq (Bool.and_eq_true _ _ |>.mp hcond).1
+                have hscan_eq : read (tables db g) s₁ = read (tables db g) s₂ := by
+                  have a₁ := prior_exec db g s₁
+                  have a₂ := prior_exec db g s₂
+                  rw [hnode₁] at a₁
+                  rw [hnode₂] at a₂
+                  rw [htbl] at a₁
+                  exact a₁.symm.trans a₂
+                have hleft :
+                    ((read (tables db g) s₁).map
+                        (project (narrowExprs (unionCols es₁ es₂)))).map
+                      (project (es₁.map (remapExpr (unionCols es₁ es₂)))) =
+                    read (tables db g) i := by
+                  rw [project_remap_narrow _ es₁ _ (fun _ hc => mem_unionCols_left hc)]
+                  rw [← prior_exec db g i]
+                  rw [hproj₁]
+                  rfl
+                have hright :
+                    ((read (tables db g) s₂).map
+                        (project (narrowExprs (unionCols es₁ es₂)))).map
+                      (project (es₂.map (remapExpr (unionCols es₁ es₂)))) =
+                    read (tables db g) j := by
+                  rw [project_remap_narrow _ es₂ _ (fun _ hc => mem_unionCols_right hc)]
+                  rw [← prior_exec db g j]
+                  rw [hproj₂]
+                  rfl
+                -- the produced tail, with the five prepended nodes given names
+                let blk : Graph :=
+                  [ .union true 0 1,
+                    .project (es₁.map (remapExpr (unionCols es₁ es₂))) 1,
+                    .project (es₂.map (remapExpr (unionCols es₁ es₂))) 0,
+                    .tableSpool 0,
+                    .project (narrowExprs (unionCols es₁ es₂)) s₁ ]
+                have hblk : blk.length = 5 := rfl
+                have hcalc : ∀ k, read (tables db (blk ++ g)) (k + 5) =
+                    read (tables db g) k := by
+                  intro k
+                  exact read_append db blk g k
+                -- each produced node evaluates to the intended table
+                have hn0 : read (tables db (blk ++ g)) 0 =
+                    setRows true
+                      (read (tables db (blk ++ g)) 1 ++ read (tables db (blk ++ g)) 2) :=
+                  rfl
+                have hn1 : read (tables db (blk ++ g)) 1 =
+                    (read (tables db (blk ++ g)) 3).map
+                      (project (es₁.map (remapExpr (unionCols es₁ es₂)))) :=
+                  rfl
+                have hn2 : read (tables db (blk ++ g)) 2 =
+                    (read (tables db (blk ++ g)) 3).map
+                      (project (es₂.map (remapExpr (unionCols es₁ es₂)))) :=
+                  rfl
+                have hn3 : read (tables db (blk ++ g)) 3 =
+                    read (tables db (blk ++ g)) 4 :=
+                  rfl
+                have hn4 : read (tables db (blk ++ g)) 4 =
+                    (read (tables db (blk ++ g)) (s₁ + 5)).map
+                      (project (narrowExprs (unionCols es₁ es₂))) :=
+                  rfl
+                have hn4' : read (tables db (blk ++ g)) 4 =
+                    (read (tables db g) s₁).map
+                      (project (narrowExprs (unionCols es₁ es₂))) := by
+                  rw [hn4, hcalc s₁]
+                change read (tables db (blk ++ g)) 0 =
+                  setRows true (read (tables db g) i ++ read (tables db g) j)
+                rw [hn0, hn1, hn2, hn3, hn4']
+                rw [hleft, hscan_eq, hright]
+              · rfl
             · rfl
           · rfl
         · rfl
