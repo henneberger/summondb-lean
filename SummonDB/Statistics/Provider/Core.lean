@@ -1,5 +1,5 @@
 import SummonDB.Statistics.Hooks
-import SummonDB.Statistics.Profile
+import SummonDB.Statistics.Changes
 
 namespace SummonDB.Statistics
 
@@ -17,7 +17,23 @@ any downstream signature.
 inductive FragmentProfile where
   | node (profile : TableProfile) (children : List FragmentProfile)
 
+/-- Physical measurements for a single version of a fragment. -/
+structure StorageSample where
+  epoch : Nat
+  layout : Option String := none
+  capacity : Option Nat := none
+  encoded : Option (List Nat) := none
+  worker : Option String := none
+  data : Option Table := none
+
 structure StatsProvider where
+  sample : String → Option RowSample := fun _ => none
+  sampleLimit : Nat := 128
+  pairLimit : Nat := 16384
+  storage : String → String → Option StorageSample := fun _ _ => none
+  changes : DAG.Node → List PlanStats → Option Changes := fun _ _ => none
+  history : DAG.Node → List PlanStats → List Prediction := fun _ _ => []
+  uncertainty : String → Option CardBound := fun _ => none
   base : Stats := { rows := fun _ => 0 }
   width : String → Option Nat := fun _ => none
   columnBytes : String → Nat → Option Nat := fun _ _ => none
@@ -37,7 +53,7 @@ private def atomBytes : Atom → Nat
   | .binary b => 4 + b.length
   | _ => 8
 
-private def cellBytes : Cell → Nat
+def cellBytes : Cell → Nat
   | .scalar x => atomBytes x
   | .array xs => 4 + (xs.map atomBytes).sum
   | .record fields => (fields.map fun f => atomBytes f.2).sum

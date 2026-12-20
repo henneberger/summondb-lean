@@ -25,15 +25,15 @@ def sourcePredicate (e : PlanStats) (p : Pred) : Option (String × Pred) := do
   let es := (← e.origins).map fun ref => Expr.col (ref.map Prod.snd |>.getD 0)
   return (name, p.mapExpr (Expr.substCols es))
 
-private def FragmentProfile.summary : FragmentProfile → TableProfile
+def FragmentProfile.summary : FragmentProfile → TableProfile
   | .node t _ => t
 
-private def complete (parts : List FragmentProfile) (rows epoch : Nat) : Bool :=
+def complete (parts : List FragmentProfile) (rows epoch : Nat) : Bool :=
   !parts.isEmpty && (parts.map (·.summary.rowCount)).sum == rows &&
     parts.all fun f => !f.summary.provenance.stale && f.summary.provenance.epoch == epoch
 
 /-- Local summaries must never inherit a whole-table index or composite distribution. -/
-private def localRows (sp : StatsProvider) (p : Pred) : FragmentProfile → Nat
+def localRows (sp : StatsProvider) (p : Pred) : FragmentProfile → Nat
   | .node t children =>
     if complete children t.rowCount t.provenance.epoch then
       (children.map fun child => localRows sp p child).sum
