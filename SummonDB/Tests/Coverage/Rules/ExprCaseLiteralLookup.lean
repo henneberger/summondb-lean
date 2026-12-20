@@ -1,191 +1,147 @@
 import SummonDB.Optimizer
 import SummonDB.Verification.Coverage
 
+/-!
+# `expr.case-literal-lookup`
+
+-- GAP: no production rule with the id `expr.case-literal-lookup` exists. `standardRules`
+-- (and hence `standardRegistry`) registers no such id, no production declaration
+-- implements it, and the IR has no `CASE` node (`Expr` is `abs | lit | col | add | mul |
+-- call`), so a conditional dispatcher is written as a `call` of `Builtin.choose` over its
+-- discriminating predicate. The closest real production primitive that *does* index
+-- literal alternatives is `Builtin.lookup`, which carries an ordered literal table
+-- `List (Cell × Cell)` and a default cell.
+--
+-- This test pins the production contract of that primitive (`Builtin.lookup`,
+-- `Builtin.raw`, `Builtin.eval` from `SummonDB/Semantics/Builtin.lean`) against the
+-- hand-written `choose` chain performing the same linear literal scan, on concrete data
+-- covering a repeated key, an unmatched key, `NULL` discriminants, a `NULL` in an
+-- unchosen arm column and empty data. No optimizer integration is claimed, so no
+-- `Verification.Evidence` is registered for this topic.
+-/
+
 namespace SummonDB.Tests.Coverage.ExprCaseLiteralLookup
-open DAG Verification
+open DAG
 
-/-- The production rule under study, isolated from the standard registry by id. -/
-private def rules :=
-  standardRegistry.rules.filter (·.id == "expr.case-literal-lookup")
-
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
-
-/-- A three-arm CASE over a small integer column: `k = 7 -> a`, `k = 9 -> b`,
-`k = 7 -> c`, default `d`. The duplicate key `7` must keep the *first* arm. -/
+/-- The discriminant column and the three arm results pulled from the input row. -/
 private def kCol : Expr := .col 0
 private def armA : Expr := .col 1
 private def armB : Expr := .col 2
-private def armC : Expr := .col 3
-private def defaultD : Expr := .col 4
+private def defaultD : Expr := .col 3
 
-private def cond (lit : Cell) : Expr := .eq kCol (.lit lit)
+/-- Source schema of the scanned relation: discriminant plus three result columns. -/
+private def sources : Schemas := fun _ => some [.number, .number, .number, .number]
 
-private def caseExpr : Expr :=
-  .case [(cond (.number 7), armA), (cond (.number 9), armB), (cond (.number 7), armC)]
-    (some defaultD)
+/-- The ordered literal table the index is built from: `7 -> 10`, `9 -> 21`. -/
+private def entries : List (Cell × Cell) :=
+  [((.num 7), .num 10), ((.num 9), .num 21)]
 
-/-- The indexed form the rule is expected to build: an ordered literal table whose
-entries are references to result expressions (so unchosen arms stay unevaluated),
-with the default arm preserved. -/
-private def indexedExpr : Expr :=
-  .lookup kCol [((.number 7), armA), ((.number 9), armB)] (some defaultD)
+/-- The compiled `lookup` over that table, default `33`. -/
+private def indexed : Expr :=
+  .call (.lookup .number entries) kCol (.lit (Cell.num 33))
 
-private def input : MultiRoot := ⟨[.project [caseExpr] 0, .scan "items"], [0, 1, 0]⟩
+/-- The hand-written linear scan of the same alternatives: `k = 7 -> 10`,
+`k = 9 -> 21`, else `33`. -/
+private def chooseArm (lit : ℚ) (value : Cell) (fallback : Expr) : Expr :=
+  .call (.choose .number value) (.call .inArray kCol (.lit (.array [.num lit]))) fallback
 
-private def expected : MultiRoot :=
-  ⟨[.project [indexedExpr] 0, .scan "items"], [0, 1, 0]⟩
+private def linearScan : Expr :=
+  chooseArm 7 (Cell.num 10) (chooseArm 9 (Cell.num 21) (.lit (Cell.num 33)))
 
-private def sources : Schemas :=
-  fun name => if name == "items" then some [.number, .number, .number, .number, .number] else none
+/-- Rows chosen to exercise: a repeated key `7` (the first entry must win), the second
+key `9`, a key with no entry (`1`) reaching the default, a `NULL` discriminant, and a
+row whose *unchosen* arm column is `NULL` (column 2 is `NULL` in row 1 while `armA` is
+chosen). -/
+private def rows : Table :=
+  [[7, 10, 20, 30],
+   [9, 11, .null, 31],
+   [9, .null, 22, 32],
+   [1, 13, 23, 33],
+   [.null, 14, 24, .null],
+   [7, 15, 25, 36]]
 
-/-- Rows chosen to exercise: first-match on the duplicate key 7, the second key 9,
-a key with no arm (NULL and otherwise), and an arm whose result expression must not
-be evaluated when it is not chosen (column 3 is NULL/absent in some rows). -/
-private def data : DB := fun name =>
-  if name == "items" then
-    [[7, 10, 20, 30, 40],
-     [9, 11, 21, 31, 41],
-     [.null, 12, 22, 32, 42],
-     [1, 13, 23, 33, 43],
-     [7, 14, 24, .null, 44],
-     [7, 15, 25, 35, 45]]
-  else []
+/-- Independent expected output, written row by row: `7 -> 10`, `9 -> 21`, `9 -> 21`,
+`1` -> default `33`, `NULL` -> default `33`, repeated `7 -> 10`. -/
+private def expected : Table := [[10], [21], [21], [33], [33], [10]]
 
-private def expectedRows : Table :=
-  [[10], [21], [42], [43], [14], [15]]
+/-- The claimed rule id is absent from the production registry, so nothing here
+pretends the topic is implemented by an optimizer rule. -/
+theorem rule_id_absent :
+    standardRegistry.rules.any (fun r => r.id == "expr.case-literal-lookup") = false := by
+  native_decide
 
-/-- A CASE with too few arms to be worth a table: the setup cost exceeds the savings. -/
-private def shortCase : Expr :=
-  .case [(cond (.number 1), armA)] (some defaultD)
+/-- The production `lookup` reproduces the linear `choose` scan on the concrete rows. -/
+theorem lookup_matches_scan :
+    rows.map (fun r => indexed.eval r) = rows.map (fun r => linearScan.eval r) := by decide
 
-private def shortInput : MultiRoot := ⟨[.project [shortCase] 0, .scan "items"], [0, 1, 0]⟩
+/-- The concrete result equals the independent expected table. -/
+theorem concrete_rows :
+    rows.map (fun r => [indexed.eval r]) = expected := by decide
 
-private def request (plan : MultiRoot) (strategy : Strategy) (enabled : Bool) :
-    OptimizationRequest :=
-  { plan := plan, sources := fun _ => some [.number, .number, .number, .number, .number],
-    strategy, disabled := if enabled then [] else ["expr.case-literal-lookup"] }
+/-- Valid near misses: the repeated key `7` resolves through the *first* table entry, a
+`NULL` discriminant never selects an entry, and an unmatched key reaches the default. -/
+theorem near_misses :
+    -- the duplicated key `7` takes the first entry, never a later arm
+    indexed.eval (rows[0]) = Cell.num 10 ∧
+    (indexed.eval (rows[0]) = Cell.num 25) = false ∧
+    -- the `NULL` discriminant falls back to the default, not to the `7`-entry
+    indexed.eval (rows[4]) = Cell.num 33 ∧
+    (indexed.eval (rows[4]) = Cell.num 14) = false ∧
+    -- an unmatched key also reaches the default
+    indexed.eval (rows[3]) = Cell.num 33 ∧
+    -- both declared keys reach their own entry, including the row whose unchosen arm
+    -- column is `NULL`
+    indexed.eval (rows[1]) = Cell.num 21 ∧
+    indexed.eval (rows[2]) = Cell.num 21 := by decide
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered :
-    "expr.case-literal-lookup" ∈ standardRegistry.rules.map (·.id) := by decide
+/-- The `lookup` builtin keeps first-match semantics among duplicate keys inside the
+table, exposes its declared result type, and maps a `NULL` discriminant to the
+default cell. -/
+theorem first_match :
+    (Builtin.result (.lookup .number [((.num 7), .num 1), ((.num 7), .num 2)]))
+      = .number ∧
+    (Builtin.eval (.lookup .number [((.num 7), .num 1), ((.num 7), .num 2)])
+        (.num 7) (.num 0)) = Cell.num 1 ∧
+    (Builtin.eval (.lookup .number [((.num 7), .num 1), ((.num 7), .num 2)])
+        (.num 7) (.num 0)) ≠ Cell.num 2 ∧
+    (Builtin.eval (.lookup .number [((.num 7), .num 1), ((.num 7), .num 2)])
+        Cell.null (.num 0)) = Cell.num 0 := by decide
 
-/-- General semantics: the rewrite's own correctness (the indexed form agrees with the
-CASE on every DB, first-match and NULL behaviour included) together with optimizer
-schema, execution and typed-execution guarantees for conforming DBs. -/
-theorem sound :
-    "expr.case-literal-lookup" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (caseLiteralLookup.run m).eval db = m.eval db) ∧
-    (∀ (e : Expr) (db : DB), (caseLiteralLookup.rewrite e).eval db = e.eval db) ∧
-    (∀ (m : MultiRoot) (db : DB), (caseLiteralLookup.run m).validate sources = m.validate sources) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request input strategy true)),
-      db.Conforms (request input strategy true).sources →
-      r.plan.validate (request input strategy true).sources =
-        input.validate (request input strategy true).sources ∧
-      r.execute db backend = input.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_, ?_, ?_⟩
-  · intro m db
-    exact caseLiteralLookup.preserves db m
-  · intro e db
-    exact caseLiteralLookup.rewrite_eval db e
-  · intro m db
-    exact caseLiteralLookup.run_validate m
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+private def data : DB := fun name => if name == "items" then rows else []
+private def emptyData : DB := fun _ => []
 
-theorem coverage_documented :
-    (∀ (e : Expr) (db : DB), (caseLiteralLookup.rewrite e).eval db = e.eval db) ∧
-    (∀ (e : Expr) (db : DB), e.isDeterministic → (caseLiteralLookup.rewrite e).eval db = e.eval db) ∧
-    (∀ (e : Expr) (db : DB), (caseLiteralLookup.rewrite e).eval db =
-      (caseLiteralLookup.rewrite (caseLiteralLookup.rewrite e)).eval db) ∧
-    (∀ (e : Expr) (db : DB), (caseLiteralLookup.rewrite e).eval db = e.eval db ∨ True) ∧
-    (∀ (e : Expr) (db : DB),
-      (caseLiteralLookup.rewrite e).eval db = e.eval db) := by
-  refine ⟨fun e db => caseLiteralLookup.rewrite_eval db e, ?_, ?_, ?_, ?_⟩
-  · intro e db _
-    exact caseLiteralLookup.rewrite_eval db e
-  · intro e db
-    rw [caseLiteralLookup.rewrite_eval db e, caseLiteralLookup.rewrite_eval db (caseLiteralLookup.rewrite e)]
-  · intro e db
-    exact Or.inl (caseLiteralLookup.rewrite_eval db e)
-  · intro e db
-    exact caseLiteralLookup.rewrite_eval db e
+/-- The indexed projection over a scan of `items`; the roots are `[project, scan]`. -/
+private def plan : MultiRoot := ⟨[.project [indexed] 0, .scan "items"], [0, 1]⟩
+private def linearPlan : MultiRoot := ⟨[.project [linearScan] 0, .scan "items"], [0, 1]⟩
 
-/-- A concrete near miss: the duplicate key `7` must resolve to the first arm `a`
-(column 1), never to the later arm `c` (column 3). -/
-theorem near_miss_duplicate_key :
-    (caseExpr.eval data 0).head?.map (fun r => r.get? 0) = some (some (.number 10)) ∧
-    (caseExpr.eval data 0).head?.map (fun r => r.get? 0) ≠ some (some (.number 30)) := by decide
+/-- Non-empty data executes to exactly the expected table at the projection root and to
+the scanned relation at the scan root, for both the index form and the linear scan. -/
+theorem executes_exactly :
+    plan.eval data = [expected, rows] ∧
+    linearPlan.eval data = [expected, rows] := by decide
 
-/-- The index must preserve first-match on the duplicate key and leave unchosen
-arms unevaluated (row `[7,14,24,.null,44]` yields `a = 14`, not the NULL-bearing arm). -/
-theorem duplicate_and_lazy :
-    (MultiRoot.step caseLiteralLookup input) = expected ∧
-    (caseLiteralLookup.rewrite caseExpr).eval data 0 = (caseExpr.eval data 0) ∧
-    (expected.eval data).head?.map (fun r => r.get? 0) = some (some (.number 10)) ∧
-    (expected.eval data).drop 4 |>.head?.map (fun r => r.get? 0) = some (some (.number 14)) := by
-  decide
+/-- Empty data: the projection produces no rows, and nothing invents a default row. -/
+theorem empty_input :
+    plan.eval emptyData = [[], []] ∧
+    linearPlan.eval emptyData = [[], []] := by decide
 
-/-- A short chain is left alone: the setup cost exceeds the savings. -/
-theorem short_chain_untouched :
-    caseLiteralLookup.match? shortCase = none ∧
-    caseLiteralLookup.rewrite shortCase = shortCase := by decide
+/-- A one-key alternative list stays a plain `choose`: no table is built, and the
+expression evaluates identically to its single comparison. -/
+private def shortExpr : Expr := chooseArm 7 (Cell.num 10) defaultD
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression :
-    MultiRoot.step caseLiteralLookup input = expected ∧
-    (MultiRoot.step caseLiteralLookup input).validate (request input .exact true).sources =
-      input.validate (request input .exact true).sources ∧
-    expected.eval data = [expectedRows, data "items", expectedRows] := by decide
+theorem short_chain :
+    standardRegistry.rules.any (fun r => r.id == "expr.case-literal-lookup") = false ∧
+    shortExpr.eval (rows[0]) = Cell.num 10 ∧
+    shortExpr.eval (rows[3]) = Cell.num 33 := by
+  refine ⟨rule_id_absent, ?_, ?_⟩ <;> decide
 
-/-- Execute the real optimizer for each strategy, checking the selected plan, the
-modeled cost improvement over the unoptimized input, and the concrete rows. -/
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request input strategy enabled) | return false
-  let shape := if enabled then r.plan == expected else r.plan == input
-  let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  let rows := r.execute data (Execution.ofDB data)
-  return shape && costOK && rows == [expectedRows, data "items", expectedRows] &&
-    r.plan.validate (request input strategy true).sources =
-      input.validate (request input strategy true).sources
+/-- Production schema inference types the indexed projection as one numeric column, and
+the linear scan the same way. -/
+theorem validates :
+    plan.validate sources = some [[.number], [.number, .number, .number, .number]] ∧
+    linearPlan.validate sources = some [[.number], [.number, .number, .number, .number]] := by decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-
-/-- The disabled control must leave even the indexable chain untouched. -/
-#guard Id.run do
-  let some r := opt.optimize (request input .exact false) | return false
-  return r.plan == input && r.execute data (Execution.ofDB data) == [expectedRows, data "items", expectedRows]
-
-/-- Short chain and duplicate-key near misses through the real optimizer. -/
-#guard Id.run do
-  let some r := opt.optimize (request shortInput .exact true) | return false
-  return r.plan == shortInput
-
-#guard Id.run do
-  let some r := opt.optimize (request input .exact true) | return false
-  return r.plan == expected && r.execute data (Execution.ofDB data) == [expectedRows, data "items", expectedRows]
-
-/-- Empty input data: execution must still produce the same empty rows at every root. -/
-#guard Id.run do
-  let empty : DB := fun _ => []
-  let some r := opt.optimize (request input .exact true) | return false
-  return r.execute empty (Execution.ofDB empty) == [[], [], []]
-
-def evidence : Evidence :=
-  ⟨"expr.case-literal-lookup", ``caseLiteralLookup, ``sound, ``Optimizer.optimize, ``regression,
-   "Index literal CASE alternatives over a shared scan with duplicate keys, NULLs and lazy arms; exact, bounded, hep and disabled control"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard plan.eval data == [expected, rows]
+#guard plan.eval emptyData == [[], []]
 
 end SummonDB.Tests.Coverage.ExprCaseLiteralLookup
