@@ -1,28 +1,32 @@
-# 13 — Columnar storage and pruning
+# 13 Columnar access and certified pruning
 
-Follow the [shared contract](shared.md) and reconcile [inventory section 13](../coverage.md#owner-13). Start independent audits now. Integration depends on 02 evidence and 12 access contract.
+Own the full area under the [shared contract](shared.md), including [inventory 13](../coverage.md#owner-13) with 94 assigned topics. Use ColumnarPrewhereRules, LateMaterialize and 19-col as starting points in the two reference repositories. Check their assumptions against local semantics.
 
-## Exclusive write scope
+## Authority and boundaries
 
 - `SummonDB/Storage/`
 - `SummonDB/Rules/Storage/`
 - `SummonDB/Tests/Storage/`
 
-## Implementation sequence
+Design and implement across these directories. Split modules, remove duplication, strengthen proofs, tune execution and repair regressions as needed. Choose the order by impact and dependencies. The first deliverable sets direction and leaves the rest of the area in scope. Continue through the applicable inventory and additional gaps discovered locally. Keep interfaces compatible for parallel consumers and route cross-layer changes to [00](00-coordinator.md).
 
-1. Inspect Storage/Pruning and its execution caller. Identify which metadata summaries certify rejection and which merely estimate selectivity.
-2. Implement certified segment exclusion, projection-aware decoding and late materialization. Preserve positions, NULL masks, duplicate rows and the entire residual for uncertain segments.
-3. Expose capabilities to 12 and byte, seek and decoding estimates to 05 through the coordinator. Add safe fallback for unavailable or stale summaries.
+## Existing integration points
 
-## Acceptance
+Start with Storage/Pruning/Segments, Decisions, Ordering and Scan. The execution dispatcher already uses scanSegments_eq_filter for certified sources.
+
+## Implementation and proof obligations
+
+Extend safe exclusion to a new compound predicate or column summary. Prove skipped segments have no accepted rows and evaluate the full residual when evidence is incomplete.
+
+Develop projection-aware decoding and late materialization with stable row positions, aligned NULL masks and verified reconstruction. Expose a capability and fallback to 12 through 00. Keep modeled byte and seek pricing in 05. Verify stale metadata cannot license an exclusion.
+
+## Acceptance and measurement
 
 Check boundary values, empty segments, all NULL, unaligned batches, repeated row IDs and mixed safe and uncertain segments. Prove reconstruction equals ordered reference scanning.
 
-Extend the existing acceptance target. Import any new family tests from that target and send the coordinator the exact public integration points.
+Record segments inspected, columns read, rows decoded and residual tests. Provide a reproducible fixture with expected behavior and rejected cases. Include new tests from your acceptance module. Test independently when another owner has a broken dependency. Check axioms and return the evidence rows required by [shared.md](shared.md).
 
 ```sh
 lake build SummonDB.Tests.Storage.Acceptance
 git diff --check -- SummonDB/Storage/ SummonDB/Rules/Storage/ SummonDB/Tests/Storage/
 ```
-
-Return proof names, test inputs, before and after measurements, dependency requests and inventory dispositions using [the evidence format](shared.md#reconcile-evidence).

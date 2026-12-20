@@ -1,28 +1,32 @@
-# 01 — Operator observations and schema laws
+# 01 Observation laws and relational semantics
 
-Follow the [shared contract](shared.md) and reconcile [inventory section 01](../coverage.md#owner-01). Start independent audits now. Integration depends on Phase 0.
+Own the full area under the [shared contract](shared.md), including [inventory 01](../coverage.md#owner-01) with cross-cutting laws supporting every topic. Use OrderContract, SchemaShapes and catalog 10-sort as starting points in the two reference repositories. Check their assumptions against local semantics.
 
-## Exclusive write scope
+## Authority and boundaries
 
 - `SummonDB/IR/`
 - `SummonDB/Semantics/`
 - `SummonDB/Tests/Semantics/`
 
-## Implementation sequence
+Design and implement across these directories. Split modules, remove duplication, strengthen proofs, tune execution and repair regressions as needed. Choose the order by impact and dependencies. The first deliverable sets direction and leaves the rest of the area in scope. Continue through the applicable inventory and additional gaps discovered locally. Keep interfaces compatible for parallel consumers and route cross-layer changes to [00](00-coordinator.md).
 
-1. Read IR/Relational and Semantics. Enumerate operators that inspect row order, multiplicity, NULL, frame boundaries or column position.
-2. Prove reusable congruence and row-width laws for projections, joins, correlations, windows and set operations. Cover empty global aggregates and padded outer rows.
-3. Expose the precise preconditions for weakening order to permutation and for strengthening a schema. Send 02, 06 and 09 usable transport lemmas.
+## Existing integration points
 
-## Acceptance
+Start with Semantics/Observation, Refinement, Laws/Projection and DAG/Equivalence/Consumers. Keep operator laws below DAG. 04 owns lifting through references.
+
+## Implementation and proof obligations
+
+Prove compositional order and multiplicity laws for projections through ordered slices. Derive sufficient tie and offset conditions for preserving a window or top-k result. Exhibit a failed weakening.
+
+Extend congruence and width results across joins, correlations, windows and sets. Include NULL padding and empty global aggregates. Supply 02, 06 and 09 the weakest useful premises for each law. Preserve the closed relational IR.
+
+## Acceptance and measurement
 
 Exhibit a permutation that changes LIMIT and a duplicate that changes COUNT. Prove exact equality on the safe fragment.
 
-Extend the existing acceptance target. Import any new family tests from that target and send the coordinator the exact public integration points.
+Count the operators with a usable law for each observation and show one downstream composition. Provide a reproducible fixture with expected behavior and rejected cases. Include new tests from your acceptance module. Test independently when another owner has a broken dependency. Check axioms and return the evidence rows required by [shared.md](shared.md).
 
 ```sh
 lake build SummonDB.Tests.Semantics.Acceptance
 git diff --check -- SummonDB/IR/ SummonDB/Semantics/ SummonDB/Tests/Semantics/
 ```
-
-Return proof names, test inputs, before and after measurements, dependency requests and inventory dispositions using [the evidence format](shared.md#reconcile-evidence).

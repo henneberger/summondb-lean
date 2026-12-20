@@ -1,28 +1,32 @@
-# 09 — Join reductions and ordering
+# 09 Join reduction, propagation and join ordering
 
-Follow the [shared contract](shared.md) and reconcile [inventory section 09](../coverage.md#owner-09). Start independent audits now. Integration depends on 01 order laws, 02 keys, 06 candidates and 08 remapping.
+Own the full area under the [shared contract](shared.md), including [inventory 09](../coverage.md#owner-09) with 26 assigned topics. Use OuterToInner, JoinElim, JoinOrder and catalog 06-join and 07-order as starting points in the two reference repositories. Check their assumptions against local semantics.
 
-## Exclusive write scope
+## Authority and boundaries
 
 - `SummonDB/Rules/Join/`
 - `SummonDB/Rules/JoinOrder/`
 - `SummonDB/Tests/Rules/Join/`
 
-## Implementation sequence
+Design and implement across these directories. Split modules, remove duplication, strengthen proofs, tune execution and repair regressions as needed. Choose the order by impact and dependencies. The first deliverable sets direction and leaves the rest of the area in scope. Continue through the applicable inventory and additional gaps discovered locally. Keep interfaces compatible for parallel consumers and route cross-layer changes to [00](00-coordinator.md).
 
-1. Audit Join/Reduce against inner, semi, anti and outer semantics. Identify exactly when row order and column order would change.
-2. Implement guarded null rejection, unique-side elimination, transitive pushdown and typed empty results using shared metadata. Retain unmatched rows and duplicate counts where required.
-3. Generate legal join-order alternatives through 07. Supply column restoration and order proofs or restrict the context. Leave physical algorithm selection to 12.
+## Existing integration points
 
-## Acceptance
+Start with Rules/Join/Registry and Reduce, DAG/Equivalence/Consumers, Metadata/Lineage and predicate transport. Existing join.reduce handles selected cases.
+
+## Implementation and proof obligations
+
+Prove a new guarded reduction such as rejecting padded outer rows under a filter. Derive null rejection from local predicate semantics and preserve surviving row order. Include a predicate accepting NULL as a negative case.
+
+Develop unique-side elimination, transitive filter placement and finite join-order alternatives. Restore column positions and discharge every live consumer observation. Keep bag-only permutations out of exact outputs until a context theorem closes the gap. Give 12 physical eligibility examples.
+
+## Acceptance and measurement
 
 Test NULL keys, many-to-many duplicates, padded outer output, self joins with distinct occurrences, a later LIMIT and shared build sides. Compare small alternative sets with 00.
 
-Extend the existing acceptance target. Import any new family tests from that target and send the coordinator the exact public integration points.
+Compare legal orders and rejected rearrangements on small chains and diamonds. Provide a reproducible fixture with expected behavior and rejected cases. Include new tests from your acceptance module. Test independently when another owner has a broken dependency. Check axioms and return the evidence rows required by [shared.md](shared.md).
 
 ```sh
 lake build SummonDB.Tests.Rules.Join.Acceptance
 git diff --check -- SummonDB/Rules/Join/ SummonDB/Rules/JoinOrder/ SummonDB/Tests/Rules/Join/
 ```
-
-Return proof names, test inputs, before and after measurements, dependency requests and inventory dispositions using [the evidence format](shared.md#reconcile-evidence).

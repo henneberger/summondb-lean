@@ -1,29 +1,33 @@
-# 08 — Scalar, predicate and projection rules
+# 08 Scalar expressions, predicates and projections
 
-Follow the [shared contract](shared.md) and reconcile [inventory section 08](../coverage.md#owner-08). Start independent audits now. Integration depends on 01 NULL laws and 02 domains.
+Own the full area under the [shared contract](shared.md), including [inventory 08](../coverage.md#owner-08) with 54 assigned topics. Use BoolNullSimplify, ConstProp, ColumnPrune and catalog 01-expr through 03-proj as starting points in the two reference repositories. Check their assumptions against local semantics.
 
-## Exclusive write scope
+## Authority and boundaries
 
 - `SummonDB/Rules/Expression/`
 - `SummonDB/Rules/Predicate/`
 - `SummonDB/Rules/Projection/`
 - `SummonDB/Tests/Rules/Scalar/`
 
-## Implementation sequence
+Design and implement across these directories. Split modules, remove duplication, strengthen proofs, tune execution and repair regressions as needed. Choose the order by impact and dependencies. The first deliverable sets direction and leaves the rest of the area in scope. Continue through the applicable inventory and additional gaps discovered locally. Keep interfaces compatible for parallel consumers and route cross-layer changes to [00](00-coordinator.md).
 
-1. Inspect Rewrite/Walk and Rules/Predicate/Conditions, Remap and Filter. Classify each proposed law by exact value or filter acceptance.
-2. Extend contradiction propagation to ranges, equality chains and NULL-sensitive implications. Add guarded substitution and projection composition with column remapping and expression growth budgets.
-3. Expose general predicate implication and column transport to 09 and 14. Use the existing Scalar hooks and supply schedule-ready rules to 00. Check idempotence and repeated visits.
+## Existing integration points
 
-## Acceptance
+Start with Rewrite/Traversal/Walk, Scalar, Rules/Predicate/Registry, Predicate/TypedEmpty and Metadata/Lineage/Projection. Respect existing normalization and pushdown.
+
+## Implementation and proof obligations
+
+Implement projection composition using certified lineage and a growth guard. Prove substitution for values and accepted predicates, including repeated and reordered columns. Offer a changed shared-DAG candidate through Rule.offer.
+
+Extend contradictions, range intersections, equality chains and NULL-sensitive implications. Consolidate generic laws in Predicate for 09 and 14. Distinguish Scalar.visit from Scalar.condition and preserve three-valued results. Test idempotence and growth limits.
+
+## Acceptance and measurement
 
 Exercise NOT UNKNOWN, nullable self equality, conflicting ranges, noninjective projections and conditions shared between a filter and a value expression. Show both safe reductions and rejected counterexamples.
 
-Extend the existing acceptance target. Import any new family tests from that target and send the coordinator the exact public integration points.
+Report expression sizes, repeated visits and accepted versus rejected rule opportunities. Provide a reproducible fixture with expected behavior and rejected cases. Include new tests from your acceptance module. Test independently when another owner has a broken dependency. Check axioms and return the evidence rows required by [shared.md](shared.md).
 
 ```sh
 lake build SummonDB.Tests.Rules.Scalar.Acceptance
 git diff --check -- SummonDB/Rules/Expression/ SummonDB/Rules/Predicate/ SummonDB/Rules/Projection/ SummonDB/Tests/Rules/Scalar/
 ```
-
-Return proof names, test inputs, before and after measurements, dependency requests and inventory dispositions using [the evidence format](shared.md#reconcile-evidence).

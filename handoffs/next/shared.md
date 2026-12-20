@@ -1,38 +1,34 @@
-# Shared contract for the next wave
+# Shared implementation contract
 
-Read [dispatch](README.md), your numbered brief and your linked inventory section. The previous briefs are historical background. Use the current code and these assignments for ownership.
-
-## Start on main
+Read [dispatch](README.md), your assignment and the exact section of [the inventory](../coverage.md). Work directly on main. Record the initial state before writing.
 
 ```sh
 cd /Users/henneberger/summondb-lean
-git rev-parse --show-toplevel
 git branch --show-current
+git rev-parse HEAD
 git status --short
 cat lean-toolchain lakefile.toml SummonDB/Tests/Architecture.lean
 ```
 
-Use the one shared checkout on main. Report a mismatch without switching branches. Preserve all pre-existing work. No worktrees, branches, resets, stashes, cleaning, shared cache removal, staging, commits or pushes by workers. The coordinator may commit reviewed paths on main. Do not spawn more agents. Keep the handoffs read-only.
+Stop writes on a branch mismatch. Preserve staged, unstaged and untracked work, including changes inside your scope. Prefer new focused modules and small additive changes to clean files. Leave concurrently edited files to their writer. Report blocked integration with a minimal patch description and continue independent implementation and proofs. No branch changes, worktrees, staging, commits, resets, stashes, pushes, cleanup, toolchain changes or delegation. Edit only assigned Lean files and your external report. Keep both references and all handoffs read-only.
 
-Own your full sequence through integration and counterexample repair. Edit only assigned directories, including tests. Request changes elsewhere with a signature, import direction, consumer, required law and minimal failing input. Continue independent items while waiting. Build narrow targets and share blockers promptly. Recheck against the latest main before returning.
+## One production path
 
-## Enforce the product contracts
+1. `Optimizer.optimize o q` takes an `OptimizationRequest` containing `plan : DAG.MultiRoot` and `sources : Schemas`. Invalid validation yields none. Preserve root order, multiplicity and empty roots. Graph inputs are relative offsets. A shared descendant can have different consumers. Never optimize each root separately.
+2. `Rewrite/Contracts/Plan` packages `DAG.CertifiedPlan`. Its `Analysis` contains the canonical cached schema and facts. Use `lookup_sound`, `lookup_eq`, `validate_eq` and `refresh_eq`. Keep additional facts in the property infrastructure. Keep estimates separate from proofs. Source schemas alone do not constrain arbitrary DB values.
+3. `Rewrite/Alternatives/Core` provides `Alternative.propose`, `certify` and `thenDo`. Supply unconditional exact output refinement and preserve all output schemas. Use `DAG.Refines`, `RefinesOutputs`, live consumer laws and `Rewrite/Proofs` for intermediate observations. A bag permutation alone cannot justify a change visible to LIMIT, windows or another root. Keep a legal fallback when a premise fails.
+4. `DAG.Rule.offer` produces a finite list of certified alternatives. Use the descriptor, matcher, priority, family and phases in `Rewrite/Registry/Core`. Reuse expansion adapters or a direct generator. Preserve the original candidate. Use the shared traversal and existing scalar value versus filter-acceptance distinction. Do not add a pass pipeline. Prepare a family registry fragment and a positive changed-DAG witness for 00 to enable together. Leave existing registered lists unchanged until that gate.
+5. `Optimizer/Pipeline/Candidate` composes the schedule and physical decisions. HEP uses the same registry through `Registry.saturate`. Exact and bounded search use `DP.choose`, `DP.Reaches` and `traceKernel`. Memo identity includes the DAG and policy within a fixed request and objective. Keep cost, cache validity and future choices consistent. Never import unary search, test drivers or Verification into production.
+6. `Physical.Estimates` and `Physical.Policy` feed `Optimizer.objective` via `Cost.ResourceVector` and `ResourceWeights.price`. Prove cached price agreement. Selection uses modeled prices. Execution may use a verified fallback. `OptimizationResult.execute` runs the selected plan without replanning. Exact minimality ranges over the finite scheduled choices and configured physical depth. No global optimality or runtime accuracy claim follows.
 
-- Use `DAG.MultiRoot` as the plan in HEP, DP, checked search, reports and execution. `Graph` stores relative-offset instructions. Keep ordered, repeated and empty outputs. Preserve unaffected consumers when specializing a shared producer. Compose through `Pass.run` and `Pass.preserves`, then `MultiRoot.step`.
-- Preserve exact ordered tables for every DB in an unconditional pass. Separate schema, graph validity and value proofs. Use explicit checked evidence for constraints. Missing evidence retains the legal fallback. Never rely on estimated rows, observed samples or a cost decrease for correctness.
-- Use `Scalar.visit` for three-valued equality and `Scalar.condition` for acceptance. Share general reasoning through Rules/Predicate. Combine certified metadata with `Property.prod` and `Property.read_prod`. Keep statistics distinct from certified bounds.
-- Use `Optimizer.objective`, `ResourceVector` and `ResourceWeights.price`. Respect layer imports even when the coordinator must supply the objective as a parameter. HEP and both DP modes consume the same transformations. Exactness currently covers scheduled subsequences. Prove every enlargement of that space.
-- Use Lean and mathlib. No sorry, admit, custom axioms, unsafe shortcuts, alternate evaluators, function catalogs, syntax trees or second optimization pipelines. Propose any closed IR change to the coordinator first. Restrict logical nodes to Calcite relational operators.
-- Check theorem dependencies via temporary `#print axioms` commands outside the checkout. Add executable guards and general theorem examples. Exercise successful rewrites, failed premises, NULL, duplicates, empty input, shared diamonds and repeated roots. For cost changes record measured search work separately from modeled execution resources.
+## Reference audit and evidence
 
-## Reconcile evidence
+Treat both implementations as fallible. Use `~/orchiddb/cypher-lean/CypherLean/IR/catalog.tsv` for exact IDs and inspect its `CypherLean/Optimize/`. Compare `~/orchiddb/cypher-lean-opt-catalog/docs/optimization-catalog/content/catalog/` and that repository’s `CypherLean/Optimize/`. Find an intended behavior and a counterexample to missing premises. Restate them using local primitives. Never copy an AST, evaluator, proof assumption or optimizer. Use existing Calcite-style relational nodes and closed functions. Escalate missing IR semantics to 00.
 
-Use [the existing 509-topic inventory](../coverage.md) once. Match exact IDs against `/Users/henneberger/orchiddb/cypher-lean/CypherLean/IR/catalog.tsv`. Inspect both repositories under `/Users/henneberger/orchiddb/`, including `cypher-lean-opt-catalog/docs/optimization-catalog/content/catalog/` and each `CypherLean/Optimize/`. Use these to find cases and counterexamples. Derive implementations from SummonDB primitives.
+Implement applicable work in priority order. Search for existing proofs first. Use Lean and mathlib with no sorry, admit, custom axioms, unsafe shortcuts or weakened tests. Respect the import matrix in Tests/Architecture. Use targeted builds, theorem examples, executable positive and negative guards, repeated roots and a shared diamond. Check new theorem dependencies with temporary `#print axioms` outside the checkout. Allowed dependencies are propext, Classical.choice and Quot.sound. Report measurements separately from modeled prices. If dependencies fail, record the first failing module and verify independent targets.
 
-Start with a gap audit, then implement each missing applicable slice in priority order. Reuse existing proofs before adding declarations. Return a row per assigned ID, even for unsupported semantics. Give the exact limitation and smallest missing premise. Only the coordinator marks integration after end-to-end checks.
+Return exact files, commands and outcomes, fully qualified declarations, minimal counterexamples, measurements, requested signatures and a product fixture. Include one row per assigned ID in the external report. Distinguish unsupported, blocked, partial and proved. Only 00 marks integrated.
 
 ```text
-ID | scope | status | implementation | theorem | product caller | regression | assumptions or blocker
+ID | status | behavior | Lean implementation | theorem | product caller | regression | premise or gap
 ```
-
-Return files changed, interfaces consumed and requested, build commands and outcomes, axiom checks, reproduced counterexamples, measurements and remaining gaps. Use fully qualified Lean names. Report milestones through the existing agent channel and continue without waiting for routine approvals.

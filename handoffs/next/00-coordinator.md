@@ -1,20 +1,23 @@
-# 00 — Integration and release
+# 00 Integration and release
 
-Use the [shared contract](shared.md). Own public imports, build files, CI, `SummonDB/Optimizer.lean`, `SummonDB/Optimizer/`, `SummonDB/Rules/Schedule.lean`, `SummonDB/Verification/` and top-level test files. All numbered worker directories are exclusive. Coordinate changes inside them with their owner. Commit only reviewed paths on main.
+Apply [shared rules](shared.md). Own public imports, Optimizer modules, Rules/Schedule, Verification, top-level tests, architecture checks and build configuration. Integrate family fragments only after their writer exits. Give each worker one [assignment](README.md). Record HEAD, dirty paths, baseline failures and external reports. Preserve unrelated work. Run narrow builds first to distinguish dependency failures from regressions.
 
-## Before dispatch
+## Integration order
 
-1. Record HEAD, status, toolchain, `lake build` result and the existing evidence in `Tests/Coverage.lean`. Preserve unrelated edits. Check each directory and target in the [queue](README.md).
-2. Freeze `Pass.run`, `Pass.preserves`, `MultiRoot.step`, `MultiRoot.validate`, `Property.prod`, `Scalar.condition`, `Optimizer.objective`, `checkedReport` and `Optimizer.execute`. Publish names, laws and a compiling shared-diamond fixture with distinct schemas and repeated roots.
-3. Release owners 01–04. Agree with 06 and 07 on one finite alternative interface. Require an explicit input candidate and a proof connecting each alternative to the same ordered outputs. Keep concrete rules out of Search. Release dependent briefs as soon as their required signatures and examples build.
+1. Check the 01 and 04 observations, reference translations and validity proofs, then 02 analysis refresh and 06 alternatives. Require `CertifiedPlan.check` and `Alternative.certify` to agree with full validation. Compare cached and rebuilt values after edits. Test an empty relation with a nonempty declared schema and a shared producer feeding order-sensitive and insensitive roots.
+2. Review 03 and 05 against resource prices and 12 against physical eligibility and execution. Connect capabilities from 13 and 15 only with execution proofs. Wire choices inside Candidate.steps and Execution.runNode. Require price_correct, baseline compatibility and execute_correct for every policy. Test changed memory weights, ties, stale evidence and runtime caps.
+3. For each of 08–11 and 14, import the proved family fragment into the existing family list once. Use the one standardRegistry. Register a matching changed-DAG witness in Tests/ArchitecturePipeline in the same change. Check disabled IDs, rule ordering, HEP termination, predicate pushdown and preservation of every output. Keep search independent of concrete rules.
+4. Compare 07 with Verification.enumerate over the actual Candidate.steps. Check no roots, bad roots, repeated roots, width zero, pruning, interrupted searches and a losing early choice that later wins. Reprove reachability, baseline, complete optimality and lowerBound_sound for any changed space. Keep the request and result API unique.
+5. Reconcile reports with all 509 IDs in [coverage](../coverage.md). Require actual product reachability and executable guards for integrated claims. Keep unsupported scopes explicit. Verify new modules are reachable, tests run by default and no duplicate proof or dispatch infrastructure was introduced.
 
-## Integration sequence
+## Release checks
 
-- Wire certified schemas into replacement construction. Test a false filter and an UNKNOWN inner join with nonempty output schemas. Keep the existing checked fallback when a proof is missing. Check a second consumer still observes the original input.
-- Connect source distributions, conditional selectivity and physical alternatives to the common resource price. Test a price change that reverses a plan choice, a tied choice and a rejected capability. Keep modeled optimality separate from measured runtime.
-- Integrate rule families individually, then together through one schedule. Compare exact DP with the independent enumeration in Verification on small plans. Require complete bounded reports to match exact cost. Test width zero, cancellation, no outputs, repeated outputs, malformed roots and a losing early choice that later wins.
-- Audit the existing inventory against the reference TSV by exact ID. Check that each owner returned its rows, reject duplicate evidence and record missing proofs or unsupported semantics. Each integrated row must name a reachable product caller and executable regression. Keep partial scopes explicit.
+```sh
+lake build SummonDB.Tests.Architecture SummonDB.Tests.Public SummonDB.Tests.ArchitecturePipeline
+lake build SummonDB.Tests.Coverage SummonDB.Tests.Outputs SummonDB.Tests.Execution
+lake build
+git diff --check
+git status --short
+```
 
-## Release gate
-
-Run `lake build`, `lake build SummonDB.Tests.Architecture SummonDB.Tests.Public SummonDB.Tests.Coverage SummonDB.Tests.Outputs SummonDB.Tests.Execution`, `git diff --check` and `git status --short`. Inspect actual theorem dependencies and imports. Reproduce reported improvements on fixed inputs. Record resource prices, eligible choices, visited states and cache counts. Return the commit list, passing checks, quantified coverage and remaining counterexamples. Do not claim global optimality beyond the proved candidate space.
+Audit theorem axiom sets, record tested revision and uncommitted state, reproduced measurements, coverage counts and exact remaining failures. Repair integration in owned files. Never weaken a guard to land a rule. Leave commits to the parent coordinator.
