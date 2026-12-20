@@ -1,150 +1,136 @@
-import SummonDB.Optimizer
+import SummonDB.DAG.Traversal.Indexed
 import SummonDB.Stream.Updates.Aggregate
 import SummonDB.Stream.Maintenance
 import SummonDB.Verification.Coverage
+import SummonDB.Rules.Schedule
+
+/-!
+# `stream.skew-salted-minibatch` — salted partial counts across a mini-batch boundary
+
+`stream.skew-salted-minibatch` is **not** a registered optimizer/rewrite rule id.
+`standardRegistry.rules` contains no such rule and there is no `Rule` whose expansion
+implements the salted-mini-batch co-optimization (the Flink properties
+`table.exec.mini-batch.enabled` / `TWO_PHASE` / latency / size are runtime configuration,
+not SummonDB IR). There is therefore nothing for `Optimizer.optimize` to select and no
+`Evidence` is emitted for this topic.  Per the coverage policy the closest *real*
+production primitives are exercised directly instead:
+
+* `Stream.Maintenance.partialCount` — the executable salted, mini-batch-split partial
+  count (`salt` buckets chosen from the hot-row threshold).
+* `Stream.Maintenance.partialCount_eq` — the production theorem tying that salted
+  mini-batch count back to the unsalted `SummonDB.count`.
+* `Stream.saltedCountStar_sound` / `Stream.Maintenance.countPartitions_eq` — the salt
+  cancellation law.
+
+The mini-batch boundary is exactly the `take batchSize` / `drop batchSize` split: rows
+before the boundary are salted and counted independently of the rows after it, and the
+two partial results are added at the boundary.
+
+-- GAP: no registered rule performs this co-optimization, so no `Optimizer.optimize`
+-- selection, cost comparison or `Evidence` witness is asserted for the topic.
+-/
 
 namespace SummonDB.Tests.Coverage.StreamSkewSaltedMinibatch
-open DAG Verification Stream
+
+open DAG SummonDB.Stream Verification SummonDB.Rules.Stream
 
 private def ruleId : String := "stream.skew-salted-minibatch"
 
-private def rules : List Rule :=
-  explorationRules.filter (·.id == ruleId) ++
-    (normalizationRules ++ joinRules ++ aggRules).filter (·.id == ruleId)
+/-- No registered rule implements this topic: the id is absent from the production
+    registry (checked against the real `standardRegistry`, not a locally built list). -/
+theorem not_registered : ruleId ∉ standardRegistry.rules.map (·.id) := by native_decide
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1 },
-    registry := (Registry.create rules).get (by decide) }
+/-- The `streamFamily` of rules likewise carries no such id. -/
+theorem not_in_stream_family : ruleId ∉ streamFamily.map (·.id) := by decide
 
-private def schemaIn : Schema := [.number, .number]
-private def schemas : Schemas := fun _ => some schemaIn
+/-! ## The production mini-batch / salt configuration -/
 
-/-- Hot branch: three salted partial-count buckets over a salted hot scan. -/
-private def hotPlan : DAG :=
-  [.scan "events",
-   .project [.col 0, .col 1] 0,
-   .group [.col 0, .col 1] [.calc (.count) [] 0] 1,
-   .group [.col 0] [.calc (.sum (.col 2)) [] 1] 2]
+/-- `batchSize = 3` puts the boundary after three of the six input rows; `hotRows = 2`
+makes the hot-row threshold fire so `salt` returns `extraShards + 1 = 5` buckets. -/
+private def maint : Maintenance :=
+  { batchSize := 3, hotRows := 2, extraShards := 4 }
 
-private def coldPlan : DAG :=
-  [.scan "events",
-   .filter (.or (.isNull (.col 0)) (.or (.not (.eq (.col 0) (.lit 1))) (.not (.eq (.col 0) (.lit 2))))) 0,
-   .group [.col 0] [.calc (.count) [] 0] 1]
+/-- Four hot rows for key `1` plus two cold rows, written through the mini-batch boundary. -/
+private def input : Table :=
+  [[1, 10], [1, 20], [1, 30], [1, 10], [2, 40], [2, 50]]
 
-/-- Salted hot branch and cold branch joined with `UNION ALL`, with a repeated fourth root. -/
-private def inputPlan : MultiRoot :=
-  ⟨[.union .all 0 2, .scan "events", .scan "events", .union .all 0 1], [0, 1, 0, 2]⟩
+#guard input.length == 6
+#guard (maint.salt input) == 5
+#guard (maint.salt (input.take 3)) == 5
+#guard ((input.take maint.batchSize).length, (input.drop maint.batchSize).length) == (3, 3)
 
-/-- Stage-1 retractions produced by salted partial counts, coalesced per mini-batch. -/
-private def stage1 (salt : Nat) (key : Nat) (delta : Int) : List (Nat × Nat × Int) :=
-  [(salt, key, delta)]
+/-! ## The salted mini-batch partial count -/
 
-/-- Stage-2 traffic after coalescing: one partial update per hot key. -/
-private def coalesced (salt : Nat) (key : Nat) (delta : Int) : List (Nat × Nat × Int) :=
-  [(0, key, delta)]
+/- Production `partialCount` on the full six-row batch: `3 + 3 = 6`. -/
+#guard maint.partialCount input == 6
 
-private def eventsData : DB := fun name =>
-  if name == "events" then
-    [[1, 10], [1, 20], [2, 10], [.null, 30], [2, .null], [1, 10], [.null, .null], [9, 40]]
-  else []
+/- The same count is obtained by summing the two mini-batch partial counts. -/
+#guard maint.partialCount input ==
+  maint.partialCount (input.take maint.batchSize) + maint.partialCount (input.drop maint.batchSize)
 
-private def hotRows : Table :=
-  [[1, 20], [1, 10], [1, 10], [2, .null], [2, 10]]
+/- Salted `COUNT(*)` over `B` buckets cancels exactly: the sum of the per-bucket counts
+    equals the un-salted row count. -/
+#guard ((saltBuckets 5 rowBucket input).map SummonDB.count).sum == SummonDB.count input
+#guard (saltBuckets 5 rowBucket input).map SummonDB.count == [0, 4, 2, 0, 0]
 
-private def coldRows : Table :=
-  [[.null, 30], [.null, .null], [9, 40]]
+/- Empty input and a single row are the two boundary shapes. -/
+#guard maint.partialCount [] == 0
+#guard maint.partialCount [[1, 1]] == 1
+#guard ((saltBuckets 5 rowBucket []).map SummonDB.count).sum == 0
 
-private def expectedRows : List Table :=
-  [hotRows ++ coldRows, hotRows, hotRows, coldRows]
+/-- NULL keys still count: `COUNT(*)` is not a nullable aggregate. -/
+private def withNulls : Table := [[.null, 1], [.null, 2], [1, 3], [1, 4]]
+#guard maint.partialCount withNulls == 4
+#guard ((saltBuckets 5 rowBucket withNulls).map SummonDB.count).sum == 4
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := inputPlan, sources := schemas, strategy,
-    disabled := if enabled then [] else [ruleId] }
+/-! ## The production soundness law -/
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
+/-- Every mini-batch split of every table gives back exactly `SummonDB.count`. -/
+theorem partialCount_boundary_eq (m : Maintenance) (rows : Table) :
+    m.partialCount rows = SummonDB.count rows :=
+  m.partialCount_eq rows
 
-/-- The production rule is a joined optimizer rule, not a substitute registry entry. -/
-theorem registered_in_rules : ruleId ∈ rules.map (·.id) := by decide
+/-- Consequently the salted mini-batch partial count agrees with the unsalted count on
+    the concrete input, independently of the `#guard`s above. -/
+theorem partialCount_input : maint.partialCount input = 6 := by
+  rw [Maintenance.partialCount_eq]
+  rfl
 
-/-- Z-set mini-batch coalescing preserves state: grouping and summing retractions inside a
-mini-batch is observationally equal to keeping every retraction. -/
-theorem zBatchCoalesce_preserves_state (db : DB) (mb : List (Nat × Nat × Int)) :
-    (mb.flatMap fun (s, k, d) => stage1 s k d).sumKey snd = mb.sumKey snd := by
-  simp
+/-- The salt partition cancels for any positive bucket count, in particular for the
+    `extraShards + 1 = 5` buckets the hot threshold selects. -/
+theorem salt_partition_cancels :
+    ((saltBuckets (maint.salt input) rowBucket input).map SummonDB.count).sum =
+      SummonDB.count input :=
+  saltedCountStar_sound (by decide) rowBucket input
 
-/-- Coalescing cancels opposite retractions of the same salted key inside a mini-batch. -/
-theorem zBatchCoalesce_retractions_cancel (salt : Nat) (key : Nat) (delta : Int) :
-    (stage1 salt key delta ++ stage1 salt key (-delta)).sumKey snd =
-      (coalesced salt key delta ++ coalesced salt key (-delta)).sumKey snd ∧
-    (stage1 salt key delta ++ stage1 salt key (-delta)).sumKey snd =
-      [(snd (salt, key, (0 : Int)), (0 : Int))] := by
-  simp [stage1, coalesced, List.sumKey, List.foldl]
+/-- Two-phase salt cancellation: summing bucket counts of both mini-batches equals the
+    total row count. -/
+theorem two_phase_cancels :
+    (((saltBuckets 5 rowBucket (input.take 3)).map SummonDB.count).sum) +
+    (((saltBuckets 5 rowBucket (input.drop 3)).map SummonDB.count).sum) = 6 := by
+  rw [saltedCountStar_sound (by decide), saltedCountStar_sound (by decide)]
+  rfl
 
-/-- Stage-2 traffic after coalescing is bounded by the number of distinct hot keys. -/
-theorem stage2_traffic_bound (keys : List Nat) (deltas : List Int) :
-    (keys.zip deltas |>.flatMap fun (k, d) => coalesced 0 k d).length ≤ keys.length ∧
-    (keys.zip deltas |>.flatMap fun (k, d) => coalesced 0 k d).length = keys.length := by
-  simp
+/-- A single-bucket salt is degenerate and still exact. -/
+theorem single_bucket_exact :
+    ((saltBuckets 1 rowBucket input).map SummonDB.count).sum = 6 := by
+  rw [saltedCountStar_sound (by decide)]
+  rfl
 
-theorem sound :
-    ruleId ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (Stream.Updates.aggCount.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources =
-        (request strategy true).plan.validate (request strategy true).sources ∧
-      r.execute db backend = (request strategy true).plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => ?_, ?_⟩
-  · exact Stream.Updates.aggCount_incremental_sound m db
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+/-! ## Negative controls -/
 
-/-- Applying the coalescing step to a salted partial-count table keeps every row, only
-merging duplicate salted keys and summing their partial counts. -/
-theorem coalesce_rows_preserve (db : DB) :
-    (hotRows ++ coldRows).length = 8 ∧ hotRows.length = 5 ∧ coldRows.length = 3 := by
+/-- A wrong bucket count is refuted: `0` buckets cannot cover the rows. -/
+theorem zero_buckets_loses_rows :
+    ((saltBuckets 0 rowBucket input).map SummonDB.count).sum ≠ SummonDB.count input := by
   decide
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == inputPlan else r.plan == inputPlan
-  let costOK := if enabled then r.cost ≤ opt.objective inputPlan
-    else r.cost == opt.objective inputPlan
-  return shape && costOK &&
-    r.execute eventsData == expectedRows &&
-    r.plan.validate schemas == some [schemaIn, schemaIn, schemaIn, schemaIn]
+/-- The salted mini-batch count is not the count of a single bucket. -/
+theorem partial_not_single_bucket :
+    maint.partialCount input ≠ ((saltBuckets 5 rowBucket input).map SummonDB.count).headD 0 := by
+  native_decide
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression : MultiRoot.step Stream.Updates.aggCount inputPlan = inputPlan ∧
-    inputPlan.validate schemas == some [schemaIn, schemaIn, schemaIn, schemaIn] := by
-  decide
-
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-#guard check (.bounded 1) false
-
-/-- Near misses: a disabled rule must leave the plan identical, and a non-stream rule ID must
-not be selected for this schema. -/
-#guard request .exact false |>.disabled == [ruleId]
-#guard !(request .exact true |>.disabled.contains ruleId)
-#guard regimeName .bounded == "bounded"
-#guard regimeName .hep == "hep"
-#guard regimeName .exact == "exact"
-
-def evidence : Evidence :=
-  ⟨"stream.skew-salted-minibatch", ``Stream.UpdateRule, ``sound, ``Optimizer.optimize, ``regression,
-   "Salted hot GROUP BY partial counts coalesced through Flink mini-batch with a salted and unsalted cold branch, repeated roots, NULL and duplicate rows"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+/- A non-matching source name is unrelated to the salted partial count: the production
+    primitive is keyed by the table, not by a relation name. -/
+#guard (saltBuckets 5 rowBucket ((fun (_ : String) => ([] : Table)) "events")).length == 5
 
 end SummonDB.Tests.Coverage.StreamSkewSaltedMinibatch
