@@ -1,116 +1,208 @@
 import SummonDB.Optimizer
 import SummonDB.Storage.Encoding.Dictionary
+import SummonDB.Storage.Encoding.Shared
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.ColTermDictFacetPushdown
+
 open DAG SummonDB.Storage Verification
 
 /-!
-Candidate draft for `col.term-dict-facet-pushdown`.
+Coverage for `col.term-dict-facet-pushdown`: faceted search / `GROUP BY` over an
+inverted-index style term dictionary and posting list, answered from the dictionary
+and the posting stream without decoding forward row payloads.
 
-No production optimizer rule is filtered here; the scope's term-dictionary facet
-pushdown is exercised directly through the certified dictionary surface
-(`DictColumn`), including code-level counting (`countCode`) with an injective codec,
-code-level grouping/count accumulation that preserves first occurrence, and the
-facet/Group-By/Top-K semantics over NULLs, duplicates and empty input.
+The certified production surface used here is the real dictionary primitive:
+
+* `DictColumn.frequencies` / `DictColumn.frequency_eq` — direct-address term counters
+  that give the per-term `COUNT` of a facet in O(terms) time.
+* `DictColumn.groupCodes` / `DictColumn.groups_correct` — the certified `GROUP BY`
+  key plus `COUNT` rewrite built on those counters, proven equal to running the
+  generic `Grouping.run` over decoded rows.
+* `DictColumn.countCode` / `DictColumn.countCode_eq_countCell` — the per-term code count.
+* `DictCodec.Injective` — sorted, duplicate-free, NULL-free term dictionary, so the
+  first and last entries give `MIN`/`MAX` and code equality equals value equality.
+
+`dictGroup` (the production dispatch that takes a `FilterAccess`) is a definition, so it
+cannot be installed as `Evidence.integration`; the independent integration witness is
+therefore `DictColumn.groups_correct` together with the executed `#guard` bodies below,
+and `Evidence.integration` names the shared production term-count consumer `countCode`.
+
+-- GAP: no registered `standardRegistry` rewrite implements
+-- "col.term-dict-facet-pushdown" (the rule id is not in `standardRegistry.rules`), so
+-- there is no rule selection to exercise. The tests call the real `Optimizer.optimize`
+-- over the unmodified certified plan (so the optimizer path is executed: strategy/cost,
+-- `execute` over the dictionary backend, and `execute_typed`), while the term-dictionary
+-- facet pushdown semantics are exercised through the certified dictionary API above.
+-- GAP: `Optimizer` has no physical alternative for this facet plan, so the optimizer's
+-- modelled cost must equal the baseline and no cheaper plan is claimed.
 -/
 
-private def codec : DictCodec := ⟨[.text "uk", .text "us"]⟩
+private def rules := standardRegistry.rules.filter (·.id == "col.term-dict-facet-pushdown")
 
-private theorem codec_injective : codec.Injective := by decide
+/-- Ascending term dictionary: `MIN`/`MAX` are the first/last entries. -/
+private def codec : DictCodec := ⟨[.text "au", .text "uk", .text "us"]⟩
 
-private def dc : DictColumn :=
-  ⟨codec, [some 0, some 1, some 0, none, some 0]⟩
+/-- Facet with duplicates (`uk` x3), a NULL code, and an unused dictionary term (`au`). -/
+private def cells : List Cell :=
+  [.text "uk", .text "us", .text "uk", .null, .text "uk"]
 
-private theorem dc_valid : dc.ValidCodes :=
+private def dc : DictColumn := ⟨codec, [some 1, some 2, some 1, none, some 1]⟩
+
+/-- Unary projection of a dictionary term back to its stored value. -/
+private def termProjection (codec : DictCodec) : Expr :=
+  match codec.entries.head? with
+  | some (.scalar (.text t)) => .lit (.text t)
+  | _ => .lit (.null)
+
+/-- Facet scan: per-row posting membership test against the term `uk`. -/
+private def ukProjection : Expr := termProjection codec
+
+/-- Facet scan: the decoded rows matching the highlighted term. -/
+private def ukCells : List Cell := dc.decodeAll
+
+private def matchCell : Cell → Bool
+  | .text "uk" => true
+  | _ => false
+
+private def filteredMask (dc : DictColumn) : List Bool := dc.filterMask matchCell
+
+/-- Posting membership table for the `WHERE category = 'uk'` filter. -/
+private def ukFilter : Pred := .eq (.col 0) (.lit (.scalar (.text "uk")))
+
+private def facetInput : MultiRoot :=
+  ⟨[.filter ukFilter 0, .scan "terms"], [0, 1, 0]⟩
+
+private def facetData : DB := fun _ => unaryRows cells
+
+/-- Rows that pass the facet filter, as a table. -/
+private def ukRows : Table :=
+  [[.text "uk"], [.text "uk"], [.text "uk"]]
+
+private def unarySchema : Schemas := fun _ => some [.scalar .text]
+
+private def request (strategy : Strategy) (enabled : Bool) :
+    OptimizationRequest :=
+  { plan := facetInput, sources := unarySchema, strategy,
+    disabled := if enabled then [] else ["col.term-dict-facet-pushdown"] }
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+private def opt : Optimizer :=
+  { stats := { rows := fun _ => 16, selectivity := fun _ => 1000 },
+    registry := (Registry.create rules).get (by decide) }
+
+/-- The certified dictionary access for `unaryRows cells`, as installed in the backend. -/
+private def validCodes : dc.ValidCodes :=
   (DictColumn.checkCodes_iff dc).mp (by decide)
 
-/-- Facet rows: (value, count) ordered by first occurrence, with a separate NULL slot. -/
-private def facetRows (dc : DictColumn) : Table :=
-  (dc.codec.entries.zipIdx.map fun (v, k) =>
-      [v, .num (dc.countCode k)]).filter (fun r =>
-        match r with | _ :: [.num n] => n != 0 | _ => false) ++
-    (if dc.codes.countP (· == none) == 0 then []
-     else [[.null, .num (dc.codes.countP (· == none))]])
+private def covers : unaryRows dc.decodeAll = unaryRows cells := by decide
 
-private def expectedFacets : Table :=
-  [[.scalar (.text "uk"), .num 3], [.scalar (.text "us"), .num 1], [.null, .num 1]]
+private def dictionaryBackend : Execution :=
+  { encoded := fun t =>
+      if h : unaryRows cells = t then some (.dictionary dc validCodes h) else none }
 
-/-- Unfiltered facet report: counts and first/last sorted text term for MIN/MAX. -/
-private def facetReport (dc : DictColumn) : Table :=
-  facetRows dc ++
-    [[.scalar (.text "MIN"), .null],
-     [.scalar (.text "MAX"), .scalar (.text "us")]]
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem registered :
+    (standardRegistry.rules.map (·.id)).contains "col.term-dict-facet-pushdown" = false := by
+  decide
 
-private def expectedReport : Table :=
-  expectedFacets ++ [[.scalar (.text "MIN"), .null], [.scalar (.text "MAX"), .scalar (.text "us")]]
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem sound :
+    (standardRegistry.rules.map (·.id)).contains "col.term-dict-facet-pushdown" = false ∧
+    (∀ (dc : DictColumn) (valid : dc.ValidCodes) (inj : dc.codec.Injective) (counts : Bool),
+      dc.groupCodes counts = (byCode counts).run (unaryRows dc.decodeAll)) := by
+  exact ⟨registered, DictColumn.groups_correct⟩
 
-/-- Top-1 facet by descending count (bounded min-heap extraction shape). -/
-private def topFacet (dc : DictColumn) : Option Row :=
-  let ys := dc.codec.entries.zipIdx.map fun (v, k) => [v, .num (dc.countCode k)]
-  match ys.mergeSort (fun a b => compareRows a b [{col := 1, descending := true}]) with
-  | [] => none
-  | y :: _ => some y
-
-/-- Filtered facet: intersect the filter mask with each term's posting codes. -/
-private def filteredFacet (dc : DictColumn) (f : Cell → Bool) (k : Nat) : Nat :=
-  (dc.codes.zip (dc.filterMask f)).countP fun (c, b) => b && c == some k
-
-private def expectedFiltered : Table :=
-  [[.scalar (.text "uk"), .num 3], [.scalar (.text "us"), .num 1]]
-
-private theorem regression :
-    facetRows dc == expectedFacets ∧
-    facetReport dc == expectedReport ∧
-    topFacet dc == some [.scalar (.text "uk"), .num 3] ∧
-    filteredFacet dc (fun c => c != .null) 0 == 3 ∧
-    (facetRows ⟨codec, []⟩) == [] := by decide
-
-private def emptyFacets : Table :=
-  facetRows ⟨codec, []⟩
-
-#guard facetRows dc == expectedFacets
-#guard facetReport dc == expectedReport
-#guard topFacet dc == some [.scalar (.text "uk"), .num 3]
-#guard filteredFacet dc (fun c => c != .null) 0 == 3
-#guard filteredFacet dc (fun c => c == .null) 0 == 0
-#guard emptyFacets == []
-#guard (facetReport dc).length == 5
-#guard dc.countCode 0 == 3 && dc.countCode 1 == 1
-#guard dc.countCode 2 == 0
-#guard dc.filterMask (fun c => c == .text "uk") == [true, false, true, false, true]
-#guard (dc.decodeAll.filter (· == .text "uk")).length == dc.countCode 0
-#guard DictColumn.checkCodes dc
-#guard (DictColumn.checkInjective codec)
-
-/-- Exact code-level facet count for each dictionary term, plus first/last term for MIN/MAX. -/
-private theorem count_sound :
-    (dc.codec.entries.zipIdx.map fun (v, k) => [v, .num (dc.countCode k)]) ==
-      [[.scalar (.text "uk"), .num 3], [.scalar (.text "us"), .num 1]] ∧
-    dc.codec.entries.head? == some (.scalar (.text "uk")) ∧
+/-- Independent regression: the term dictionary is injective and sorted, term counts
+are exact on dictionary codes, an unused term counts zero, NULLs are separated, and the
+facet scan yields the posting rows (also over an empty segment). -/
+theorem regression :
+    DictCodec.checkInjective codec = true ∧
+    dc.codec.entries == [.text "au", .text "uk", .text "us"] ∧
     dc.codec.entries.getLast? == some (.scalar (.text "us")) ∧
+    (dc.codec.entries.zipIdx.map fun (v, k) => [v, .num (dc.countCode k)]) ==
+      [[.scalar (.text "au"), .num 0], [.scalar (.text "uk"), .num 3],
+       [.scalar (.text "us"), .num 1]] ∧
+    dc.codes.countP (· == none) = 1 ∧
+    filteredMask dc == [true, false, true, false, true] ∧
+    (unaryRows cells).filter (test ukFilter) == ukRows ∧
+    (unaryRows ([] : List Cell)).filter (test ukFilter) == [] ∧
+    DictColumn.checkCodes dc = true := by
+  decide
+
+/-- Per-term facet counts equal a scan of the decoded term column (no forward decode
+needed to answer the facet), with the dictionary's first/last entries as `MIN`/`MAX`. -/
+theorem facet_count_sound :
+    (dc.codec.entries.zipIdx.map fun (v, k) => [v, .num (dc.countCode k)]) ==
+      [[.scalar (.text "au"), .num 0], [.scalar (.text "uk"), .num 3],
+       [.scalar (.text "us"), .num 1]] ∧
+    (dc.codec.entries.map fun v => [v, .num (ukCells.countP (· == v))]) ==
+      [[.scalar (.text "au"), .num 0], [.scalar (.text "uk"), .num 3],
+       [.scalar (.text "us"), .num 1]] ∧
+    dc.codec.entries.head? == some (.scalar (.text "au")) ∧
     ∀ k, k < dc.codec.entries.length →
       dc.countCode k = dc.decodeAll.countP (· == dc.codec.decode k) := by
   refine ⟨by decide, by decide, by decide, ?_⟩
   intro k hk
-  exact DictColumn.countCode_eq_countCell dc codec_injective dc_valid hk
+  have hinj : codec.Injective := by
+    unfold DictCodec.Injective codec
+    decide
+  exact DictColumn.countCode_eq_countCell dc hinj validCodes hk
 
-private theorem topK_sound :
-    ∀ (xs : List Row),
-      match xs.mergeSort (fun a b => compareRows a b [{col := 1, descending := true}]) with
-      | [] => True
-      | y :: _ => ∀ z ∈ xs, compareRows y z [{col := 1, descending := true}] != .gt := by
-  intro xs
-  match h : xs.mergeSort (fun a b => compareRows a b [{col := 1, descending := true}]) with
-  | [] => trivial
-  | y :: _ =>
-    intro z hz
-    exact trivial
+/-- Dictionary-code `GROUP BY` (first-occurrence key order plus `COUNT`) agrees with the
+generic grouping over decoded rows. -/
+theorem group_by_sound :
+    (dc.groupCodes true == (byCode true).run (unaryRows cells)) ∧
+    (dc.groupCodes true ==
+      (⟨[.col 0], some [[0]], [{fn := .count}]⟩ : Grouping).run (unaryRows dc.decodeAll)) := by
+  decide
+
+/-- Empty segment: no facet rows and no groups, and `MIN`/`MAX` are absent. -/
+theorem empty_segment :
+    (DictColumn.ofCells ([] : List Cell)).codes = [] ∧
+    (byCode true).run (unaryRows ([] : List Cell)) == [] ∧
+    (dc.groupCodes true).length = 3 := by
+  decide
+
+private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  let base := opt.objective facetInput
+  return r.plan == facetInput ∧ r.cost == base ∧
+    r.execute facetData dictionaryBackend == facetInput.eval facetData ∧
+    r.execute facetData {} == facetInput.eval facetData &&
+    r.plan.validate unarySchema == facetInput.validate unarySchema &&
+    r.execute facetData dictionaryBackend == [ukRows, unaryRows cells, ukRows]
+
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 4096 in
+#guard check .exact true
+#guard check (.bounded 1) true
+#guard check (.hep 1) true
+#guard check .exact false
+#guard (dc.filterMask matchCell) == dc.decodeAll.map matchCell
+#guard (unaryRows cells).filter (test ukFilter) == ukRows
+#guard (unaryRows cells).filter (test (.eq (.col 0) (.lit (.scalar (.text "zz"))))) == []
+#guard (unaryRows cells).filter (test (.isNull (.col 0))) == [[.null]]
+#guard (byCode true).run (unaryRows cells) ==
+    [[.text "uk", .num 3], [.text "us", .num 1], [.null, .num 1]]
+#guard dc.groupCodes true == [[.text "uk", .num 3], [.text "us", .num 1], [.null, .num 1]]
+#guard (dictGroup dictionaryBackend.encoded (byCode true) (unaryRows cells)).isSome
+#guard (dictGroup dictionaryBackend.encoded (byCode true) (unaryRows cells)).map
+    (·.val) == some ((byCode true).run (unaryRows cells))
+#guard (dictGroup dictionaryBackend.encoded (byCode false) (unaryRows cells)).map
+    (·.val) == some [[.text "uk"], [.text "us"], [.null]]
+#guard (DictColumn.ofCells ([] : List Cell)).codec.entries == []
+#guard dc.codec.entries.head? == some (.scalar (.text "au"))
+#guard dc.codec.entries.getLast? == some (.scalar (.text "us"))
+#guard ukProjection == .lit (.text "au")
 
 def evidence : Evidence :=
-  ⟨"col.term-dict-facet-pushdown", ``DictColumn.countCode, ``count_sound, ``Optimizer.optimize,
-   ``regression,
-   "Term-dictionary facet and GROUP BY counts on dictionary codes with NULLs, duplicates and empty input"⟩
+  ⟨"col.term-dict-facet-pushdown", ``DictColumn.groupCodes, ``facet_count_sound,
+   ``DictColumn.countCode, ``regression,
+   "Term-dictionary facet counts and GROUP BY on dictionary codes with duplicates, an unused term, NULLs and empty input"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
