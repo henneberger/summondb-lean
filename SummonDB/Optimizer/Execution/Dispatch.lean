@@ -1,3 +1,4 @@
+import SummonDB.Physical.Join.Recursive
 import SummonDB.Optimizer.Execution.Batch
 
 namespace SummonDB.Execution
@@ -11,6 +12,7 @@ def runNode (x : Execution) (p : Policy) (offset : Nat)
       x.analytic.bind (fun a => a.offer db get n) <|>
       x.advanced.bind (fun a => a.offer db get n) <|>
       x.packed.bind (fun a => a.offer db get n) <|>
+      Recursive.offer p.maxBuildRows db get n <|>
       x.search.offer db get n <|>
       (if x.compiled then Compiled.offer db get n else none) with
   | some out => out.val

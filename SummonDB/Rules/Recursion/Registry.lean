@@ -1,3 +1,4 @@
+import SummonDB.Rules.Recursion.Cycle
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Graph.Reachability
 import SummonDB.Rules.Recursion.ZeroLimit
@@ -20,5 +21,8 @@ def recursionExtendedRules : List Rule :=
      fun | .repeatUnion spec .. => spec.limit == 1 | _ => false⟩ Rules.Recursion.unrollOneRule,
    .ofExpansion ⟨"recursive.pred-pushdown", "recursion", [.normalize, .explore], 33,
      fun | .filter .. => true | _ => false⟩ Rules.Recursion.predPushdownRule]
+
+def recursionFamily : List Rule :=
+  recursionRules ++ recursionExtendedRules ++ [CycleTopicRule]
 
 end SummonDB.DAG

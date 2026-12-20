@@ -1,3 +1,4 @@
+import SummonDB.Semantics.NullLaws
 import SummonDB.Rewrite.Expansion
 import SummonDB.DAG.Inputs
 
@@ -50,13 +51,34 @@ def sortElimRule : Expansion where
       · rfl
     | _ => rfl
 
+private def locksKey : List SortKey → Pred → Bool
+  | [k], .notDistinct (.col c) (.lit _) => k.col == c
+  | _, _ => false
+
+private theorem locked (ks : List SortKey) (p : Pred) (rows : Table)
+    (h : locksKey ks p = true) :
+    (rows.filter (test p)).Pairwise (fun a b => (compareRows a b ks != .gt) = true) := by
+  unfold locksKey at h
+  split at h
+  · next k c v =>
+    have hc : k.col = c := eq_of_beq h
+    apply List.pairwise_of_forall_mem_list
+    intro a ha b hb
+    have h₁ : Row.atCol a c = v :=
+      (Pred.test_notDistinct_eq_true_iff _ _ _).mp (List.mem_filter.mp ha).2
+    have h₂ : Row.atCol b c = v :=
+      (Pred.test_notDistinct_eq_true_iff _ _ _).mp (List.mem_filter.mp hb).2
+    simp [compareRows,SortKey.compareRows,hc,h₁,h₂]
+  · contradiction
+
 /-- Two states per requested order. Filters and spools preserve a known
     order, while unsupported transitions forget it. -/
 private def followsOrder (ks : List SortKey) (g : Graph) : Nat → Nat → Bool
   | 0, _ => false
   | fuel+1, i => match prior g i with
-    | .values _ rows => decide (rows.Pairwise (fun a b => (compareRows a b ks != .gt) = true))
-    | .filter _ j | .tableSpool j => followsOrder ks g fuel j
+    | .filter p j => locksKey ks p || followsOrder ks g fuel j
+    | .tableSpool j => followsOrder ks g fuel j
+    | .sort _ _ (some 1) _ => true
     | _ => false
 
 private theorem followsOrder_eq (ks : List SortKey) (db : DB) (g : Graph) (fuel i : Nat)
@@ -68,9 +90,15 @@ private theorem followsOrder_eq (ks : List SortKey) (db : DB) (g : Graph) (fuel 
     rw [← prior_exec db g i]
     simp only [followsOrder] at h
     split at h
-    · next schema rows hv => rw [hv]; exact of_decide_eq_true h
-    · next p j hf => rw [hf]; exact List.Pairwise.filter (test p) (ih j h)
+    · next p j hf =>
+      rw [hf]
+      rcases (Bool.or_eq_true _ _).mp h with hlock | hprev
+      · exact locked ks p _ hlock
+      · exact List.Pairwise.filter (test p) (ih j hprev)
     · next j hs => rw [hs]; exact ih j h
+    · next keys off j hs =>
+      rw [hs,Node.exec,limitRows]
+      cases (orderRows keys (read (tables db g) j)).drop off <;> simp
     · contradiction
 
 def interestingOrder : Expansion where

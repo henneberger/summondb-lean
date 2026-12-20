@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Sealed
 import SummonDB.Rules.Predicate.Partition
 import SummonDB.Rules.Predicate.Having
 import SummonDB.Rules.Join.Existence
@@ -43,5 +44,13 @@ def scalarWave08Rules : List Rule :=
    .ofExpansion ⟨"filter.calc-merge", "predicate", [.explore], 22,
      fun | .filter .. => true | _ => false⟩ filterThroughCalc.expand] ++
   projectionRules
+
+def predicateFamily : List Rule :=
+  normalizationRules ++
+    filterRules ++
+    explorationRules ++
+    scalarWave08Rules ++
+    membershipRules ++
+    [sealValuesRule]
 
 end SummonDB.DAG

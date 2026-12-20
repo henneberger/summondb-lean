@@ -1,3 +1,4 @@
+import SummonDB.Rules.Physical.Shuffle
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Physical.Exchange
 
@@ -9,5 +10,8 @@ def physicalRules : List Rule :=
      fun | .exchange .. | .tableSpool .. => true | _ => false⟩ exchangeElimRule,
    .ofExpansion ⟨"physical.shuffle-union", "physical", [.explore], 36,
      fun | .union .. => true | _ => false⟩ shuffleUnionPullupRule]
+
+def physicalFamily : List Rule :=
+  physicalRules ++ [ShuffleTopicRule]
 
 end SummonDB.DAG

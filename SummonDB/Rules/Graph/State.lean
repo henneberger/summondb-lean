@@ -1,3 +1,4 @@
+import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Graph.Pruning
 import SummonDB.DAG.Inputs
 
@@ -143,5 +144,14 @@ def lateMaterialize : Expansion where
         · rfl
       · rfl
     · rfl
+
+def elideRule : Rule :=
+  .ofExpansion ⟨"graph.path-mat-elide", "graph", [.explore], 60,
+    fun | .project [.col 0] _ => true | _ => false⟩ elidePath
+
+def lateRule : Rule :=
+  .ofExpansion ⟨"rec.late-mat", "recursion", [.explore], 61,
+    fun | .repeatUnion ⟨p, [.col 3, .lit _], true, _⟩ .. => p == wide
+        | _ => false⟩ lateMaterialize
 
 end SummonDB.Rules.Graph.State

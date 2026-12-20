@@ -32,7 +32,7 @@ def Expr.optimizeCall (op : Builtin) (a b : Expr) : Expr :=
   | .decimalAdd _ => .add a b
   | .cast t =>
     match a with
-    | .call f x y => if f.result = t then a else .call op a b
+    | .call f _ _ => if f.result = t then a else .call op a b
     | _ => .call op a b
   | .coalesce t =>
     match a with
@@ -70,9 +70,9 @@ theorem Expr.optimizeCall_eval (r : Row) (op : Builtin) (a b : Expr) :
   cases op with
   | affine m c =>
     cases h : (a.eval r).number? <;>
-      simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith, h,
-        Cell.number?, DataType.checked, DataType.accepts, DataType.number, ScalarType.accepts,
-        Atom.kind, Cell.num]
+      simp only [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith, h] <;>
+      simp [Cell.arith, Cell.number?, Cell.null, Cell.num, DataType.checked, DataType.accepts,
+        DataType.number, ScalarType.accepts, Atom.kind]
   | decimalAdd n => exact (Builtin.decimal_eq n _ _).symm
   | cast t =>
     cases a with

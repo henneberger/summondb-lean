@@ -1,3 +1,5 @@
+import SummonDB.Metadata.Ordering.TopK
+import SummonDB.Storage.Pruning.Ordering
 import SummonDB.Storage.Columnar.Capability
 
 namespace SummonDB.Storage
@@ -16,6 +18,33 @@ inductive OrderedAccess (rows : Table) (keys : List SortKey) where
 
 abbrev OrderProvider := (rows : Table) → (keys : List SortKey) → Option (OrderedAccess rows keys)
 
+private def comparableKeys (rows : Table) (keys : List SortKey) : Bool :=
+  keys.all fun k =>
+    let pivot := (rows.find? fun r => Row.atCol r k.col != .null).getD []
+    rows.all fun r => Row.atCol r k.col == .null || cellComparable (Row.atCol r k.col) (Row.atCol pivot k.col)
+
+private theorem comparableKeys_sound (rows : Table) (keys : List SortKey)
+    (h : comparableKeys rows keys) : KeysComparable (· ∈ rows) keys := by
+  intro k hk a b ha hb na nb
+  have col := List.all_eq_true.mp h k hk
+  have left := List.all_eq_true.mp col a ha
+  have right := List.all_eq_true.mp col b hb
+  simp only [Bool.or_eq_true, beq_iff_eq, na, nb, false_or] at left right
+  exact cellComparable_trans left (cellComparable_symm right)
+
+private def scanSlice (rows : Table) (keys : List SortKey) (offset : Nat) (fetch : Option Nat) :
+    {out : Table // out = limitRows fetch ((orderRows keys rows).drop offset)} :=
+  match keys, fetch with
+  | k :: ks, some n =>
+    if n = 0 then ⟨[], by simp [limitRows]⟩
+    else if offset + n ≤ 32 then
+      if hc : comparableKeys rows (k :: ks) then
+        ⟨topKSlice (k :: ks) offset n rows, topKSlice_eq_sort_slice (List.cons_ne_nil k ks)
+          offset n rows (comparableKeys_sound _ _ hc)⟩
+      else ⟨_, rfl⟩
+    else ⟨_, rfl⟩
+  | _, _ => ⟨_, rfl⟩
+
 def orderedSlice (provider : OrderProvider) (keys : List SortKey) (offset : Nat)
     (fetch : Option Nat) (rows : Table) : Table :=
   match provider rows keys with
@@ -24,7 +53,7 @@ def orderedSlice (provider : OrderProvider) (keys : List SortKey) (offset : Nat)
     index.gather (match fetch with
       | none => ids.drop offset
       | some n => (ids.drop offset).take n)
-  | none => limitRows fetch ((orderRows keys rows).drop offset)
+  | none => (scanSlice rows keys offset fetch).val
 
 theorem orderedSlice_correct (provider : OrderProvider) (keys : List SortKey) (offset : Nat)
     (fetch : Option Nat) (rows : Table) :
@@ -35,7 +64,7 @@ theorem orderedSlice_correct (provider : OrderProvider) (keys : List SortKey) (o
   · next index ids h _ =>
     rw [← h]
     cases fetch <;> simp [RowIndex.gather, limitRows]
-  · rfl
+  · exact (scanSlice rows keys offset fetch).property
 
 structure PostingPage where
   rows : Table

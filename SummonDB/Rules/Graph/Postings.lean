@@ -1,4 +1,5 @@
 import Std.Data.HashMap
+import SummonDB.Rules.Graph.Snapshot
 import SummonDB.Rules.Graph.CountLimit
 
 namespace SummonDB.Rules.Graph.Postings
@@ -89,7 +90,10 @@ def anchor : Expansion where
       | .values s xs =>
         if c > 0 && id != .null && label != .null then .keep (.values s (anchorRows c id label xs))
         else .keep n
-      | _ => .keep n
+      | _ =>
+        if c > 0 && id != .null && label != .null then
+          ⟨[.filter (.eq (.col c) (.lit label)) 0, .filter (.eq (.col 0) (.lit id)) i], 0⟩
+        else .keep n
     | _ => .keep n
   sound := by
     intro db g n
@@ -103,29 +107,43 @@ def anchor : Expansion where
           rw [← prior_exec db g i, hi]
           rfl
         · rfl
-      · rfl
+      · split
+        · simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+            read_cons, Node.exec]
+          simp [DAG.read, List.filter_filter, test_and]
+        · rfl
     · rfl
 
-/-- Join two posting lists by occurrence number. Unlike row deduplication, this
-retains identical parallel edges and removes just a double hit on the same row. -/
+/-- Combine postings in source order. Testing membership once per input
+occurrence preserves parallel edges even when both predicates match them. -/
 private def mergePostings (xs : Table) (a b : Nat) (x y : Cell) : Table :=
-  let left := index (fun p : Row × Nat => Row.atCol p.1 a) xs.zipIdx
-  let right := if a == b then left else index (fun p : Row × Nat => Row.atCol p.1 b) xs.zipIdx
-  let hits := left.getD x [] ++ right.getD y []
-  let unique := if a == b && x != y then hits else hits.eraseDups
-  (unique.mergeSort (fun l r => l.2 ≤ r.2)).map Prod.fst
+  let left := seek (index (fun r => Row.atCol r a) xs) x
+  let right := seek (index (fun r => Row.atCol r b) xs) y
+  xs.filter fun r => left.contains r || right.contains r
 
-/-- A verified literal specialization. Single token column OR shares one index.
-Multiple token slots may overlap, in which case the hit positions are coalesced. -/
+private theorem mergePostings_eq (xs : Table) (a b : Nat) (x y : Cell) :
+    mergePostings xs a b x y =
+      xs.filter (test (.or (.eq (.col a) (.lit x)) (.eq (.col b) (.lit y)))) := by
+  simp only [mergePostings, seek_eq]
+  apply List.filter_congr
+  intro r hr
+  apply Bool.eq_iff_iff.mpr
+  simp [List.contains_iff_mem, hr, test_or]
+
 def unionSeek (multi : Bool) : Expansion where
   apply g n := match n with
     | .filter (.or (.eq (.col a) (.lit x)) (.eq (.col b) (.lit y))) i =>
       match prior g i with
+      | .union true l r =>
+        if multi == (a != b) && a > 0 && b > 0 &&
+            Snapshot.excludes g l (.eq (.col b) (.lit y)) &&
+            Snapshot.excludes g r (.eq (.col a) (.lit x)) then
+          ⟨[.union true 0 1, .filter (.eq (.col a) (.lit x)) (l+1),
+            .filter (.eq (.col b) (.lit y)) r], 0⟩
+        else .keep n
       | .values s xs =>
         if multi == (a != b) && a > 0 && b > 0 && x != .null && y != .null then
-          let hits := mergePostings xs a b x y
-          let p := Pred.or (.eq (.col a) (.lit x)) (.eq (.col b) (.lit y))
-          if hits == xs.filter (test p) then .keep (.values s hits) else .keep n
+          .keep (.values s (mergePostings xs a b x y))
         else .keep n
       | _ => .keep n
     | _ => .keep n
@@ -134,16 +152,21 @@ def unionSeek (multi : Bool) : Expansion where
     split
     · next a x b y i =>
       split
+      · next l r hi =>
+        split
+        · next h =>
+          simp only [Bool.and_eq_true] at h
+          simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+            read_cons, Node.exec]
+          rw [← prior_exec db g i, hi, Node.exec]
+          exact Snapshot.splitHits db g l r _ _ h.1.2 h.2
+        · rfl
       · next s xs hi =>
         split
-        · dsimp only
-          split
-          · next h =>
-            simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
-              tables_cons, Node.exec, eq_of_beq h]
-            rw [← prior_exec db g i, hi]
-            rfl
-          · rfl
+        · simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
+            tables_cons, Node.exec, mergePostings_eq]
+          rw [← prior_exec db g i, hi]
+          rfl
         · rfl
       · rfl
     · rfl
@@ -238,7 +261,8 @@ def cartesianSeek : Expansion where
           if p == fromId && xs.all (fun x => x.length == 1) then
             .keep (.values (sl ++ sr) (probe xs edges))
           else .keep n
-        | _, _ => .keep n
+        | _, _ =>
+          if p == fromId then .keep (.join .inner p l r) else .keep n
       | _ => .keep n
     | _ => .keep n
   sound := by
@@ -258,7 +282,12 @@ def cartesianSeek : Expansion where
               ← prior_exec db g r, hr]
             simp [DAG.read, Node.exec, joinRows, List.filter_filter, test, Pred.eval, Truth.accept]
           · rfl
-        · rfl
+        · split
+          · simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
+              tables_cons, Node.exec]
+            rw [← prior_exec db g i, hi, Node.exec]
+            simp [DAG.read, joinRows, List.filter_filter, test, Pred.eval, Truth.accept]
+          · rfl
       · rfl
     · rfl
 

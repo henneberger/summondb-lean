@@ -75,4 +75,7 @@ def aggregateCandidateRules : List Rule :=
   , .ofExpansion ⟨"col.tsdb-post-agg-dim-extract", "aggregate", [.explore], 29,
       fun | .aggregate ⟨[_,.call _ _ _],none,_⟩ _ => true | _ => false⟩ lateDimension ]
 
+def aggregateFamily : List Rule :=
+  aggregateRules ++ aggregateCandidateRules
+
 end SummonDB.DAG

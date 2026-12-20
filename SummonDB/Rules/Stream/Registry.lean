@@ -1,3 +1,6 @@
+import SummonDB.Rules.Stream.Inequality
+import SummonDB.Rules.Stream.JoinWidth
+import SummonDB.Rules.Stream.ConstantAnti
 import SummonDB.Rules.Stream.Join
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Stream.Rewrite
@@ -19,5 +22,9 @@ def streamCandidateRules : List Rule :=
       fun | .join .inner (.and ..) .. => true | _ => false⟩ Rules.Stream.onPushRule
   , .ofExpansion ⟨"stream.left-join-redundant-outer-on-elim", "stream", cleanupPhases, 65,
       fun | .filter .. => true | _ => false⟩ Rules.Stream.leftRedundantRule ]
+
+def streamFamily : List Rule :=
+  streamCandidateRules ++
+    [InequalityTopicRule, JoinWidthTopicRule, ConstantAntiTopicRule]
 
 end SummonDB.DAG

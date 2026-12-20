@@ -1,3 +1,4 @@
+import SummonDB.Rules.Materialization.UnionReuse
 import SummonDB.Rules.Materialization.Reuse
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Materialization.Share
@@ -44,5 +45,8 @@ def materializationExtendedRules : List Rule :=
      fun | .correlate .semi .. => true | _ => false⟩ Rules.Materialization.lookupParam,
    .ofExpansion ⟨"mat.sink-coalesce", "materialization", [.explore], 62,
      fun | .union true .. => true | _ => false⟩ Rules.Materialization.coalesce]
+
+def materializationFamily : List Rule :=
+  sharingRules ++ materializationExtendedRules ++ [UnionReuseTopicRule]
 
 end SummonDB.DAG

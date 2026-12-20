@@ -743,12 +743,55 @@ theorem predExcluded_sound {t : Table} {bounds : Nat → ColBounds} {p : Pred}
 
 /-! ## DAG Propagation of Certified `ColBounds` and Composite Branch Pruning -/
 
+private def projectedBounds (es : List Expr) (c : Nat) (input : Nat → ColBounds) : ColBounds :=
+  match es[c]? with
+  | some (.lit v) => ColBounds.empty.addCell v
+  | some (.col j) => input j
+  | _ => .unknown
+
+private theorem projectedBounds_holds (es : List Expr) (c : Nat) (rows : Table)
+    (input : Nat → ColBounds) (holds : ∀ j, (input j).holds rows j) :
+    (projectedBounds es c input).holds (rows.map (SummonDB.project es)) c := by
+  unfold projectedBounds
+  split
+  · next v hv =>
+    have constant (r : Row) (hr : r ∈ rows.map (SummonDB.project es)) : Row.atCol r c = v := by
+      obtain ⟨a, _, rfl⟩ := List.mem_map.mp hr
+      simp [Row.atCol, SummonDB.project, List.getElem?_map, hv, Expr.eval]
+    by_cases hn : v = .null
+    · subst v
+      exact constant
+    · simp only [ColBounds.addCell, beq_iff_eq, hn, ↓reduceIte, ColBounds.holds]
+      intro r hr
+      rw [constant r hr, if_neg hn]
+      exact ⟨CellLe.refl v, CellLe.refl v⟩
+  · next j hj =>
+    have same (a : Row) : Row.atCol (SummonDB.project es a) c = Row.atCol a j := by
+      simp [Row.atCol, SummonDB.project, List.getElem?_map, hj, Expr.eval]
+    have h := holds j
+    cases hb : input j <;> rw [hb] at h
+    · change rows = [] at h
+      rw [h]
+      rfl
+    · intro r hr
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hr
+      rw [same]
+      exact h a ha
+    · intro r hr
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hr
+      rw [same]
+      exact h a ha
+    · trivial
+  · trivial
+
 /-- Derive certified `ColBounds` for node `i` in `g` with structural recursion fuel. -/
 def nodeColBounds (g : Graph) : Nat → Nat → Nat → ColBounds
   | 0, _, _ => .unknown
   | fuel + 1, i, c =>
     match prior g i with
     | .values _ rows => tableColBounds rows c
+    | .project es k | .calc _ es k =>
+        projectedBounds es c (fun j => nodeColBounds g fuel k j)
     | .union _ l r =>
         ColBounds.merge (nodeColBounds g fuel l c) (nodeColBounds g fuel r c)
     | .filter _ k | .tableSpool k | .exchange _ k =>
@@ -767,6 +810,14 @@ theorem nodeColBounds_holds (db : DB) (g : Graph) :
       have hread : read (tables db g) i = rows := hexec.symm
       rw [hread]
       exact tableColBounds_holds rows c
+    | project es k =>
+      rw [← hexec, hp, Node.exec]
+      exact projectedBounds_holds es c _ _ (nodeColBounds_holds db g fuel k)
+    | calc p es k =>
+      rw [← hexec, hp, Node.exec]
+      exact projectedBounds_holds es c _ _ (fun j =>
+        ColBounds.holds_of_subset (fun _ hr => (List.mem_filter.mp hr).1)
+          (nodeColBounds_holds db g fuel k j))
     | union all l r =>
       rw [hp] at hexec
       have hread : read (tables db g) i =

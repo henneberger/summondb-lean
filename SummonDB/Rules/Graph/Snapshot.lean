@@ -1,109 +1,47 @@
+import SummonDB.Rules.Graph.Pruning
 import SummonDB.Metadata.Properties
 import SummonDB.DAG.Inputs
+import SummonDB.Semantics.NullLaws
 import SummonDB.Rewrite.Expansion
 
 namespace SummonDB.Rules.Graph.Snapshot
 open SummonDB.DAG
 
-/-! Certification for small, closed graph fragments. A proposal supplies an
-independent implementation or a replacement plan. The checker compares its
-entire ordered output with the original fragment, including duplicate and NULL
-rows. Neither an absent fact nor a database scan is interpreted as an empty table.
-The budgets bound planner work, independently of the soundness argument. -/
+/-! Structural certificates for graph inputs. All facts apply to arbitrary
+database snapshots. No reachability result is evaluated in the planner. -/
 
-private def supported : Node → Bool
-  | .values .. | .project .. | .filter .. | .calc .. | .join .. | .union ..
-  | .sort .. | .aggregate .. | .repeatUnion .. | .correlate .. | .uncollect .. => true
-  | _ => false
+def width (g : Graph) (i : Nat) := read (tabulate rowWidthProperty.derive g) i
 
-private def affordable (get : Nat → Table) : Node → Bool
-  | .values _ xs => xs.length ≤ 256
-  | .join _ _ i j | .correlate _ _ _ i j => (get i).length * (get j).length ≤ 8192
-  | .repeatUnion s i j =>
-    s.limit ≤ 8 && (get i).length * ((get j).length + 1) ^ s.limit ≤ 8192
-  | .aggregate _ i | .sort _ _ _ i => (get i).length ≤ 512
-  | .uncollect c _ i =>
-    match get i with
-    | [row] =>
-      match row.atCol c with
-      | .array xs => xs.length ≤ 256
-      | _ => false
-    | _ => false
-  | _ => true
-
-private def derive (facts : Nat → Option Table) (n : Node) : Option Table :=
-  let get := fun i => (facts i).getD []
-  if supported n && n.refs.all (fun i => (facts i).isSome) && affordable get n then
-    let rows := n.exec (fun _ => []) get
-    if rows.length ≤ 1024 then some rows else none
-  else none
-
-private theorem independent (db : DB) (n : Node) (get : Nat → Table) (h : supported n) :
-    n.exec (fun _ => []) get = n.exec db get := by
-  cases n <;> first | rfl | cases h
-
-private def exactRows : Property (Option Table) where
-  derive := derive
-  holds fact rows := ∀ xs, fact = some xs → rows = xs
-  empty := by intro _ h; cases h
-  sound := by
-    intro db _ facts tables h n xs hx
-    simp only [derive] at hx
-    split at hx
-    · next he =>
-      simp only [Bool.and_eq_true] at he
-      split at hx
-      · have eq := Option.some.inj hx
-        rw [← eq, independent db n _ he.1.1]
-        apply exec_congr
-        intro i hi
-        have hs := List.all_eq_true.mp he.1.2 i hi
-        cases hf : facts i with
-        | none => simp [hf] at hs
-        | some rows => exact h i rows hf
-      · cases hx
-    · cases hx
-
-private def certifies (g : Graph) (n : Node) (a : Replacement) : Bool :=
-  let facts := tabulate exactRows.derive g
-  match exactRows.derive (read facts) n with
+def excludes (g : Graph) (i : Nat) (p : Pred) : Bool :=
+  match read (tabulate rowPredProperty.derive g) i with
   | none => false
-  | some rows => read (tabulate exactRows.derive (a.nodes ++ g)) a.output == some rows
+  | some fact => predUnsatisfiable (.and fact p)
 
-private theorem certifies_sound (db : DB) (g : Graph) (n : Node) (a : Replacement)
-    (h : certifies g n a) : a.result db g = n.exec db (read (tables db g)) := by
-  simp only [certifies] at h
+theorem excludes_sound (db : DB) (g : Graph) (i : Nat) (p : Pred)
+    (h : excludes g i p) (a : Row) (ha : a ∈ read (tables db g) i) : test p a = false := by
+  unfold excludes at h
   split at h
   · cases h
-  · next rows hn =>
-    exact (exactRows.correct db trivial (a.nodes ++ g) a.output rows (eq_of_beq h)).trans
-      (exactRows.correct db trivial (n :: g) 0 rows hn).symm
+  · next fact hf =>
+    have hm := rowPredProperty.correct db trivial g i fact hf a ha
+    have hu := predUnsatisfiable_sound _ h a
+    rwa [test_and, hm, Bool.true_and] at hu
 
-abbrev Proposal := Graph → Node → Option Replacement
-
-def checked (propose : Proposal) : Expansion where
-  apply g n := match propose g n with
-    | some a => if certifies g n a then a else .keep n
-    | none => .keep n
-  sound := by
-    intro db g n
-    split
-    · split
-      · next h => exact certifies_sound db g n _ h
-      · rfl
-    · rfl
-
-def literal (g : Graph) (i : Nat) : Option Table :=
-  match prior g i with
-  | .values _ xs => if xs.length ≤ 256 then some xs else none
-  | _ => none
-
-def pairs (g : Graph) (i : Nat) : Option Table := do
-  let xs ← literal g i
-  guard (xs.all fun r => r.length == 2)
-  return xs
-
-def numbers (width : Nat) (xs : Table) : Replacement :=
-  .keep (.values (List.replicate width .number) xs)
+/-- Branch-local postings can be concatenated when the opposite token is
+impossible on each branch. No disjointness of row identities is required. -/
+theorem splitHits (db : DB) (g : Graph) (l r : Nat) (p q : Pred)
+    (hl : excludes g l q) (hr : excludes g r p) :
+    let xs := read (tables db g) l
+    let ys := read (tables db g) r
+    xs.filter (test p) ++ ys.filter (test q) = (xs ++ ys).filter (test (.or p q)) := by
+  dsimp only
+  rw [List.filter_append]
+  congr 1
+  · apply List.filter_congr
+    intro a ha
+    simp [Pred.test_or, excludes_sound db g l q hl a ha]
+  · apply List.filter_congr
+    intro a ha
+    simp [Pred.test_or, excludes_sound db g r p hr a ha]
 
 end SummonDB.Rules.Graph.Snapshot

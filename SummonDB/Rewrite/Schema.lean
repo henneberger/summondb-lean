@@ -6,12 +6,15 @@ namespace SummonDB.DAG
 theorem node_schema_mapRefs (sources : Schemas) (n : Node) (f : Nat → Nat)
     (get : Nat → Option Schema) :
     (n.mapRefs f).schema sources get = n.schema sources (get ∘ f) := by
-  cases n <;> rfl
+  cases n with
+  | tableFunctionScan fn => cases fn <;> rfl
+  | _ => rfl
 
 theorem node_schema_congr (sources : Schemas) (n : Node) (a b : Nat → Option Schema)
     (h : ∀ i ∈ n.refs, a i = b i) :
     n.schema sources a = n.schema sources b := by
   cases n <;> simp [Node.refs] at h <;> simp_all [Node.schema]
+  rename_i fn; cases fn <;> rfl
 
 theorem read_drop_tabulate {α : Type} [Inhabited α] (xs : List α) (k : Nat) :
     read (xs.drop k) 0 = read xs k := by

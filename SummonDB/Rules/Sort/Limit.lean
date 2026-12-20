@@ -289,7 +289,9 @@ namespace LimitProof
 private theorem shift_schema (sources : Schemas) (n : Node) (a : Option Schema)
     (xs : List (Option Schema)) :
     n.shift.schema sources (read (a :: xs)) = n.schema sources (read xs) := by
-  cases n <;> rfl
+  cases n with
+  | tableFunctionScan fn => cases fn <;> rfl
+  | _ => rfl
 
 private theorem prior_schema (sources : Schemas) (g : Graph) (i : Nat) (hi : i < g.length) :
     (prior g i).schema sources (read (tabulate (Node.schema sources) g)) =

@@ -1,3 +1,6 @@
+import SummonDB.Rules.Access.Interleaved
+import SummonDB.Rules.Access.Exclusion
+import SummonDB.Rules.Access.TopFetch
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Access.ValuesFilter
 
@@ -9,5 +12,8 @@ def accessRules : List Rule :=
      fun | .filter .. => true | _ => false⟩ valuesFilterFoldRule,
    .ofExpansion ⟨"access.prewhere-split", "access", [.explore], 38,
      fun | .filter (.and _ _) _ => true | _ => false⟩ prewhereSplitRule]
+
+def accessFamily : List Rule :=
+  accessRules ++ [interleavedRule, ExclusionTopicRule, TopFetchTopicRule]
 
 end SummonDB.DAG

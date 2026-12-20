@@ -1,3 +1,4 @@
+import SummonDB.Rules.Decorrelation.Unnest
 import SummonDB.Rules.Decorrelation.Loose
 import SummonDB.Rules.Decorrelation.Domain
 import SummonDB.Rules.Decorrelation.Strategies
@@ -32,5 +33,8 @@ def decorrelationRules : List Rule :=
      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ eliminateDomainRule,
    .ofExpansion ⟨"subq.sj-loosescan", "decorrelation", [.explore], 35,
      fun | .join .semi .. => true | _ => false⟩ looseSemiRule]
+
+def decorrelationFamily : List Rule :=
+  decorrelationRules ++ [uncollectRule]
 
 end SummonDB.Rules.Decorrelation

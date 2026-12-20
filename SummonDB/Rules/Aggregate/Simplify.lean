@@ -141,7 +141,7 @@ private theorem splitConstKeysAux_eval (ks : List Expr) (base : Nat) (r : Row) (
       simp only [splitConstKeysAux, project, List.map_cons, Expr.eval]
       have hrec := ih base prefixRow hp
       simpa [project] using hrec
-    | abs a | col a | add a b | mul a b | call _ a b =>
+    | abs a | col a | add a b | mul a b | call op a b =>
       simp only [splitConstKeysAux, project, List.map_cons, List.cons_append]
       congr 1
       · simp only [Expr.eval, Row.atCol]
@@ -152,6 +152,7 @@ private theorem splitConstKeysAux_eval (ks : List Expr) (base : Nat) (r : Row) (
         | (have hrec := ih (base + 1) (prefixRow ++ [Expr.eval r (.col a)]) (by simp [hp]); simpa [project, List.append_assoc] using hrec)
         | (have hrec := ih (base + 1) (prefixRow ++ [Expr.eval r (.add a b)]) (by simp [hp]); simpa [project, List.append_assoc] using hrec)
         | (have hrec := ih (base + 1) (prefixRow ++ [Expr.eval r (.mul a b)]) (by simp [hp]); simpa [project, List.append_assoc] using hrec)
+        | (have hrec := ih (base + 1) (prefixRow ++ [Expr.eval r (.call op a b)]) (by simp [hp]); simpa [project, List.append_assoc] using hrec)
 
 private theorem splitConstKeysAux_reconstruct_inj (ks : List Expr) (base : Nat) :
     let (kept, proj) := splitConstKeysAux ks base

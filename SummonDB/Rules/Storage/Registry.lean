@@ -10,4 +10,7 @@ def storageRules : List Rule :=
    .ofExpansion ⟨"storage.calc-prewhere-order", "storage", [.explore], 54,
      fun | .calc (.and _ _) _ _ => true | _ => false⟩ calcPrewhereOrderRule]
 
+def storageFamily : List Rule :=
+  storageRules
+
 end SummonDB.DAG

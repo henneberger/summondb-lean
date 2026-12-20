@@ -1,3 +1,5 @@
+import SummonDB.Rules.SetOperation.Factor
+import SummonDB.Rules.SetOperation.Flatten
 import SummonDB.Rules.SetOperation.Join
 import SummonDB.Rules.SetOperation.Distribute
 import SummonDB.Rewrite.Registry.Core
@@ -43,5 +45,8 @@ def setOpCandidateRules : List Rule :=
       fun | .intersect false .. | .minus false .. => true | _ => false⟩ setJoinRule
   , .ofExpansion ⟨"setop.union-streaming", "setop", [.explore], 30,
       fun | .calc .. => true | _ => false⟩ streamUnionCalc ]
+
+def setOperationFamily : List Rule :=
+  setOpCandidateRules ++ [factorUnionAlternative, FlattenTopicRule]
 
 end SummonDB.DAG

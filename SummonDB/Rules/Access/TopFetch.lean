@@ -5,13 +5,11 @@ import SummonDB.Metadata.Ordering.TopK
 namespace SummonDB
 namespace DAG
 
-/-- Certified `Expansion` pushing an ordered top-N slice (`.sort (k :: ks) offset (some fetch)`)
-    onto an immediate literal source (`.values s rows`) via verified bounded top-K without full
-    sort, preserving exact stable ties (`access.topn-pushdown`). -/
 def topFetchExpansion : Expansion where
   apply g n := match n with
     | .sort (k :: ks) offset (some fetch) i =>
       match prior g i with
+      | .tableSpool j => ⟨[.tableSpool 0, .sort (k :: ks) offset (some fetch) j], 0⟩
       | .values s rows =>
         if s.sortable (k :: ks) && rows.all s.accepts then
           .keep (.values s (topKSlice (k :: ks) offset fetch rows))
@@ -30,6 +28,11 @@ def topFetchExpansion : Expansion where
         | some count =>
           dsimp only
           cases hpr : prior g i with
+          | tableSpool j =>
+            change limitRows (some count) ((orderRows (k :: ks) (read (tables db g) j)).drop offset) =
+              limitRows (some count) ((orderRows (k :: ks) (read (tables db g) i)).drop offset)
+            rw [← prior_exec db g i, hpr]
+            rfl
           | values s rows =>
             dsimp only
             split
@@ -49,8 +52,6 @@ def topFetchExpansion : Expansion where
           | _ => rfl
     | _ => rfl
 
-/-- Certified `Rule` for `access.topn-pushdown`: pushes an ordered bounded top-N slice onto a
-    literal `VALUES` source using a verified bounded top-K scan without full sort. -/
 def TopFetchTopicRule : Rule :=
   .ofExpansion
     ⟨"access.topn-pushdown", "access", [.explore], 45,

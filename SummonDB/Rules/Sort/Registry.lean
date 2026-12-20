@@ -51,4 +51,7 @@ def sortCandidateRules : List Rule :=
   , .ofExpansion ⟨"sort.split-span-union", "sort", [.explore], 29,
       fun | .sort (_ :: _) 0 none _ => true | _ => false⟩ Spans.splitSpanUnion ]
 
+def sortFamily : List Rule :=
+  sortRules ++ sortCandidateRules
+
 end SummonDB.DAG

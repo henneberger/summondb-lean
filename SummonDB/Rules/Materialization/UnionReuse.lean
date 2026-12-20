@@ -18,7 +18,7 @@ def exprCols : Expr → List Nat
   | .lit _ => []
   | .col i => [i]
   | .add a b => exprCols a ++ exprCols b
-  | .call builtin a b => exprCols a ++ exprCols b
+  | .call _ a b => exprCols a ++ exprCols b
   | .mul a b => exprCols a ++ exprCols b
 
 /-- Collect all column indices referenced in a projection expression list. -/

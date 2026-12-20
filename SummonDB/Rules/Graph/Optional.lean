@@ -1,6 +1,6 @@
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Metadata.Width
-import SummonDB.Metadata.Cardinality
+import SummonDB.Metadata.Cardinality.Singleton
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rules.Join.Elimination
 
@@ -322,24 +322,6 @@ private theorem matchPaddedAnti_exec (db : DB) (g : Graph) {n : Node}
                   project_append_lits row (List.replicate (es.length - wl) Cell.null)
         · cases h
   | _ => simp [matchPaddedAnti] at h
-
-/-- Certified guard checking `upper ≤ 1` for node `a` using `cardProperty`. -/
-def isAtMostOneRow (g : Graph) (a : Nat) : Bool :=
-  match (DAG.read (cardBounds TableBounds.none g) a).upper with
-  | some u => decide (u ≤ 1)
-  | none => false
-
-private theorem isAtMostOneRow_sound (db : DB) (g : Graph) (a : Nat)
-    (h : isAtMostOneRow g a = true) :
-    (read (tables db g) a).length ≤ 1 := by
-  unfold isAtMostOneRow at h
-  cases hu : (DAG.read (cardBounds TableBounds.none g) a).upper with
-  | none => simp [hu] at h
-  | some u =>
-    simp only [hu, decide_eq_true_eq] at h
-    have hcard : (DAG.read (cardBounds TableBounds.none g) a).holds (read (tables db g) a) :=
-      (cardProperty TableBounds.none).correct db (fun _ => CardBound.holds_unknown _) g a
-    exact Nat.le_trans (hcard.2 u hu) h
 
 /-! ## Certified `Expansion` and `Rule` -/
 

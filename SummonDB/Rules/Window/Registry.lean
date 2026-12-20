@@ -1,3 +1,4 @@
+import SummonDB.Rules.Window.Pattern
 import SummonDB.Rules.Window.Top
 import SummonDB.Rules.Window.Lower
 import SummonDB.Rewrite.Registry.Core
@@ -45,5 +46,8 @@ def windowCandidateRules : List Rule :=
       fun | .filter .. => true | _ => false⟩ windowFirstRule
   , .ofExpansion ⟨"win.join-pushdown", "window", [.explore], 29,
       fun | .join .semi (.const true) .. => true | _ => false⟩ windowGuard ]
+
+def windowFamily : List Rule :=
+  windowCandidateRules ++ [singleRowPattern]
 
 end SummonDB.DAG

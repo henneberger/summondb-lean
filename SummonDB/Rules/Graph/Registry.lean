@@ -1,3 +1,8 @@
+import SummonDB.Rules.Graph.Frontier
+import SummonDB.Rules.Graph.Traversal
+import SummonDB.Rules.Graph.CountLimit
+import SummonDB.Rules.Graph.Optional
+import SummonDB.Rules.Graph.EdgeBind
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.DAG.References
 import SummonDB.Rules.Graph.Reachability
@@ -89,10 +94,7 @@ def graphRules : List Rule :=
      fun | .repeatUnion s .. => 1 < s.limit | _ => false⟩ Boundary.schemaReduce,
    .ofExpansion ⟨"graph.qpp-boundary-predicates", "graph", [.explore], 59,
      fun | .calc .. => true | _ => false⟩ Boundary.copyBoundary,
-   .ofExpansion ⟨"graph.path-mat-elide", "graph", [.explore], 60,
-     fun | .project [.col 0] _ => true | _ => false⟩ State.elidePath,
-   .ofExpansion ⟨"rec.late-mat", "recursion", [.explore], 61,
-     fun | .repeatUnion s .. => s.all | _ => false⟩ State.lateMaterialize,
+   State.elideRule, State.lateRule,
    .ofExpansion ⟨"rec.invariant-build-side", "recursion", [.explore], 62,
      fun | .repeatUnion .. => true | _ => false⟩ Frontier.invariantBuild,
    .ofExpansion ⟨"rec.using-key", "recursion", [.explore], 63,
@@ -154,5 +156,8 @@ theorem graphRules_ids_nodup : (graphRules.map (·.id)).Nodup :=
 theorem graphRules_disjoint_recursion_ids :
     graphRules.all (fun r => r.id != "recursive.zero" && r.id != "recursive.impossible") = true := by
   decide
+
+def graphFamily : List Rule :=
+  graphRules ++ [CountLimitTopicRule, OptionalTopicRule, EdgeBindTopicRule]
 
 end SummonDB.Rules.Graph

@@ -17,6 +17,7 @@ private theorem test_list (c : Nat) (xs : List Atom) (r : Row) :
     have hor (a b : Pred) : test (.or a b) r = (test a r || test b r) := by
       simp [test, Pred.eval]
     rw [hor, ih, List.any_cons]
+    simp [Row.atCol]
 
 theorem sealedIn_test (c : Nat) (xs : List Atom) (r : Row) :
     test (sealedIn c xs) r = test (literalMembership c (scalarEntries xs)) r := by
@@ -55,6 +56,7 @@ theorem sealedIn_test (c : Nat) (xs : List Atom) (r : Row) :
   | _ =>
     simp [sealedIn, test, Pred.eval, Expr.eval, hv, Builtin.eval, Builtin.raw, Builtin.result,
       DataType.checked, DataType.accepts, Cell.sqlEq, Cell.null, Truth.accept]
+    try (intro x _; split <;> rfl)
 
 private def atoms (rs : Table) : List Atom :=
   rs.filterMap fun row => match row with | [.scalar a] => some a | _ => none
