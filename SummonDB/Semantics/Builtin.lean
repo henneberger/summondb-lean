@@ -47,7 +47,7 @@ def Builtin.raw (op : Builtin) (a b : Cell) : Cell :=
   | .parameter _ value => value
   | .affine m c => Cell.arith (· + ·) (Cell.arith (· * ·) a (.num m)) (.num c)
   | .decimalAdd scale =>
-    let unit : ℚ := 10 ^ scale
+    let unit : ℚ := ((10 ^ scale : Nat) : ℚ)
     Cell.arith (fun x y => (x * unit + y * unit) / unit) a b
   | .isTrue => .scalar (.bool (a == .scalar (.bool true)))
   | .like =>

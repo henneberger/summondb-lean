@@ -105,6 +105,7 @@ theorem valid_iff_all_pos (s : Snapshot) :
       omega
     · unfold weight
       rw [Delta.weight_eq_zero_of_not_mem hmem]
+      exact Int.le_refl 0
 
 theorem validBool_iff_valid (s : Snapshot) :
     s.validBool = true ↔ s.Valid := by
@@ -136,7 +137,7 @@ theorem apply_add_equiv (s : Snapshot) (d₁ d₂ : Delta) :
 theorem apply_retract_equiv (s : Snapshot) (d : Delta) :
     ((s.apply d).apply (Delta.neg d)).Equiv s := by
   intro r
-  simp
+  simp [Int.add_assoc, Int.add_right_neg]
 
 theorem valid_filter (p : Pred) {s : Snapshot} (hs : s.Valid) :
     (s.filter p).Valid := by
@@ -231,6 +232,7 @@ theorem applicable_diffTable (old new : Table) :
     (Delta.diffTable old new).Applicable (ofTable old) := by
   intro r
   simp [Delta.diffTable]
+  omega
 
 theorem apply_diffTable_perm (old new : Table) :
     ((ofTable old).apply (Delta.diffTable old new)).toTable.Perm new := by

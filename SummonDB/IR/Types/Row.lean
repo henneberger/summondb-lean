@@ -1,6 +1,8 @@
-import Mathlib.Data.Rat.Defs
+import Batteries.Data.Rat.Basic
 
 namespace SummonDB
+
+abbrev ℚ := Rat
 
 instance : Hashable ℚ where
   hash x := hash (x.num, x.den)

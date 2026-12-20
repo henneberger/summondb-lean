@@ -1,5 +1,5 @@
 import SummonDB.Metadata.Cardinality.Bounds
-import Mathlib.Data.List.Nodup
+import Batteries.Data.List.Pairwise
 
 namespace SummonDB.DAG
 

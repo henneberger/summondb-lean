@@ -1989,7 +1989,7 @@ theorem specializeAll_sound (parts : List HeterogeneousPartition) (p : Pred) :
     (specializeAll parts p).exec = (concatHeterogeneous parts).filter (test p) := by
   unfold specializeAll SpecializedPlan.exec concatHeterogeneous
   rw [List.flatMap_map, List.filter_flatMap]
-  exact List.flatMap_congr fun hp _ => specializePartitionPlan_sound hp p
+  exact ListCompat.flatMap_congr fun hp _ => specializePartitionPlan_sound hp p
 
 /-- Scan a list of heterogeneous partitions independently and concatenate results. -/
 def scanHeterogeneous (parts : List HeterogeneousPartition) (p : Pred) : Table :=
@@ -2062,7 +2062,7 @@ theorem StorageTree.pruneScan_eq_filter :
           symm
           exact List.filter_eq_self.mpr (fun _ _ => rfl)
         · rw [← hrowsEq, ← hsimp, hrowsEq, List.filter_flatMap]
-          exact List.flatMap_congr fun c hc =>
+          exact ListCompat.flatMap_congr fun c hc =>
             StorageTree.pruneScan_eq_filter c (hchildValid c hc) _
 termination_by t => sizeOf t
 decreasing_by
@@ -2142,7 +2142,7 @@ theorem StorageTree.pruneScanWithStats_fst :
       · split
         · rfl
         · rw [go_fst_eq]
-          exact List.flatMap_congr fun c hc =>
+          exact ListCompat.flatMap_congr fun c hc =>
             StorageTree.pruneScanWithStats_fst c _
 termination_by t _ => sizeOf t
 decreasing_by

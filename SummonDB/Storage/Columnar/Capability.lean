@@ -97,7 +97,7 @@ theorem execFilterWithColumnar_correct (prov : ColumnarProvider) (p : Pred) (t :
     rcases bs with ⟨batches, rfl, hvalid⟩
     unfold concatBatches
     rw [List.filter_flatMap]
-    apply List.flatMap_congr
+    apply ListCompat.flatMap_congr
     intro b hb
     have hhw : b.columns.length = b.width := (hvalid b hb).1
     unfold ColumnarBatch.toRows

@@ -1,4 +1,4 @@
-import Mathlib.Data.List.Perm.Basic
+import Batteries.Data.List.Perm
 import SummonDB.DAG.Evaluation
 import SummonDB.Semantics.Predicates
 
@@ -417,7 +417,7 @@ theorem upsert_self_compact (r : Row) : compact (upsert r r) = [] := by
 theorem add_neg_compact (d : Delta) : compact (d ++ neg d) = [] := by
   rw [compact_eq_nil_iff]
   intro r
-  simp
+  simp [Int.add_right_neg]
 
 /-! ### Incremental Filter Laws on Deltas -/
 

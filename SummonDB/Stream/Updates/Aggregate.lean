@@ -1,3 +1,5 @@
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 import SummonDB.Stream.Updates.Snapshot
 import SummonDB.Semantics.Aggregates
 import SummonDB.Semantics.Joins
@@ -610,6 +612,7 @@ theorem appendOnlyMinStep_sound (e : Expr) (old batch : Table) :
     appendOnlyMinStep ((Aggregate.min e).eval old) e batch =
       (Aggregate.min e).eval (old ++ batch) := by
   simp only [appendOnlyMinStep, Aggregate.eval, numbers, List.filterMap_append, list_min?_append]
+  rfl
 
 /-- **Append-only `MAX` O(1) collapse soundness**:
 maintaining only the scalar `Option ℚ` maximum agrees exactly with recomputing `MAX`
@@ -618,6 +621,7 @@ theorem appendOnlyMaxStep_sound (e : Expr) (old batch : Table) :
     appendOnlyMaxStep ((Aggregate.max e).eval old) e batch =
       (Aggregate.max e).eval (old ++ batch) := by
   simp only [appendOnlyMaxStep, Aggregate.eval, numbers, List.filterMap_append, list_max?_append]
+  rfl
 
 /-- **Negative counterexample for `MIN` under deletions**:
 Two tables with identical current `MIN` (`some 1`) yield different `MIN` values after

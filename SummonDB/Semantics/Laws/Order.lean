@@ -1,4 +1,5 @@
 import Mathlib.Data.List.Sort
+import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.IR.Types.Schema
 import SummonDB.Semantics.CellOrder
 import SummonDB.Semantics.NullLaws

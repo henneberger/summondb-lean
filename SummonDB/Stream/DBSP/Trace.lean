@@ -178,7 +178,7 @@ theorem prefix_sound {m : MultiRoot} {s : State} (hs : Sound m s)
     Sound m (run m s ds) ∧ ∀ i, net (read s.ports i).current.entries + net (emitted m i s ds) =
       net (read (run m s ds).ports i).current.entries := by
   induction ds generalizing s with
-  | nil => exact ⟨hs, fun i => by simp [emitted, run]⟩
+  | nil => exact ⟨hs, fun i => by simp [emitted, run, AddCommGroup.add_zero]⟩
   | cons d ds ih =>
     obtain ⟨hd, hv⟩ := hv
     obtain ⟨ht, hi⟩ := ih (step_sound hs hd) hv
@@ -192,7 +192,7 @@ theorem prefix_sound {m : MultiRoot} {s : State} (hs : Sound m s)
       change (read s.ports i).current.weight r + _ = (read (step m s d).ports i).current.weight r
       rw [(hs.2 i).fits, h.current]
       omega
-    rw [emitted, net_add, ← add_assoc, one]
+    rw [emitted, net_add, ← AddCommGroup.add_assoc, one]
     exact hi i
 
 theorem fresh {m : MultiRoot} {s : State} (hs : Sound m s) (i : Nat) :

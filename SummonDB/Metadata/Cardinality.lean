@@ -67,7 +67,7 @@ theorem Node.cardBound_sound (tb : TableBounds) (db : DB) (hdb : tb.holds db)
       exact CardBound.holds_exact []
     | cons p ps =>
       exact ⟨Nat.zero_le _, fun u hu =>
-        (matchSequence_length_le _ (b i)).trans ((hab i).2 u hu)⟩
+        Nat.le_trans (matchSequence_length_le _ (b i)) ((hab i).2 u hu)⟩
   | asofJoin spec i j => exact asofCardBound_sound spec (hab i) (hab j)
   | tableModify name op i => exact tableModifyCardBound_sound op (hdb name) (hab i)
 

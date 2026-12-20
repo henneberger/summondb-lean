@@ -16,6 +16,7 @@ import SummonDB.Rules.Storage.Registry
 import SummonDB.Rules.Stream.Registry
 import SummonDB.Dialects.NumericLaws
 import SummonDB.Factorization.Rollup
+import SummonDB.Factorization.SumRollupRule
 import SummonDB.Rules.JoinOrder.EquiDP
 
 namespace SummonDB.DAG
@@ -25,7 +26,8 @@ private def rulesWith (ordering : List Rule) : List Rule :=
    recursionFamily, materializationFamily, setOperationFamily, projectionFamily,
    accessFamily, Rules.Decorrelation.decorrelationFamily, windowFamily, physicalFamily,
    Rules.Graph.graphFamily, storageFamily, streamFamily,
-   Dialects.NumericLaws.numericRules, Factorization.Rollup.rollupRules].flatten
+   Dialects.NumericLaws.numericRules, Factorization.Rollup.rollupRules,
+   [Factorization.SumRollupRule.equijoinSumRollupRule]].flatten
 
 def standardRules := rulesWith (orderStrategyRules ++ [equiDpRule JoinOrder.structuralRows])
 

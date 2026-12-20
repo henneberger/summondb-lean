@@ -1,4 +1,4 @@
-import Mathlib.Data.Nat.Basic
+import Batteries.Tactic.Basic
 import SummonDB.Cost.Resources
 
 namespace SummonDB.Cost
@@ -24,7 +24,9 @@ theorem ceilDiv_mono_left {a b d : Nat} (h : a ≤ b) : ceilDiv a d ≤ ceilDiv 
   unfold ceilDiv
   split
   · exact Nat.le_refl 0
-  · exact Nat.div_le_div_right (by omega)
+  · next hne =>
+    have hd : 0 < d := Nat.pos_of_ne_zero hne
+    exact (Nat.le_div_iff_mul_le hd).mpr (Nat.le_trans (Nat.div_mul_le_self _ _) (by omega))
 
 theorem ceilDiv_pos {n d : Nat} (hn : 0 < n) (hd : 0 < d) : 0 < ceilDiv n d := by
   unfold ceilDiv
@@ -37,15 +39,16 @@ theorem ceilDiv_le_self (n d : Nat) (hd : 0 < d) : ceilDiv n d ≤ n := by
   cases n with
   | zero =>
     rw [Nat.div_eq_of_lt (by omega)]
+    exact Nat.le_refl 0
   | succ k =>
     have h1 : k + 1 + d - 1 = k + d := by omega
     rw [h1]
-    have h2 : (k + d) / d ≤ k + 1 := by
-      rw [Nat.div_le_iff_le_mul_add_pred hd]
-      have : d * (k + 1) = d * k + d := Nat.mul_succ d k
-      have hdk : k ≤ d * k := Nat.le_mul_of_pos_left k hd
+    have hdk : k ≤ d * k := Nat.le_mul_of_pos_left k hd
+    have hle : k + d < d * (k + 2) := by
+      have : d * (k + 2) = d * k + d + d := by rw [Nat.mul_add]; omega
       omega
-    exact h2
+    have hlt : (k + d) / d < k + 2 := (Nat.div_lt_iff_lt_mul hd).mpr (by rw [Nat.mul_comm]; exact hle)
+    omega
 
 /-- Multi-dimensional resource vector using exact nonnegative natural units:
     - `work`: abstract CPU / operator work units (matches legacy `Node.work`)

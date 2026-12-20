@@ -185,10 +185,11 @@ theorem serialFrom_add (s : Stats) (w : Weights) (sz : RowSizing)
       simp only [stepPathDemand, Nat.add_mul]
       omega
     rw [hstep, ih (stepPathDemand d₁ n) (stepPathDemand d₂ n)]
-    set a := (headLocalResources s w sz n g).resources.repeatSerial (d₁ 0)
-    set b := (headLocalResources s w sz n g).resources.repeatSerial (d₂ 0)
-    set c := serialFrom s w sz (stepPathDemand d₁ n) g
-    set e := serialFrom s w sz (stepPathDemand d₂ n) g
+    let a := (headLocalResources s w sz n g).resources.repeatSerial (d₁ 0)
+    let b := (headLocalResources s w sz n g).resources.repeatSerial (d₂ 0)
+    let c := serialFrom s w sz (stepPathDemand d₁ n) g
+    let e := serialFrom s w sz (stepPathDemand d₂ n) g
+    show (a.serial b).serial (c.serial e) = (a.serial c).serial (b.serial e)
     rw [ResourceVector.serial_assoc, ← ResourceVector.serial_assoc b c e,
         ResourceVector.serial_comm b c, ResourceVector.serial_assoc c b e,
         ← ResourceVector.serial_assoc a c]

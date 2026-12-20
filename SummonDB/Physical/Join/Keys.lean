@@ -79,7 +79,7 @@ theorem atCol_append_left (a b : Row) {i : Nat} (hi : i < a.length) :
 theorem atCol_append_right (a b : Row) (j : Nat) :
     Row.atCol (a ++ b) (a.length + j) = Row.atCol b j := by
   have hle : a.length ≤ a.length + j := Nat.le_add_right a.length j
-  simp [Row.atCol, List.getElem?_append_right hle]
+  simp [Row.atCol, List.getElem?_append_right hle, Nat.add_sub_cancel_left]
 
 theorem test_eq_comm (x y : Expr) (r : Row) :
     test (.eq x y) r = test (.eq y x) r := by

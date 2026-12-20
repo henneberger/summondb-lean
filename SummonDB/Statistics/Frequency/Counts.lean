@@ -219,7 +219,7 @@ theorem freqLookup_le_maxFreq (fs : List (α × Nat)) (x : α) :
   | cons p rest ih =>
     rcases p with ⟨k, c⟩
     by_cases h : k = x
-    · simp [freqLookup, maxFreq, h]
+    · simp [freqLookup, maxFreq, h]; omega
     · simp only [freqLookup, h, ↓reduceIte, maxFreq, List.foldr_cons]
       exact le_trans ih (le_max_right _ _)
 
@@ -231,7 +231,7 @@ theorem mem_le_maxFreq {fs : List (α × Nat)} {p : α × Nat} (hp : p ∈ fs) :
   | nil => cases hp
   | cons q rest ih =>
     rcases List.mem_cons.mp hp with rfl | hmem
-    · simp [maxFreq]
+    · simp [maxFreq]; omega
     · exact le_trans (ih hmem) (le_max_right _ _)
 
 theorem maxFreq_le_freqSum (fs : List (α × Nat)) :

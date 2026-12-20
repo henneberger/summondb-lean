@@ -181,7 +181,7 @@ private theorem atCol_append_left {x y : Row} {c : Nat} (h : c < x.length) :
 private theorem atCol_append_right {x y : Row} {c : Nat} :
     Row.atCol (x ++ y) (x.length + c) = Row.atCol y c := by
   have hge : x.length ≤ x.length + c := Nat.le_add_right _ _
-  simp [Row.atCol, List.getElem?_append_right hge]
+  simp [Row.atCol, List.getElem?_append_right hge, Nat.add_sub_cancel_left]
 
 private theorem aggCallNonNull_sound {call : AggCall} (h : aggCallNonNull call = true) (t : Table) :
     call.run t ≠ .null := by

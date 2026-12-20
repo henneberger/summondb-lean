@@ -1,3 +1,4 @@
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 import SummonDB.Stream.Updates.Snapshot
 import SummonDB.Semantics.Joins
 

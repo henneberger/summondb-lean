@@ -41,7 +41,7 @@ def matchSequence (ps : List Pred) (rows : Table) := matchTests (ps.map test) ro
 theorem matchSequence_length_le (ps : List Pred) (rows : Table) :
     (matchSequence ps rows).length ≤ rows.length := by
   unfold matchSequence matchTests
-  exact (List.length_filterMap_le _ _).trans_eq List.length_range
+  exact Nat.le_trans (List.length_filterMap_le _ _) (Nat.le_of_eq List.length_range)
 
 theorem matchSequence_nil (rows : Table) : matchSequence [] rows = [] := by
   simp [matchSequence, matchTests]

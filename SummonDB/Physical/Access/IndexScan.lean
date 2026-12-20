@@ -342,7 +342,7 @@ theorem EquiIndex.multiProbe_perm (idx : EquiIndex) (keys : List (List Cell))
         | none => false | some v => (dedupKeys keys).contains v) := by
     have hcongr : (dedupKeys keys).flatMap idx.lookup =
         (dedupKeys keys).flatMap (fun k => t.filter fun r => extractKey? idx.cols r == some k) := by
-      apply List.flatMap_congr
+      apply ListCompat.flatMap_congr
       intro k _
       exact hIdx k
     rw [hcongr]
@@ -432,8 +432,13 @@ theorem selectAccessPath_optimal (w : Weights) (caps : AccessCapabilities)
     (spec.eligible && caps.hasIndex spec.cols → best ≤ score (.pointLookup spec)) := by
   unfold selectAccessPath
   dsimp only
-  split_ifs <;> dsimp only <;> constructor <;> (try intro _) <;> (try omega)
-  all_goals exact absurd ‹_› ‹_›
+  split
+  · next h =>
+    split
+    · dsimp only; exact ⟨by omega, fun _ => by omega⟩
+    · dsimp only; exact ⟨by omega, fun _ => by omega⟩
+  · next h =>
+    dsimp only; exact ⟨by omega, fun h' => absurd h' h⟩
 
 /-- Execute a filter node using `AccessPath` with verified fallback when the index is
     absent or has mismatched columns. -/
@@ -477,7 +482,8 @@ theorem selectAccessPath_node_exec_eq (db : DB) (get : Nat → Table)
   apply execFilterWithIndex_correct p (get i) prebuilt hIdx
   unfold selectAccessPath
   dsimp only
-  split_ifs <;> simp
+  split <;> try split
+  all_goals simp
 
 /-! ### Instrumented Access Metrics -/
 

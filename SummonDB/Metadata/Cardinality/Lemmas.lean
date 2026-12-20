@@ -159,7 +159,7 @@ theorem sum_filter_eq_length {α β : Type} [BEq β] [LawfulBEq β]
     simp only [List.filter_nil, List.length_nil]
     induction ks with
     | nil => rfl
-    | cons _ _ ih => simp [ih]
+    | cons _ _ ih => simp [List.sum_cons, ih hnd.of_cons (fun _ h => nomatch h)]
   | r :: rs, hmem => by
     have hr : key r ∈ ks := hmem r List.mem_cons_self
     have hrs : ∀ x ∈ rs, key x ∈ ks := fun x hx => hmem x (List.mem_cons_of_mem r hx)

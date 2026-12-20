@@ -181,7 +181,7 @@ theorem nodeMatchesUnder_sound {φ : Nat → Option Nat} {i j : Nat} {n_u n_g : 
   have hex : ∃ ru, (ru, rg) ∈ n_u.refs.zip n_g.refs := by
     obtain ⟨k, hkg, heq⟩ := List.mem_iff_getElem.mp hrg
     have hku : k < n_u.refs.length := by omega
-    refine ⟨n_u.refs[k], List.mem_iff_getElem.mpr ⟨k, by simp [hku, hkg], ?_⟩⟩
+    refine ⟨n_u.refs[k], List.mem_iff_getElem.mpr ⟨k, by simp [List.length_zip]; omega, ?_⟩⟩
     simp [heq]
   have hfind : ∃ ru, (n_u.refs.zip n_g.refs).find? (fun p => p.2 == rg) = some (ru, rg) := by
     obtain ⟨ru0, hmem0⟩ := hex
@@ -221,11 +221,12 @@ theorem findMatchingOld_sound (g : Graph) (φ : Nat → Option Nat) (i uLen : Na
       ∀ r ∈ n_g.refs, φ (i + 1 + f r) = some (j + 1 + r) := by
   unfold findMatchingOld at h
   dsimp only at h
-  set hint := g.length - (uLen - i)
-  set tryIdx : Nat → Bool := fun j =>
+  let hint := g.length - (uLen - i)
+  let tryIdx : Nat → Bool := fun j =>
     match g[j]? with
     | some n_g => nodeMatchesUnder φ i j n_u n_g
     | none => false
+  change (if decide (hint < g.length) && tryIdx hint then some hint else (List.range g.length).find? tryIdx) = some j at h
   by_cases hcond : (decide (hint < g.length) && tryIdx hint) = true
   · rw [if_pos hcond] at h
     injection h with hj

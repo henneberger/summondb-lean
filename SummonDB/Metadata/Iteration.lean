@@ -1,5 +1,5 @@
 import SummonDB.Semantics.Observation
-import Mathlib.Data.List.Nodup
+import Batteries.Data.List.Pairwise
 import SummonDB.Metadata.Properties
 import SummonDB.Semantics.Predicates
 import SummonDB.Semantics.Substitution
@@ -86,19 +86,18 @@ theorem iterateRows_of_advance_init_nil (all : Bool) (limit : Nat) (seed : Table
     (h : advance (if all then seed else seed.eraseDups) = []) :
     iterateRows all limit seed advance = if all then seed else seed.eraseDups := by
   unfold iterateRows
-  set init := if all then seed else seed.eraseDups
   cases limit with
   | zero => rfl
   | succ n =>
     unfold iterateRows.go
     dsimp only
-    by_cases hempty : init.isEmpty = true
+    by_cases hempty : (if all = true then seed else seed.eraseDups).isEmpty = true
     · simp [hempty]
     · simp only [hempty, ↓reduceIte]
       rw [h]
-      have hfresh : (if all then ([] : Table) else [].eraseDups.filter (!init.contains ·)) = [] := by
+      have hfresh : (if all then ([] : Table) else [].eraseDups.filter (!(if all then seed else seed.eraseDups).contains ·)) = [] := by
         cases all <;> rfl
-      simp only [hfresh, List.append_nil]
+      rw [hfresh, List.append_nil]
       cases n with
       | zero => rfl
       | succ k => rfl
@@ -148,9 +147,10 @@ private theorem iterateRows_go_nodup (advance : Table → Table) :
       simp only [Bool.false_eq_true, ↓reduceIte]
       have hfresh_nd : ((advance delta).eraseDups.filter (!acc.contains ·)).Nodup :=
         (SetEq.nodup_eraseDups _).filter _
-      rw [List.nodup_append]
+      rw [List.Nodup, List.pairwise_append]
       refine ⟨hacc, hfresh_nd, ?_⟩
-      intro x hx hy
+      intro x hx y hy hxy
+      subst hxy
       have hfilt := (List.mem_filter.mp hy).2
       have hcont : acc.contains x = true := List.contains_iff_mem.mpr hx
       simp [hcont] at hfilt

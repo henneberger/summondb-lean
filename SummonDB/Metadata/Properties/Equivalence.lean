@@ -198,7 +198,7 @@ private theorem atCol_append_left_eq {x y : Row} {c : Nat} (h : c < x.length) :
 
 private theorem atCol_append_right_eq {x y : Row} {c : Nat} :
     Row.atCol (x ++ y) (x.length + c) = Row.atCol y c := by
-  simp [Row.atCol, List.getElem?_append_right (Nat.le_add_right _ _)]
+  simp [Row.atCol, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
 
 theorem eqClassStep_sound (db : DB)
     (getW : Nat → Option Nat) (getE : Nat → EqClasses) (getT : Nat → Table)

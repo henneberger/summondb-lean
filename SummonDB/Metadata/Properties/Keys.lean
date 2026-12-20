@@ -394,15 +394,15 @@ theorem keysStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
           simp only [hsets, List.mem_singleton] at hcols; subst hcols
           simp only [Node.exec, Grouping.run, hsets, Option.getD_some, List.flatMap_cons,
             List.flatMap_nil, List.append_nil]
-          set key : Row → Row := fun r => (SummonDB.project spec.keys r).zipIdx.map fun (x, idx) =>
+          let key : Row → Row := fun r => (SummonDB.project spec.keys r).zipIdx.map fun (x, idx) =>
             if idxs.contains idx then x else Cell.null
-          set groups : Table :=
+          let groups : Table :=
             if idxs.isEmpty then [List.replicate spec.keys.length Cell.null]
             else ((getT i).map key).eraseDups
           have hgroups_nd : groups.Nodup := by
             dsimp only [groups]
             split
-            · exact List.nodup_singleton _
+            · exact List.pairwise_singleton _ _
             · exact SetEq.nodup_eraseDups _
           have hgroups_len : ∀ k ∈ groups, k.length = spec.keys.length := by
             intro k hk
@@ -426,15 +426,15 @@ theorem keysStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
       simp only [hsets, List.mem_singleton] at hcols; subst hcols
       simp only [Node.exec, Grouping.run, hsets, Option.getD_none, List.flatMap_cons,
         List.flatMap_nil, List.append_nil]
-      set key : Row → Row := fun r => (SummonDB.project spec.keys r).zipIdx.map fun (x, idx) =>
+      let key : Row → Row := fun r => (SummonDB.project spec.keys r).zipIdx.map fun (x, idx) =>
         if (List.range spec.keys.length).contains idx then x else Cell.null
-      set groups : Table :=
+      let groups : Table :=
         if (List.range spec.keys.length).isEmpty then [List.replicate spec.keys.length Cell.null]
         else ((getT i).map key).eraseDups
       have hgroups_nd : groups.Nodup := by
         dsimp only [groups]
         split
-        · exact List.nodup_singleton _
+        · exact List.pairwise_singleton _ _
         · exact SetEq.nodup_eraseDups _
       have hgroups_len : ∀ k ∈ groups, k.length = spec.keys.length := by
         intro k hk

@@ -192,7 +192,11 @@ theorem selectInnerJoin_algo_mem (w : Weights) (caps : JoinCapabilities)
   unfold selectInnerJoin
   dsimp only
   unfold cheaper
-  split_ifs <;> simp [candidate, spec]
+  simp only [List.mem_cons, List.not_mem_nil, or_false]
+  split <;> try split
+  all_goals try split
+  all_goals try split
+  all_goals simp [candidate, spec]
 
 theorem selectInnerJoin_sound (w : Weights) (caps : JoinCapabilities)
     (leftSchema : Schema) (leftRows rightRows : Nat) (p : Pred) (left right : Table)

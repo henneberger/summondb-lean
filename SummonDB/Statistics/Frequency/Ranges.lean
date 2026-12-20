@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.Statistics.Frequency.Columns
 
 namespace SummonDB.Statistics

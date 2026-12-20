@@ -125,7 +125,7 @@ def bufferJoin (cfg : Adaptive) (w : Nat) (p : Pred) (left right : Table)
         | some k => HashIndex.probeBucket s.residual a (d.probe cfg.denseSlots k)
       ⟨cfg.splitProbe f left, by
         rw [splitProbe_eq, ← exactProbe]
-        apply List.flatMap_congr
+        apply ListCompat.flatMap_congr
         intro a ha
         dsimp only [f, EquiIndex.probeInner, HashIndex.probeInner, HashIndex.probeRow]
         cases hk : extractKey? s.leftCols a with

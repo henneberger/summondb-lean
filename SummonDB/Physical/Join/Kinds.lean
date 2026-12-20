@@ -46,6 +46,7 @@ theorem probeSemiRow_eq (idx : HashIndex κ) (leftKey? : Row → Option κ)
       have hr : residual = .const true := eq_of_beq h
       subst hr
       simp [test, Pred.eval, Truth.accept]
+      rw [List.filter_eq_self.mpr fun _ _ => rfl]
     · cases hb : idx.lookup k with
       | nil => simp
       | cons b bs =>
@@ -54,7 +55,9 @@ theorem probeSemiRow_eq (idx : HashIndex κ) (leftKey? : Row → Option κ)
             intro x hx
             by_contra hne
             have ht : test residual (a ++ x) = true := by
-              cases hv : test residual (a ++ x) <;> simp_all
+              cases hv : test residual (a ++ x)
+              · exact absurd hv hne
+              · rfl
             have hany : (b :: bs).any (fun x => test residual (a ++ x)) = true :=
               List.any_eq_true.mpr ⟨x, hx, ht⟩
             simp [h] at hany
@@ -196,7 +199,7 @@ theorem probeLeft_eq_joinRows
     idx.probeLeft leftKey? residual rightWidth left =
       joinRows (.left rightWidth) p left right := by
   unfold probeLeft joinRows limitRows
-  apply List.flatMap_congr
+  apply ListCompat.flatMap_congr
   intro a ha
   unfold probeLeftRow SummonDB.extend
   rw [probeRow_eq_map_filter idx leftKey? rightKey? residual p right a hIdx (hPred a ha)]
@@ -301,7 +304,7 @@ theorem probeLeft_extract_eq_joinRows (idx : EquiIndex) (leftWidth rightWidth : 
   rw [probeLeft_eq_joinRows idx (extractEquiSpec leftWidth p) rightWidth left right hCols hIdx
         hWidth (extractEquiSpec_bounds leftWidth p)]
   unfold joinRows limitRows
-  apply List.flatMap_congr; intro a _
+  apply ListCompat.flatMap_congr; intro a _
   congr 1; apply List.filter_congr; intro b _
   exact extractEquiSpec_test leftWidth p (a ++ b)
 

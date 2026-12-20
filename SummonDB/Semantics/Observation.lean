@@ -1,4 +1,4 @@
-import Mathlib.Data.List.Perm.Basic
+import Batteries.Data.List.Perm
 import SummonDB.Semantics.Ordering
 
 namespace SummonDB
@@ -264,7 +264,15 @@ private theorem mem_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] (xs acc :
         · exact Or.inr h
     · rw [ih (a :: acc)]
       simp only [List.mem_cons]
-      tauto
+      constructor
+      · rintro (h | h | h)
+        · exact Or.inl (Or.inr h)
+        · exact Or.inl (Or.inl h)
+        · exact Or.inr h
+      · rintro ((h | h) | h)
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl h
+        · exact Or.inr (Or.inr h)
 
 private theorem nodup_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α]
     (xs acc : List α) (hacc : acc.Nodup) :

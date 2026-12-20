@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.Physical.Join.HashIndex
 import SummonDB.Semantics.Aggregates
 import SummonDB.Semantics.Predicates

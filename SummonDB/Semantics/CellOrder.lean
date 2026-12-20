@@ -1,4 +1,4 @@
-import Mathlib.Algebra.Order.Field.Rat
+import SummonDB.IR.Compat
 import SummonDB.Semantics.Predicates
 
 namespace SummonDB
@@ -176,7 +176,7 @@ theorem Cell.compare?_self_ne_gt (x : Cell) : x.compare? x ≠ some .gt := by
   | scalar a =>
     cases a with
     | null => simp [compare?]
-    | num q => simp [compare?]
+    | num q => simp [compare?, RatCompat.lt_irrefl]
     | bool b => cases b <;> decide
     | text s =>
       intro h
@@ -207,7 +207,11 @@ theorem Cell.compare?_asymm_gt {x y : Cell} (h : x.compare? y = some .gt) :
           · split at h
             · contradiction
             · next hnot hne =>
-              have hba : qb < qa := lt_of_le_of_ne (not_lt.mp hnot) (Ne.symm hne)
+              have hba : qb < qa := by
+                rcases RatCompat.lt_trichotomy qa qb with h1 | h1 | h1
+                · exact absurd h1 hnot
+                · exact absurd h1 hne
+                · exact h1
               simp [hba]
         | _ => simp [compare?] at h
       | bool ba =>
@@ -255,10 +259,18 @@ theorem Cell.compare?_trans_gt {x y z : Cell}
                   · split at h2
                     · contradiction
                     · next hnot1 hne1 hnot2 hne2 =>
-                      have hba := lt_of_le_of_ne (not_lt.mp hnot1) (Ne.symm hne1)
-                      have hcb := lt_of_le_of_ne (not_lt.mp hnot2) (Ne.symm hne2)
-                      have hca := lt_trans hcb hba
-                      simp [not_lt.mpr hca.le, ne_of_gt hca]
+                      have hba : qb < qa := by
+                        rcases RatCompat.lt_trichotomy qa qb with h | h | h
+                        · exact absurd h hnot1
+                        · exact absurd h hne1
+                        · exact h
+                      have hcb : qc < qb := by
+                        rcases RatCompat.lt_trichotomy qb qc with h | h | h
+                        · exact absurd h hnot2
+                        · exact absurd h hne2
+                        · exact h
+                      have hca := RatCompat.lt_trans hcb hba
+                      simp [RatCompat.lt_asymm hca, RatCompat.ne_of_gt hca]
             | _ => simp [compare?] at h2
           | _ => simp [compare?] at h1
         | bool ba =>

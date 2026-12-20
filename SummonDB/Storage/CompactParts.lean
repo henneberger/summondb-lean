@@ -95,11 +95,16 @@ theorem recordWinner_version (part : Nat) (index : Std.HashMap Row Winner) (h : 
   haveI : LawfulHashable Row := ⟨fun _ _ he => by rw [eq_of_beq he]⟩
   unfold recordWinner
   cases he : index[h.key]? with
-  | none => simp
+  | none =>
+    simp only [he, Option.any_none, Bool.false_eq_true, ↓reduceIte, Std.HashMap.getElem?_insert_self]
+    exact congrArg some (if_pos (RatCompat.le_refl h.version)).symm
   | some prev =>
     by_cases hv : h.version ≤ prev.version
-    · simp [hv, he, max_eq_right hv]
-    · simp [hv, he, max_eq_left (le_of_not_ge hv)]
+    · simp only [he, Option.any_some, decide_eq_true hv, ↓reduceIte]
+      exact congrArg some (if_pos hv).symm
+    · simp only [he, Option.any_some, decide_eq_false hv, Bool.false_eq_true, ↓reduceIte,
+        Std.HashMap.getElem?_insert_self]
+      exact congrArg some (if_neg hv).symm
 
 def winners (s : FinalSource) : List Winner :=
   let blocks := s.parts.toList.zipIdx

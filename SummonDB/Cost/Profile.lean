@@ -249,11 +249,13 @@ theorem MemoryGrantFeedback.stabilize_bounds (fb : MemoryGrantFeedback)
   have hprev : fb.minGrant ≤ min fb.maxGrant (max fb.minGrant prevGrant) ∧
       min fb.maxGrant (max fb.minGrant prevGrant) ≤ fb.maxGrant :=
     ⟨Nat.le_min.mpr ⟨fb.hBounds, Nat.le_max_left _ _⟩, Nat.min_le_left _ _⟩
-  split_ifs
-  · exact hprev
-  · exact fb.adjustPercentile_bounds history pct
-  · exact hprev
-  · exact fb.adjustPercentile_bounds history pct
+  by_cases h :
+      ((if fb.adjustPercentile history pct ≥ min fb.maxGrant (max fb.minGrant prevGrant)
+        then fb.adjustPercentile history pct - min fb.maxGrant (max fb.minGrant prevGrant)
+        else min fb.maxGrant (max fb.minGrant prevGrant) - fb.adjustPercentile history pct) * 100 ≤
+        min fb.maxGrant (max fb.minGrant prevGrant) * deadbandPct)
+  · simp only [h, ↓reduceIte]; exact hprev
+  · simp only [h, ↓reduceIte]; exact fb.adjustPercentile_bounds history pct
 
 /-- Persisted memory-grant feedback entry keyed by plan signature and statistics epoch. -/
 structure PersistedGrantFeedback where

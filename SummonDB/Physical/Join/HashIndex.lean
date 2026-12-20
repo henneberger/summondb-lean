@@ -101,6 +101,7 @@ theorem probeRow_eq (idx : HashIndex κ) (leftKey? : Row → Option κ)
       have hr : residual = .const true := eq_of_beq h
       subst hr
       simp [test, Pred.eval, Truth.accept]
+      exact congrArg (List.map (a ++ ·)) (List.filter_eq_self.mpr fun _ _ => rfl).symm
     · rfl
 
 /-- Probe an entire outer table against the hash index. -/

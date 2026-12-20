@@ -1,3 +1,5 @@
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 import SummonDB.Semantics.Refinement.Sets
 
 namespace SummonDB

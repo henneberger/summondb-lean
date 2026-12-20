@@ -1,3 +1,4 @@
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 import SummonDB.Statistics.Profile
 import SummonDB.Statistics.Calibration
 import SummonDB.Statistics.Cardinality

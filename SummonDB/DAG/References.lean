@@ -138,12 +138,16 @@ theorem edgeRefCount_pos_iff (g : Graph) (target : Nat) :
             (ih target).mpr ⟨p, directEdge_cons_succ.mp hp⟩
           omega
 
+private theorem list_sum_append_nat : ∀ (xs ys : List Nat), (xs ++ ys).sum = xs.sum + ys.sum
+  | [], ys => by simp
+  | x :: xs, ys => by simp [List.sum_cons, list_sum_append_nat xs ys, Nat.add_assoc]
+
 private theorem sum_range_beq (k a : Nat) (ha : a < k) :
     ((List.range k).map (fun t => if a == t then 1 else 0)).sum = 1 := by
   induction k with
   | zero => cases ha
   | succ k ih =>
-    rw [List.range_succ, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton]
+    rw [List.range_succ, List.map_append, list_sum_append_nat, List.map_singleton, List.sum_cons, List.sum_nil, Nat.add_zero]
     by_cases heq : a = k
     · subst heq
       have hzero : ((List.range a).map (fun t => if a == t then 1 else 0)).sum = 0 := by

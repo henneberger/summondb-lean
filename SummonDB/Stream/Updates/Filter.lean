@@ -142,7 +142,7 @@ theorem step_delta_exact {s : Snapshot} {v : FilterView} (d : Delta)
       ((s.apply d).filter v.pred).weight r - v.output.weight r := by
   rw [hinv.2 r]
   simp only [step, Snapshot.weight_filter, Snapshot.weight_apply, Delta.weight_filterPred]
-  cases test v.pred r <;> simp
+  cases test v.pred r <;> simp <;> omega
 
 /-- An empty input delta emits no changes and preserves the view weights. -/
 theorem step_zero (v : FilterView) :
@@ -166,7 +166,7 @@ theorem step_combine_equiv (v : FilterView) (d₁ d₂ : Delta) :
     · simp; omega
   · intro r
     simp only [step, Delta.weight_append, Delta.weight_filterPred]
-    cases test v.pred r <;> simp
+    cases test v.pred r <;> simp <;> omega
 
 /-- Applying a delta followed by its retraction restores the view snapshot weights
 and produces a zero net output delta. -/
@@ -176,8 +176,8 @@ theorem step_retract_equiv (v : FilterView) (d : Delta) :
     v₂.output.Equiv v.output ∧ Delta.Equiv (out₁ ++ out₂) [] := by
   have hcomb := step_combine_equiv v d (Delta.neg d)
   refine ⟨fun r => (hcomb.1 r).trans ?_, fun r => (hcomb.2 r).trans ?_⟩
-  · simp [step, Snapshot.weight_apply, Delta.weight_filterPred]
-  · simp [step, Delta.weight_filterPred]
+  · simp [step, Snapshot.weight_apply, Delta.weight_filterPred, Int.add_right_neg]
+  · simp [step, Delta.weight_filterPred, Int.add_right_neg]
 
 /-- Processing a list of batches agrees at the final boundary with applying their
 flattened delta in one step. -/

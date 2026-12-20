@@ -1,3 +1,4 @@
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 import SummonDB.Statistics.Extended
 import SummonDB.Statistics.Relationships
 import SummonDB.Statistics.Profile

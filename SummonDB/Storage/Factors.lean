@@ -108,7 +108,7 @@ def offer (s : BatchRollup) (kind : JoinKind) (p : Pred) (l r : Table) :
       some ⟨groups.flatMap (Binding.expand spec.residual), by
         refine Eq.trans ?_ (idx.probeInner_extract_eq_joinRows first.length p l r h.1 hi h.2.2)
         rw [show groups = l.map (s.bind spec) from rfl, List.flatMap_map]
-        apply List.flatMap_congr
+        apply ListCompat.flatMap_congr
         exact fun a _ => s.expand_eq spec a⟩
     | .semi =>
       some ⟨l.filter (fun a => (s.bind spec a).existsRow spec.residual), by

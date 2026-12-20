@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.Semantics.CellOrder
 import SummonDB.Semantics.Evaluation
 

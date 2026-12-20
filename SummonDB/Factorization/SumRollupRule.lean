@@ -310,79 +310,85 @@ def andPred (a b : Pred) : Pred :=
 
 theorem andPred_test (a b : Pred) (r : Row) :
     test (andPred a b) r = (test a r && test b r) := by
+  unfold andPred
   cases a with
   | const va =>
-    cases va <;> cases b with
-    | const vb => cases vb <;> simp [andPred, test, Pred.eval, Truth.accept]
-    | _ => simp [andPred, test, Pred.eval, Truth.accept]
+    cases va
+    · cases b with
+      | const vb => cases vb <;> simp [test, Pred.eval, Truth.accept_and, Truth.accept]
+      | _ => simp [test, Pred.eval, Truth.accept_and, Truth.accept]
+    · simp [test, Pred.eval, Truth.accept]
   | _ =>
     cases b with
-    | const vb => cases vb <;> simp [andPred, test, Pred.eval, Truth.accept]
-    | _ => simp [andPred, test, Pred.eval, Truth.accept]
+    | const vb =>
+      cases vb
+      · simp [test, Pred.eval, Truth.accept_and, Truth.accept]
+      · simp [test, Pred.eval, Truth.accept]
+    | _ => simp [test, Pred.eval, Truth.accept_and]
 
-/-- Split a join-level predicate into independent `(parentPred, childPred)` conjuncts. -/
-def splitPred (w : Nat) (p : Pred) : Option (Pred × Pred) :=
+/-- Split a single predicate that depends exclusively on parent or child columns. -/
+def splitAtom (w : Nat) (p : Pred) : Option (Pred × Pred) :=
   if p == .const true then some (.const true, .const true)
   else if boundedPred w p then some (p, .const true)
-  else match unshiftPred w p with
-    | some p' => some (.const true, p')
-    | none =>
-      match p with
-      | .and a b => do
-        let (la, ra) ← splitPred w a
-        let (lb, rb) ← splitPred w b
-        return (andPred la lb, andPred ra rb)
-      | _ => none
+  else (unshiftPred w p).map fun p' => (.const true, p')
+
+theorem splitAtom_test {w : Nat} {p pL pR : Pred} (h : splitAtom w p = some (pL, pR))
+    {a b : Row} (ha : a.length = w) :
+    test p (a ++ b) = (test pL a && test pR b) := by
+  unfold splitAtom at h
+  split at h
+  · next ht =>
+    have hp : p = .const true := beq_iff_eq.mp ht
+    subst hp
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    rfl
+  · split at h
+    · next hbd =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      simp [test, boundedPred_eval hbd ha, Pred.eval, Truth.accept]
+    · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+      rcases h with ⟨p', hun, rfl, rfl⟩
+      simp [test, unshiftPred_eval hun ha, Pred.eval, Truth.accept]
+
+/-- Split a join-level predicate into independent `(parentPred, childPred)` conjuncts. -/
+def splitPred (w : Nat) : Pred → Option (Pred × Pred)
+  | .and a b =>
+    match splitAtom w (.and a b) with
+    | some res => some res
+    | none => do
+      let (la, ra) ← splitPred w a
+      let (lb, rb) ← splitPred w b
+      return (andPred la lb, andPred ra rb)
+  | p => splitAtom w p
 
 theorem splitPred_test {w : Nat} {p pL pR : Pred} (h : splitPred w p = some (pL, pR))
     {a b : Row} (ha : a.length = w) :
     test p (a ++ b) = (test pL a && test pR b) := by
   induction p generalizing pL pR with
   | and x y ihx ihy =>
-    unfold splitPred at h
-    simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at h
-    split at h
-    · next hbd =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      simp [test, boundedPred_eval hbd ha, Pred.eval, Truth.accept]
-    · split at h
-      · next p' hun =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        simp [test, unshiftPred_eval hun ha, Pred.eval, Truth.accept]
-      · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, pure, Option.pure_def,
-          Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨⟨la, ra⟩, hla, ⟨lb, rb⟩, hlb, rfl, rfl⟩
-        simp only [test, Pred.eval, Truth.accept_and]
-        rw [show Truth.accept (x.eval (a ++ b)) = test x (a ++ b) from rfl,
-            show Truth.accept (y.eval (a ++ b)) = test y (a ++ b) from rfl,
-            ihx hla, ihy hlb, andPred_test, andPred_test]
-        cases test la a <;> cases test ra b <;> cases test lb a <;> cases test rb b <;> rfl
-  | const v =>
-    unfold splitPred at h
-    cases v
-    · simp only [beq_iff_eq, Pred.const.injEq, Bool.false_eq_true, ↓reduceIte, boundedPred,
+    simp only [splitPred] at h
+    cases hat : splitAtom w (.and x y) with
+    | some res =>
+      rw [hat] at h
+      simp only [Option.some.injEq] at h
+      subst h
+      exact splitAtom_test hat ha
+    | none =>
+      rw [hat] at h
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, pure, Option.pure_def,
         Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      rfl
-    · simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      rfl
-  | unknown | isNull _ | notDistinct _ _ | gt _ _ | eq _ _ | or _ _ | neg _ =>
-    unfold splitPred at h
-    simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at h
-    split at h
-    · next hbd =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      simp [test, boundedPred_eval hbd ha, Pred.eval, Truth.accept]
-    · split at h
-      · next p' hun =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        simp [test, unshiftPred_eval hun ha, Pred.eval, Truth.accept]
-      · cases h
+      rcases h with ⟨⟨la, ra⟩, hla, ⟨lb, rb⟩, hlb, rfl, rfl⟩
+      simp only [test, Pred.eval, Truth.accept_and]
+      rw [show Truth.accept (x.eval (a ++ b)) = test x (a ++ b) from rfl,
+          show Truth.accept (y.eval (a ++ b)) = test y (a ++ b) from rfl,
+          show Truth.accept ((andPred la lb).eval a) = test (andPred la lb) a from rfl,
+          show Truth.accept ((andPred ra rb).eval b) = test (andPred ra rb) b from rfl,
+          ihx hla, ihy hlb, andPred_test, andPred_test]
+      cases test la a <;> cases test ra b <;> cases test lb a <;> cases test rb b <;> rfl
+  | const _ | unknown | isNull _ | notDistinct _ _ | gt _ _ | eq _ _ | or _ _ | neg _ =>
+    exact splitAtom_test h ha
 
 theorem joinRows_inner_filter_split (joinPred p pL pR : Pred) (w : Nat)
     (parent child : Table) (hw : ∀ a ∈ parent, a.length = w)
@@ -526,7 +532,15 @@ theorem Grouping.run_map_project (es : List Expr) (spec : Grouping)
     spec.run (t.map (project es)) = (substGrouping es spec).run t := by
   unfold Grouping.run substGrouping
   simp only [hsets, Option.getD_none, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  simp only [zipIdx_proj_range, List.length_map]
+  have hz1 : ∀ r, ((project spec.keys r).zipIdx.map fun (x, i) =>
+      if (List.range spec.keys.length).contains i then x else Cell.null) = project spec.keys r :=
+    zipIdx_proj_range spec.keys
+  have hz2 : ∀ r, ((project (spec.keys.map (substExpr es)) r).zipIdx.map fun (x, i) =>
+      if (List.range (spec.keys.map (substExpr es)).length).contains i then x else Cell.null) =
+      project (spec.keys.map (substExpr es)) r :=
+    zipIdx_proj_range (spec.keys.map (substExpr es))
+  simp only [hz1, hz2]
+  simp only [List.length_map]
   have hmap_key : (t.map (project es)).map (project spec.keys) =
       t.map (project (spec.keys.map (substExpr es))) := by
     rw [List.map_map]
@@ -557,7 +571,7 @@ theorem Grouping.run_map_project (es : List Expr) (spec : Grouping)
     have hfilt : t.filter (fun r => project spec.keys (project es r) == k) =
         t.filter (fun r => project (spec.keys.map (substExpr es)) r == k) := by
       congr 1; funext r; rw [project_subst]
-    rw [show (fun x => (project spec.keys ∘ project es) x == k) =
+    rw [show ((fun r => project spec.keys r == k) ∘ project es) =
         (fun r => project spec.keys (project es r) == k) from rfl, hfilt]
     apply List.map_congr_left
     intro c hc
@@ -892,13 +906,22 @@ private theorem numbers_rolled_count (pk fk' w off : Nat) (fs : List Aggregate)
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil,
         List.singleton_append]
       have hslot := atCol_rolled_slot a (Row.atCol a pk) fs (b :: bs) ha hf
-      simp only [numbers, List.filterMap_cons, Expr.eval, hslot,
-        Aggregate.eval, SummonDB.count, Option.map_some, Option.getD_some,
-        Cell.number?, Cell.num, List.length_cons, List.sum_cons, List.length_append,
-        List.length_map, Nat.cast_add, Nat.cast_succ]
+      have hcons :
+          numbers (.col (w + 1 + off))
+            ((a ++ Row.atCol a pk :: fs.map fun f => ((f.eval (b :: bs)).map Cell.num).getD .null) ::
+              joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) =
+          (((b :: bs).length : ℚ)) ::
+            numbers (.col (w + 1 + off))
+              (joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) := by
+        simp only [numbers, List.filterMap_cons, Expr.eval]
+        rw [hslot]
+        simp [Aggregate.eval, SummonDB.count, Cell.number?, Cell.num]
+      rw [hcons]
+      simp only [List.length_cons, List.length_append, List.length_map, List.sum_cons,
+        Nat.cast_add, Nat.cast_succ]
       constructor
       · exact congrArg (· + 1) hrest.1
-      · rw [hrest.2]; simp only [add_assoc, add_comm]
+      · rw [hrest.2]
 
 private theorem numbers_rolled_countExpr (pk fk' w off : Nat) (fs : List Aggregate) (e' : Expr)
     (ps child : Table) (hw : ∀ a ∈ ps, a.length = w) (hpk : pk < w)
@@ -935,13 +958,21 @@ private theorem numbers_rolled_countExpr (pk fk' w off : Nat) (fs : List Aggrega
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil,
         List.singleton_append]
       have hslot := atCol_rolled_slot a (Row.atCol a pk) fs (b :: bs) ha hf
-      simp only [numbers, List.filterMap_cons, Expr.eval, hslot,
-        Aggregate.eval, SummonDB.count, Option.map_some, Option.getD_some,
-        Cell.number?, Cell.num, List.length_cons, List.sum_cons, List.length_append,
+      have hcons :
+          numbers (.col (w + 1 + off))
+            ((a ++ Row.atCol a pk :: fs.map fun f => ((f.eval (b :: bs)).map Cell.num).getD .null) ::
+              joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) =
+          ((present e' (b :: bs)).length : ℚ) ::
+            numbers (.col (w + 1 + off))
+              (joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) := by
+        simp only [numbers, List.filterMap_cons, Expr.eval]
+        rw [hslot]
+        simp [Aggregate.eval, SummonDB.count, Cell.number?, Cell.num]
+      rw [hcons, List.length_cons, List.length_cons, List.sum_cons, List.length_append,
+        show (present (shiftRight w e') ((a ++ b) :: bs.map (a ++ ·))).length =
+          (present (shiftRight w e') ((b :: bs).map (a ++ ·))).length from rfl,
         hpres_block, Nat.cast_add]
-      constructor
-      · exact congrArg (· + 1) hrest.1
-      · rw [hrest.2]
+      exact ⟨congrArg (· + 1) hrest.1, congrArg _ hrest.2⟩
 
 private theorem numbers_rolled_sum (pk fk' w off : Nat) (fs : List Aggregate) (e' : Expr)
     (ps child : Table) (hw : ∀ a ∈ ps, a.length = w) (hpk : pk < w)
@@ -974,17 +1005,34 @@ private theorem numbers_rolled_sum (pk fk' w off : Nat) (fs : List Aggregate) (e
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil,
         List.singleton_append]
       have hslot := atCol_rolled_slot a (Row.atCol a pk) fs (b :: bs) ha hf
-      simp only [numbers, List.filterMap_cons, Expr.eval, hslot, Aggregate.eval, finishSum]
+      have hhead :
+          numbers (.col (w + 1 + off))
+            ((a ++ Row.atCol a pk :: fs.map fun f => ((f.eval (b :: bs)).map Cell.num).getD .null) ::
+              joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) =
+          match ((((Aggregate.sum e').eval (b :: bs)).map Cell.num).getD .null).number? with
+          | none => numbers (.col (w + 1 + off))
+              (joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child))
+          | some q => q :: numbers (.col (w + 1 + off))
+              (joinRows .inner (.eq (.col pk) (.col w)) as ((childGrouping fk' fs).run child)) := by
+        conv => lhs; unfold numbers; rw [List.filterMap_cons, Expr.eval, hslot]
+        cases ((((Aggregate.sum e').eval (b :: bs)).map Cell.num).getD .null).number? <;> rfl
+      rw [hhead]
+      simp only [Aggregate.eval, finishSum]
       cases hnb : (numbers e' (b :: bs)) with
       | nil =>
         simp only [List.length_nil, ↓reduceIte, Option.map_none, Option.getD_none,
           Cell.number?, Cell.null, List.nil_append]
         exact hrest
       | cons q qs =>
-        simp only [List.length_cons, Nat.succ_ne_zero, ↓reduceIte, Option.map_some, Option.getD_some,
-          Cell.number?, Cell.num, List.sum_cons, List.cons_append, List.length_append, List.sum_append]
+        simp only [List.length_cons, Nat.succ_ne_zero, ↓reduceIte, List.sum_cons,
+          List.cons_append, List.length_append, List.sum_append]
+        have hnum_some :
+            ((Option.map Cell.num (some (q + qs.sum))).getD Cell.null).number? = some (q + qs.sum) := rfl
+        rw [hnum_some]
+        dsimp only
+        simp only [List.length_cons, List.sum_cons]
         constructor
-        · constructor <;> intro h0 <;> omega
+        · simp
         · rw [hrest.2, add_assoc]
 
 private theorem present_add_zero_length (e : Expr) (t : Table) :
@@ -1172,7 +1220,6 @@ private theorem eval_postCallExprs (pk fk' w : Nat) (isGlobal : Bool)
         rw [hfs]
         have := getElem?_append_middle pre [.sum e'] (rest.flatMap RollupCall.innerAggs ++ suf) 0 (by simp)
         simp [RollupCall.innerAggs, List.append_assoc] at this ⊢
-        exact this
       simp only [postCallExprs, project, List.map_cons, Expr.eval, hcol pre.length hidx]
       congr 1
       · exact rollup_call_eval_sum pk fk' w pre.length fs e' ps child hw hpk hf
@@ -1185,7 +1232,6 @@ private theorem eval_postCallExprs (pk fk' w : Nat) (isGlobal : Bool)
         rw [hfs]
         have := getElem?_append_middle pre [.count] (rest.flatMap RollupCall.innerAggs ++ suf) 0 (by simp)
         simp [RollupCall.innerAggs, List.append_assoc] at this ⊢
-        exact this
       simp only [postCallExprs, project, List.map_cons]
       congr 1
       · have hcall := rollup_call_eval_count pk fk' w pre.length fs ps child hw hpk hf isGlobal hne
@@ -1199,7 +1245,6 @@ private theorem eval_postCallExprs (pk fk' w : Nat) (isGlobal : Bool)
         rw [hfs]
         have := getElem?_append_middle pre [.countExpr e'] (rest.flatMap RollupCall.innerAggs ++ suf) 0 (by simp)
         simp [RollupCall.innerAggs, List.append_assoc] at this ⊢
-        exact this
       simp only [postCallExprs, project, List.map_cons]
       congr 1
       · have hcall := rollup_call_eval_countExpr pk fk' w pre.length fs e' ps child hw hpk hf isGlobal hne
@@ -1216,15 +1261,14 @@ private theorem eval_postCallExprs (pk fk' w : Nat) (isGlobal : Bool)
         have := getElem?_append_middle pre [.sum e', .countExpr (.add e' (.lit (.num 0)))]
           (rest.flatMap RollupCall.innerAggs ++ suf) 0 (by simp)
         simp [RollupCall.innerAggs, List.append_assoc] at this ⊢
-        exact this
       have hf2 : fs[pre.length + 1]? = some (.countExpr (.add e' (.lit (.num 0)))) := by
         rw [hfs]
         have := getElem?_append_middle pre [.sum e', .countExpr (.add e' (.lit (.num 0)))]
           (rest.flatMap RollupCall.innerAggs ++ suf) 1 (by simp)
         simp [RollupCall.innerAggs, List.append_assoc] at this ⊢
-        exact this
-      simp only [postCallExprs, project, List.map_cons, Expr.eval,
-        Nat.add_assoc, hcol pre.length hidx1, hcol (pre.length + 1) hidx2]
+      have hcol2 := hcol (pre.length + 1) hidx2
+      rw [← Nat.add_assoc] at hcol2
+      simp only [postCallExprs, project, List.map_cons, Expr.eval, hcol pre.length hidx1, hcol2]
       congr 1
       · exact rollup_call_eval_avg pk fk' w pre.length fs e' ps child hw hpk hf1 hf2
       · exact ih (pre.length + 2) (pre ++ [.sum e', .countExpr (.add e' (.lit (.num 0)))]) hfs' (by simp)
@@ -1569,13 +1613,16 @@ theorem equijoin_rollup_exact (pk fk' w : Nat) (hpk : pk < w)
     rw [hf1, hf2]
     have h1 := hrow true [] parent rfl hw (by intro h; cases h)
     dsimp only [outerGrouping] at h1
+    simp only [List.length_nil] at h1
     cases hp : postProjectExprs 0 rcs with
     | none =>
       rw [hp] at h1
-      simp only [h1]
+      dsimp only at h1 ⊢
+      exact congrArg (fun r => [r]) h1
     | some pe =>
       rw [hp] at h1
-      simp only [List.map_cons, List.map_nil, h1]
+      dsimp only at h1 ⊢
+      exact congrArg (fun r => [r]) h1
   | succ m =>
     have hne : (List.range (m + 1)).isEmpty = false := by simp [List.isEmpty_iff]
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
@@ -1617,6 +1664,7 @@ theorem equijoin_rollup_exact (pk fk' w : Nat) (hpk : pk < w)
       rw [hklen, hp] at h1
       exact h1
     | some pe =>
+      dsimp only
       rw [List.map_map]
       apply List.map_congr_left
       intro k hk
@@ -1910,40 +1958,26 @@ def equijoinSumRollupExpansion : DAG.Expansion where
                 dsimp only
                 split
                 · rfl
-                · split
-                  · next hkeysBool =>
-                    cases hdec : (match proj? with
-                        | none => spec
-                        | some es => substGrouping es spec).calls.mapM (decodeCall w) with
+                · set spec' := match proj? with | none => spec | some es => substGrouping es spec
+                  split_ifs with hkeysBool
+                  · cases hdec : spec'.calls.mapM (decodeCall w) with
                     | none => rfl
                     | some rcs =>
                       have hw : ∀ r ∈ DAG.read (DAG.tables db g) a, r.length = w :=
                         DAG.rowWidthProperty.correct db trivial g a w hw_opt
                       have hpk_pred := extractEquiKeys_sound heq
                       obtain ⟨hpk, hjp⟩ := hpk_pred
-                      have hkeys : ∀ e ∈ (match proj? with
-                          | none => spec
-                          | some es => substGrouping es spec).keys,
-                          parentOrFkExpr w (w + fk') e = true :=
+                      have hkeys : ∀ e ∈ spec'.keys, parentOrFkExpr w (w + fk') e = true :=
                         List.all_eq_true.mp hkeysBool
-                      have hsets' : (match proj? with
-                          | none => spec
-                          | some es => substGrouping es spec).sets = none := by
+                      have hsets' : spec'.sets = none := by
+                        dsimp only [spec']
                         cases proj? <;> simp [substGrouping, hsets]
-                      have hin := unwrapJoinInput_sound db g i hu
-                      rw [hin]
                       have hspec_eq :
-                          spec.run (let base := (joinRows .inner jp
-                              (DAG.read (DAG.tables db g) a)
-                              (DAG.read (DAG.tables db g) b)).filter (test filtPred)
-                            match proj? with
-                            | none => base
-                            | some es => base.map (project es)) =
-                          (match proj? with
-                           | none => spec
-                           | some es => substGrouping es spec).run
-                            ((joinRows .inner jp (DAG.read (DAG.tables db g) a)
+                          spec.run (DAG.read (DAG.tables db g) i) =
+                          spec'.run ((joinRows .inner jp (DAG.read (DAG.tables db g) a)
                               (DAG.read (DAG.tables db g) b)).filter (test filtPred)) := by
+                        rw [unwrapJoinInput_sound db g i hu]
+                        dsimp only [spec']
                         cases proj? with
                         | none => rfl
                         | some es =>
@@ -1954,9 +1988,7 @@ def equijoinSumRollupExpansion : DAG.Expansion where
                       rw [joinRows_inner_pred_congr hjp]
                       simp only [DAG.Replacement.result]
                       rw [buildOuterNodes_eval, buildJoinNodes_eval, buildChildNodes_eval]
-                      exact equijoin_rollup_exact pk fk' w hpk
-                        (match proj? with | none => spec | some es => substGrouping es spec)
-                        rcs hsets' hkeys hdec
+                      exact equijoin_rollup_exact pk fk' w hpk spec' rcs hsets' hkeys hdec
                         ((DAG.read (DAG.tables db g) a).filter (test pL))
                         ((DAG.read (DAG.tables db g) b).filter (test pR))
                         (fun r hr => hw r (List.mem_filter.mp hr).1)
