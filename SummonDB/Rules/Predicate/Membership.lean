@@ -60,35 +60,15 @@ private theorem gather_or (c : Nat) (p q : Pred) (rs : Table)
   obtain ⟨xs, hxs, ys, hys, rfl⟩ := h
   exact ⟨xs, ys, hxs, hys, rfl⟩
 
-private theorem membership_or_append (c : Nat) (xs ys : Table) :
-    literalMembership c (xs ++ ys) = .or (literalMembership c xs) (literalMembership c ys) := by
+private theorem test_membership_append (c : Nat) (xs ys : Table) (r : Row) :
+    test (literalMembership c (xs ++ ys)) r =
+    (test (literalMembership c xs) r || test (literalMembership c ys) r) := by
   induction xs with
-  | nil => simp [literalMembership]
+  | nil => simp [literalMembership, test, Pred.eval, Truth.accept]
   | cons z zs ih =>
-    simp only [List.cons_append, literalMembership]
-    rw [ih]
-
-private theorem isList_membership {c : Nat} {p : Pred} (h : isList c p = true) :
-    ∃ xs, p = literalMembership c xs := by
-  cases p with
-  | eq a b =>
-    cases a with
-    | col i =>
-      cases b with
-      | lit x =>
-        simp only [isList, beq_iff_eq] at h
-        subst h
-        exact ⟨[[x]], by simp [literalMembership]⟩
-      | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp [isList] at h
-    | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp [isList] at h
-  | or p q =>
-    simp only [isList, Bool.and_eq_true] at h
-    obtain ⟨hp, hq⟩ := h
-    obtain ⟨xs, hxs⟩ := isList_membership hp
-    obtain ⟨ys, hys⟩ := isList_membership hq
-    exact ⟨xs ++ ys, by rw [hxs, hys, membership_or_append]⟩
-  | const _ | unknown | isNull _ | notDistinct .. | gt .. | and .. | neg _ =>
-    simp [isList] at h
+    have hor (p q : Pred) : test (.or p q) r = (test p r || test q r) := by
+      simp [test, Pred.eval]
+    simp only [List.cons_append, literalMembership, hor, ih, Bool.or_assoc]
 
 private theorem gather_test {c : Nat} {p : Pred} {xs : Table}
     (h : isList c p = true) (hr : gather c p = some xs) (r : Row) :
@@ -101,7 +81,7 @@ private theorem gather_test {c : Nat} {p : Pred} {xs : Table}
       | lit y =>
         simp only [isList, beq_iff_eq] at h
         subst h
-        simp only [gather, if_pos rfl, Option.some.injEq] at hr
+        simp only [gather, ↓reduceIte, Option.some.injEq] at hr
         subst hr
         simp [literalMembership, test, Pred.eval, Expr.eval, Row.atCol, Truth.accept]
       | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp [isList] at h
@@ -109,14 +89,12 @@ private theorem gather_test {c : Nat} {p : Pred} {xs : Table}
   | or p q =>
     simp only [isList, Bool.and_eq_true] at h
     obtain ⟨hp, hq⟩ := h
-    obtain ⟨as, has, bs, hbs, rfl⟩ := gather_or c p q xs hr
+    obtain ⟨as, bs, has, hbs, rfl⟩ := gather_or c p q xs hr
     have ha := gather_test hp has r
     have hb := gather_test hq hbs r
-    rw [membership_or_append]
-    simp only [test, Pred.eval] at ha hb ⊢
-    rw [ha, hb]
-    simp [Pred.eval]
-  | const _ | unknown | isNull _ | notDistinct .. | gt .. | and .. | neg _ =>
+    rw [test_membership_append, ha, hb]
+    simp [test, Pred.eval]
+  | const _ | unknown | isNull _ | notDistinct _ _ | gt _ _ | and _ _ | neg _ =>
     simp [isList] at h
 
 def expandMembership : Expansion where
