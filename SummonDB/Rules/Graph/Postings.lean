@@ -110,7 +110,7 @@ def anchor : Expansion where
       · split
         · simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
             read_cons, Node.exec]
-          simp [DAG.read, List.filter_filter, test_and]
+          simp [DAG.read, List.filter_filter, test_and, Bool.and_comm]
         · rfl
     · rfl
 
@@ -128,7 +128,7 @@ private theorem mergePostings_eq (xs : Table) (a b : Nat) (x y : Cell) :
   apply List.filter_congr
   intro r hr
   apply Bool.eq_iff_iff.mpr
-  simp [List.contains_iff_mem, hr, test_or]
+  simp [List.contains_iff_mem, hr, Pred.test_or]
 
 def unionSeek (multi : Bool) : Expansion where
   apply g n := match n with

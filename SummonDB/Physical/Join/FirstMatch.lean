@@ -6,17 +6,20 @@ namespace SummonDB.Physical
 def firstMatch (p : Pred) (l r : Table) : Table :=
   l.filter fun a => r.any fun b => test p (a ++ b)
 
-theorem firstMatch_correct (p : Pred) (l r : Table) :
-    firstMatch p l r = joinRows .semi p l r (some 1) := by
-  apply List.filter_congr
-  intro a _
-  change (r.any fun b => test p (a ++ b)) =
-    !(limitRows (some 1) (r.filter fun b => test p (a ++ b))).isEmpty
+private theorem anyMatch_eq (p : Pred) (a : Row) (r : Table) :
+    (r.any fun b => test p (a ++ b)) =
+      !(limitRows (some 1) (r.filter fun b => test p (a ++ b))).isEmpty := by
   induction r with
   | nil => rfl
   | cons b r ih =>
     simp only [List.any_cons, List.filter_cons]
     cases test p (a ++ b) <;> simp [ih, limitRows]
+
+theorem firstMatch_correct (p : Pred) (l r : Table) :
+    firstMatch p l r = joinRows .semi p l r (some 1) := by
+  apply List.filter_congr
+  intro a _
+  exact anyMatch_eq p a r
 
 private def memoFilter (probe : Row → Bool) : Table → Std.HashMap Row Bool → Table → Table
   | [], _, acc => acc.reverse
@@ -54,5 +57,17 @@ theorem cachedFirstMatch_correct (p : Pred) (l r : Table) :
     cachedFirstMatch p l r = joinRows .semi p l r (some 1) := by
   rw [← firstMatch_correct, cachedFirstMatch, memoFilter_correct _ _ _ _ (by simp)]
   rfl
+
+def cachedAntiMatch (p : Pred) (l r : Table) : Table :=
+  memoFilter (fun a => !(r.any fun b => test p (a ++ b))) l ∅ []
+
+theorem cachedAntiMatch_correct (p : Pred) (l r : Table) :
+    cachedAntiMatch p l r = joinRows .anti p l r (some 1) := by
+  rw [cachedAntiMatch, memoFilter_correct _ _ _ _ (by simp), List.reverse_nil, List.nil_append]
+  apply List.filter_congr
+  intro a _
+  change !(r.any fun b => test p (a ++ b)) =
+    (limitRows (some 1) (r.filter fun b => test p (a ++ b))).isEmpty
+  rw [anyMatch_eq, Bool.not_not]
 
 end SummonDB.Physical

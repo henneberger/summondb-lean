@@ -37,6 +37,7 @@ def runBatch (x : Execution) (p : Policy) (offset : Nat)
     | some hit => hit.val
     | none => runNodeWithIndex x.index p offset db get n
   | .correlate .semi pred (some 1) i j => cachedFirstMatch pred (get i) (get j)
+  | .correlate .anti pred (some 1) i j => cachedAntiMatch pred (get i) (get j)
   | _ => runNodeWithIndex x.index p offset db get n
 
 theorem runBatch_correct (x : Execution) (p : Policy) (offset : Nat)
@@ -65,6 +66,7 @@ theorem runBatch_correct (x : Execution) (p : Policy) (offset : Nat)
     · next hit _ => exact hit.property
     · exact runNodeWithIndex_correct _ _ _ _ _ _
   · exact cachedFirstMatch_correct _ _ _
+  · exact cachedAntiMatch_correct _ _ _
   · exact runNodeWithIndex_correct _ _ _ _ _ _
 
 end SummonDB.Execution

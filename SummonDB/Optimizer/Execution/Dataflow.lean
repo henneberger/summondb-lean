@@ -81,7 +81,7 @@ def run (s : Scheduling) (f : Nat → (Nat → Table) → Node → Table) (g : G
 private theorem read_rows (xs : List Pending) :
     (fun k => (read xs k).rows) = read (xs.map Pending.rows) := by
   funext k
-  unfold read
+  unfold DAG.read
   rw [List.getElem?_map]
   cases xs[k]? <;> rfl
 

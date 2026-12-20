@@ -1,24 +1,11 @@
+import SummonDB.Metadata.Cardinality.Singleton
+import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.DAG.Inputs
 import SummonDB.Metadata.Iteration
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rewrite.Schema
 
 namespace SummonDB.DAG
-
-/-!
-# Certified Cycle-Detection Elision (`rec.cycle-elide`)
-
-Eliminates `DISTINCT` (`spec.all := false` → `spec.all := true`) in a bounded
-`repeatUnion` when both the seed and edge relation are literal `.values` tables
-and bounded execution proves:
-1. the seed table is duplicate-free (`seed.eraseDups = seed`), and
-2. every non-empty iteration step within `spec.limit` produces duplicate-free rows
-   disjoint from all previously accumulated rows (no in-step duplicates and no revisits).
-
-Because `all := false` and `all := true` then produce identical `fresh` batches at
-every step, the rewritten `repeatUnion` is exact-order semantically equivalent and
-schema-preserving.
--/
 
 private def filter_eq_self_of_all {α : Type} (p : α → Bool) :
     ∀ (xs : List α), xs.all p = true → xs.filter p = xs
@@ -88,46 +75,106 @@ theorem Iteration.run_cycleElide_sound (spec : Iteration) (seed links : Table)
     simp only [hall]
     exact (iterateRows_false_eq_true spec.limit seed (iterationAdvance spec links) h.1 h.2).symm
 
-/-- Local DAG expansion that switches a bounded `DISTINCT` `repeatUnion` to `ALL`
-    when literal seed and edge tables are provably duplicate-free and revisit-free. -/
+private def tick : Expr := .add (.col 0) (.lit (.num 1))
+
+private theorem clockSafe (spec : Iteration) (es : List Expr) (hp : spec.project = tick :: es)
+    (edge : Row) (n : Nat) (acc : Table) (d : ℚ) (tail : Row)
+    (past : ∀ r ∈ acc, ∃ x : ℚ, Row.atCol r 0 = .num x ∧ x ≤ d) :
+    noRevisitsGo (iterationAdvance spec [edge]) acc [.num d :: tail] n := by
+  induction n generalizing acc d tail with
+  | zero => rfl
+  | succ n ih =>
+    let joined : Row := (Cell.num d :: tail) ++ edge
+    let rest := SummonDB.project es joined
+    let next : Row := .num (d + 1) :: rest
+    have inc : d < d + 1 := lt_add_of_pos_right _ zero_lt_one
+    have fresh : next ∉ acc := by
+      intro hm
+      obtain ⟨x, hx, le⟩ := past next hm
+      change Cell.num (d + 1) = Cell.num x at hx
+      simp only [Cell.num, Cell.scalar.injEq, Atom.num.injEq] at hx
+      exact inc.not_ge (hx.trans_le le)
+    have more := ih (acc ++ [next]) (d+1) rest (by
+      intro r hr
+      rcases List.mem_append.mp hr with h | h
+      · obtain ⟨x, hx, le⟩ := past r h
+        exact ⟨x, hx, le.trans inc.le⟩
+      · obtain rfl := List.mem_singleton.mp h
+        exact ⟨_, rfl, le_rfl⟩)
+    have step : iterationAdvance spec [edge] [.num d :: tail] =
+        if test spec.condition joined then [next] else [] := by
+      simp only [iterationAdvance, joinRows, List.flatMap_cons, List.flatMap_nil,
+        List.map_cons, List.map_nil, List.append_nil, List.filter_cons, List.filter_nil, hp]
+      change (if test spec.condition joined then [joined] else []).map _ = _
+      split <;> rfl
+    simp only [noRevisitsGo, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, step]
+    split
+    · have hn : acc.contains next = false := by simp [fresh]
+      change (([next].eraseDups == [next]) && [next].all (!acc.contains ·) &&
+        noRevisitsGo (iterationAdvance spec [edge]) (acc ++ [next]) [next] n) = true
+      rw [more, List.all_cons, hn]
+      simp [eraseDups_eq_self_of_nodup (List.nodup_singleton next)]
+    · have stop : noRevisitsGo (iterationAdvance spec [edge]) acc [] n = true := by
+        cases n <;> rfl
+      simp [stop, eraseDups_nil]
+
+private def safeAt (g : Graph) (spec : Iteration) (i j : Nat) : Bool :=
+  match prior g i with
+  | .values _ seed =>
+    match prior g j with
+    | .values _ links => cycleElideSafe spec seed links
+    | _ => false
+  | .project (.lit (.scalar (.num _)) :: _) k =>
+    spec.project.head? == some tick && isExactOneRow g k && isExactOneRow g j
+  | _ => false
+
+private theorem safeAt_sound (db : DB) (g : Graph) (spec : Iteration) (i j : Nat)
+    (h : safeAt g spec i j) :
+    cycleElideSafe spec (read (tables db g) i) (read (tables db g) j) := by
+  unfold safeAt at h
+  split at h
+  · next _ seed hi =>
+    split at h
+    · next _ links hj =>
+      rw [← prior_exec db g i, hi, ← prior_exec db g j, hj]
+      exact h
+    · cases h
+  · next d exprs k hi =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨head, hk⟩, hj⟩ := h
+    obtain ⟨a, ha⟩ := List.length_eq_one_iff.mp (isExactOneRow_sound db g k hk)
+    obtain ⟨b, hb⟩ := List.length_eq_one_iff.mp (isExactOneRow_sound db g j hj)
+    rw [← prior_exec db g i, hi, Node.exec, ha, hb]
+    cases hp : spec.project with
+    | nil => simp [hp] at head
+    | cons e es =>
+      simp [hp] at head
+      subst e
+      let tail := SummonDB.project exprs a
+      change cycleElideSafe spec [.num d :: tail] [b] = true
+      apply Bool.and_eq_true.mpr
+      refine ⟨by simp [eraseDups_eq_self_of_nodup (List.nodup_singleton (Cell.num d :: tail))], clockSafe spec es hp b _ _ d tail ?_⟩
+      intro r hr
+      obtain rfl := List.mem_singleton.mp hr
+      exact ⟨d, rfl, le_rfl⟩
+  · cases h
+
 def cycleElideRule : Expansion where
   apply g n := match n with
     | .repeatUnion spec i j =>
-      if !spec.all && spec.limit != 0 then
-        match prior g i, prior g j with
-        | .values _ seed, .values _ links =>
-          if cycleElideSafe spec seed links then
-            .keep (.repeatUnion { spec with all := true } i j)
-          else .keep n
-        | _, _ => .keep n
+      if !spec.all && spec.limit != 0 && safeAt g spec i j then
+        .keep (.repeatUnion { spec with all := true } i j)
       else .keep n
     | _ => .keep n
-  sound := by
-    intro db g n
-    cases n with
-    | repeatUnion spec i j =>
-      dsimp only
+  sound db g n := by
+    split
+    · next spec i j =>
       split
-      · cases hpi : prior g i with
-        | values _ seed =>
-          cases hpj : prior g j with
-          | values _ links =>
-            simp only [hpi, hpj]
-            split
-            · next _ hsafe =>
-              have hseed : read (tables db g) i = seed := by
-                rw [← prior_exec db g i, hpi]; rfl
-              have hlinks : read (tables db g) j = links := by
-                rw [← prior_exec db g j, hpj]; rfl
-              change { spec with all := true }.run (read (tables db g) i) (read (tables db g) j) =
-                spec.run (read (tables db g) i) (read (tables db g) j)
-              rw [hseed, hlinks]
-              exact Iteration.run_cycleElide_sound spec seed links hsafe
-            · rfl
-          | _ => simp only [hpi, hpj]; rfl
-        | _ => simp only [hpi]; rfl
+      · next h =>
+        exact Iteration.run_cycleElide_sound spec _ _
+          (safeAt_sound db g spec i j (Bool.and_eq_true.mp h).2)
       · rfl
-    | _ => rfl
+    · rfl
 
 theorem cycleElideRule_typed : cycleElideRule.Typed := by
   intro src g n hv hs
@@ -135,21 +182,7 @@ theorem cycleElideRule_typed : cycleElideRule.Typed := by
   | repeatUnion spec i j =>
     simp only [cycleElideRule]
     split
-    · cases hpi : prior g i with
-      | values _ seed =>
-        cases hpj : prior g j with
-        | values _ links =>
-          simp only [hpi, hpj]
-          split
-          · refine ⟨hv, Nat.zero_lt_succ _, ?_, rfl⟩
-            exact hs
-          · exact Replacement.keep_typed _ _ _ hv hs
-        | _ =>
-          simp only [hpi, hpj]
-          exact Replacement.keep_typed _ _ _ hv hs
-      | _ =>
-        simp only [hpi]
-        exact Replacement.keep_typed _ _ _ hv hs
+    · exact ⟨hv, Nat.zero_lt_succ _, hs, rfl⟩
     · exact Replacement.keep_typed _ _ _ hv hs
   | _ => exact Replacement.keep_typed _ _ _ hv hs
 

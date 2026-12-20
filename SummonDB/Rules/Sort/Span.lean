@@ -68,7 +68,7 @@ private theorem equalHalves (le : Row → Row → Bool) (l r : Table) (h : l.len
   · rw [List.length_eq_zero_iff.mp hz]
     simp
   · have hh : ((l ++ r).length + 1) / 2 = l.length := by rw [List.length_append]; omega
-    rw [splitRows _ (by rw [List.length_append]; omega),hh,List.take_left,List.drop_left]
+    rw [splitRows (l ++ r) (by rw [List.length_append]; omega),hh,List.take_left,List.drop_left]
 
 private theorem suffix (k : SortKey) (hk : k.col = 0) (ks : List SortKey)
     (x : Cell) (es : List Expr) (t : Table) :
@@ -98,7 +98,7 @@ private theorem tagged (k : SortKey) (hk : k.col = 0) (s : SortKey) (ks : List S
   change (l.mergeSort leRows) = orderRows (s :: ks) l at ha
   change (r.mergeSort leRows) = orderRows (s :: ks) r at hb
   change orderRows (s :: ks) l ++ orderRows (s :: ks) r = (l ++ r).mergeSort leRows
-  rw [← ha,← hb,equalHalves _ _ _ (by simp [l,r])]
+  rw [← ha,← hb,equalHalves leRows l r (by simp [l,r])]
   apply append_merge
   intro u hu v hv
   obtain ⟨p,_,rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp hu)

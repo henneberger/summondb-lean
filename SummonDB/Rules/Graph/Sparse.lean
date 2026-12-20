@@ -1,4 +1,5 @@
 import SummonDB.Rules.Graph.Frontier
+import SummonDB.Rules.Recursion.Laws
 import SummonDB.Rules.Join.UniqueElim
 import SummonDB.Rules.Join.Existence
 import SummonDB.Metadata.Properties.Keys
@@ -126,7 +127,7 @@ private theorem productAssoc (a b c : Table)
     induction c with
     | nil => rfl
     | cons z zs ih =>
-      rw [List.flatMap_cons, List.flatMap_append, ih, List.append_nil]
+      rw [List.flatMap_cons, ih, List.append_nil]
       unfold link
       split
       · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
@@ -435,8 +436,93 @@ def distinctCollection : Expansion where
             rw [← prior_exec db g i, hi, Node.exec, ← prior_exec db g k, hk, Node.exec]
             simp only [DAG.read, List.getElem?_cons_zero, Option.getD_some, setRows,
               Bool.false_eq_true, ↓reduceIte, eraseDups_append_self, List.filter_flatMap,
-              Recursion.eraseDups_flatMap_eraseDups]
+              SummonDB.Rules.Recursion.eraseDups_flatMap_eraseDups]
           · rfl
         · rfl
       · rfl
     · rfl
+
+private theorem depthOrder (t : Table) (h : t.Pairwise (depthBefore 1)) :
+    orderRows [{col := 1}] t = t := by
+  change t.mergeSort (fun a b => compareRows a b [{col := 1}] != .gt) = t
+  apply List.mergeSort_of_pairwise
+  apply h.imp
+  intro a b hab
+  obtain ⟨u,v,hu,hv,hl⟩ := hab
+  rcases lt_or_eq_of_le hl with hlt | rfl
+  · simp [compareRows, SortKey.compareRows, hu, hv, Cell.num, Cell.null,
+      Cell.compare?, hlt, ne_of_lt hlt]
+  · simp [compareRows, SortKey.compareRows, hu, hv]
+
+/-- Remove a sort on the breadth-first depth while preserving LIMIT,
+offsets and the original order within each layer. -/
+def ordered : Expansion where
+  apply g n := match n with
+    | .sort keys off fetch k =>
+      match prior g k with
+      | .repeatUnion s i j =>
+        if keys = [{col := 1}] ∧ s.project = depthStep ∧ zeroDepth g i then
+          .keep (.sort [] off fetch k)
+        else .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound := by
+    intro db g n
+    split
+    · next keys off fetch k =>
+      split
+      · next s i j hk =>
+        split
+        · next h =>
+          obtain ⟨rfl,hp,hz⟩ := h
+          simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
+            tables_cons, Node.exec]
+          rw [← prior_exec db g k, hk, Node.exec, depthOrder _ (layers s _ _ hp
+            (zeroDepth_sound db g i hz))]
+          rfl
+        · rfl
+      · rfl
+    · rfl
+
+/-- On a fixed-length path, cap the path producer before projecting its
+length. The remaining scalar MIN handles the empty path relation. -/
+def shortestFixed : Expansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match prior g i with
+      | .project [.lit (.scalar (.num q))] k =>
+        match prior g k with
+        | .join .inner .. =>
+          if spec = minCol 0 then
+            ⟨[.aggregate spec 0, .project [.lit (.scalar (.num q))] 0,
+              .sort [] 0 (some 1) k], 0⟩
+          else .keep n
+        | _ => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound := by
+    intro db g n
+    split
+    · next spec i =>
+      split
+      · next q k hi =>
+        split
+        · split
+          · next h =>
+            subst spec
+            simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+              read_cons, Node.exec]
+            rw [← prior_exec db g i, hi, Node.exec]
+            let f := SummonDB.project [.lit (Cell.num q)]
+            change (minCol 0).run (((read (tables db g) k).take 1).map f) =
+              (minCol 0).run ((read (tables db g) k).map f)
+            rw [List.map_take]
+            apply firstMinimum
+            apply List.pairwise_map.mpr
+            exact List.pairwise_of_forall (fun _ _ => ⟨q,q,rfl,rfl,le_rfl⟩)
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+
+end SummonDB.Rules.Graph.Sparse

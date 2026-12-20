@@ -18,7 +18,10 @@ theorem dictionary_get (xs : List (Cell × Cell)) (key fallback : Cell) :
   | nil => simp
   | cons a xs ih =>
     rw [List.foldr_cons, Std.HashMap.getD_insert, List.find?_cons]
-    by_cases h : a.1 = key <;> simp [h,ih]
+    by_cases h : a.1 = key
+    · simp [h, ih]
+    · have hb : (a.1 == key) = false := beq_false_of_ne h
+      simp [h, ih, hb]
 
 def kernel : Expr → Row → Cell
   | .call (.lookup t cases) a b =>

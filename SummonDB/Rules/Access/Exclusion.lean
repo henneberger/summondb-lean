@@ -813,7 +813,7 @@ theorem nodeColBounds_holds (db : DB) (g : Graph) :
     | project es k =>
       rw [← hexec, hp, Node.exec]
       exact projectedBounds_holds es c _ _ (nodeColBounds_holds db g fuel k)
-    | calc p es k =>
+    | «calc» p es k =>
       rw [← hexec, hp, Node.exec]
       exact projectedBounds_holds es c _ _ (fun j =>
         ColBounds.holds_of_subset (fun _ hr => (List.mem_filter.mp hr).1)

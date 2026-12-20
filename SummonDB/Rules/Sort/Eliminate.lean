@@ -4,12 +4,50 @@ import SummonDB.DAG.Inputs
 
 namespace SummonDB.DAG
 
+private def taggedOrder : List SortKey → Cell → Cell → Bool
+  | [k], x, y => k.col == 0 && k.compareRows [x] [y] != .gt
+  | _, _, _ => false
+
+private theorem orderedTags (keys : List SortKey) (x y : Cell)
+    (es fs : List Expr) (l r : Table) (h : taggedOrder keys x y = true) :
+    let t := l.map (project (.lit x :: es)) ++ r.map (project (.lit y :: fs))
+    orderRows keys t = t := by
+  unfold taggedOrder at h
+  split at h
+  · next k =>
+    have hc : k.col = 0 := eq_of_beq ((Bool.and_eq_true _ _).mp h).1
+    have hxy := ((Bool.and_eq_true _ _).mp h).2
+    let leRows := fun a b : Row => compareRows a b [k] != .gt
+    let rows := l.map (project (.lit x :: es)) ++ r.map (project (.lit y :: fs))
+    change rows.mergeSort leRows = rows
+    unfold rows
+    apply List.mergeSort_of_sorted (le := leRows)
+    rw [List.pairwise_append]
+    have same (v : Cell) (ps : List Expr) (rows : Table) :
+        (rows.map (project (.lit v :: ps))).Pairwise (fun a b => leRows a b = true) := by
+      apply List.pairwise_of_forall_mem_list
+      intro a ha b hb
+      obtain ⟨p,_,rfl⟩ := List.mem_map.mp ha
+      obtain ⟨q,_,rfl⟩ := List.mem_map.mp hb
+      simp [leRows,compareRows,SortKey.compareRows,hc,project,Expr.eval,Row.atCol]
+    refine ⟨same x es l,same y fs r,?_⟩
+    intro a ha b hb
+    obtain ⟨p,_,rfl⟩ := List.mem_map.mp ha
+    obtain ⟨q,_,rfl⟩ := List.mem_map.mp hb
+    have he : k.compareRows (project (.lit x :: es) p) (project (.lit y :: fs) q) =
+        k.compareRows [x] [y] := by simp [SortKey.compareRows,hc,project,Expr.eval,Row.atCol]
+    unfold leRows
+    rw [compareRows,he]
+    cases hv : k.compareRows [x] [y] <;> simp [hv,compareRows] at hxy ⊢
+  · contradiction
+
 private def orderedInput (g : Graph) (i : Nat) (keys : List SortKey) : Bool :=
   match prior g i with
   | .values _ rows => orderRows keys rows == rows
   | .union true a b =>
     match prior g a, prior g b with
     | .values _ xs, .values _ ys => orderRows keys (xs ++ ys) == xs ++ ys
+    | .project (.lit x :: _) _, .project (.lit y :: _) _ => taggedOrder keys x y
     | _, _ => false
   | _ => false
 
@@ -28,6 +66,9 @@ private theorem orderedInput_sound (db : DB) (g : Graph) (i : Nat) (keys : List 
     · next _ _ _ _ ha hb =>
       rw [← prior_exec db g a, ← prior_exec db g b, ha, hb]
       exact eq_of_beq h
+    · next x es src y fs dst ha hb =>
+      rw [← prior_exec db g a, ← prior_exec db g b, ha, hb]
+      exact orderedTags keys x y es fs (read (tables db g) src) (read (tables db g) dst) h
     · contradiction
   · contradiction
 

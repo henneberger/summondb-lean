@@ -134,15 +134,17 @@ def Connector.offload (c : Connector) (db : DB) (get : Nat → Table) (n : Node)
   let first ← n.refs.head?
   let source ← c.source (get first)
   guard (!source.site.isEmpty)
-  match n with
-  | .filter .. => guard source.filter
-  | .project .. => guard source.project
-  | .calc .. => guard (source.filter && source.project)
-  | .join _ _ _ j =>
-    let other ← c.source (get j)
-    guard (source.join && other.join && source.site == other.site)
-  | .tableModify .. | .aggregate .. | .sort .. => pure ()
-  | _ => none
+  let ok : Bool := match n with
+    | .filter .. => source.filter
+    | .project .. => source.project
+    | .calc .. => source.filter && source.project
+    | .join _ _ _ j =>
+      match c.source (get j) with
+      | some other => source.join && other.join && source.site == other.site
+      | none => false
+    | .tableModify .. | .aggregate .. | .sort .. => true
+    | _ => false
+  guard ok
   c.remote source.site db get n
 
 def Connector.offer (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :

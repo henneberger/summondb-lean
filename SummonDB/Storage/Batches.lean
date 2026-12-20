@@ -23,7 +23,7 @@ theorem pack_eq (target : Nat) : ∀ bs, (pack target bs).flatten = bs.flatten
     rw [pack]
     split
     · simp [pack_eq target bs]
-    · rw [List.flatten_cons, pack_eq target (b :: bs), List.flatten_cons]
+    · simp [pack_eq target (b :: bs)]
 
 def pieces (cap : Nat) (grow : Bool) : Nat → Nat → Table → List Table
   | 0, _, rows => [rows]
@@ -45,6 +45,7 @@ theorem pieces_eq (cap : Nat) (grow : Bool) (fuel width : Nat) (rows : Table) :
       split
       · simp
       · rw [List.flatten_cons, ih, List.take_append_drop]
+      · simp
 
 def layout (c : BatchSizing) (bs : List Table) : List Table :=
   let cap := max 1 c.target

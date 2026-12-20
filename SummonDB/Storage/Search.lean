@@ -23,8 +23,9 @@ theorem topHits_eq (q : SearchQuery) (hits : List Hit) :
   cases q.fetch with
   | none => rfl
   | some n =>
+    show List.map Prod.snd (TopFetch.boundedTopK competitive n hits) =
+      List.take n (List.map Prod.snd (hits.mergeSort competitive))
     rw [TopFetch.boundedTopK_eq_take_mergeSort tr tot, List.map_take]
-    rfl
 
 structure PostingList (m : SearchMetric) (rows : Table) where
   entries : List (Row × Hit)

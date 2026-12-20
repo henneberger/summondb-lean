@@ -149,19 +149,17 @@ def skipBarrier : Expansion where
       · rfl
     · rfl
 
-/-- A singleton MERGE lowered as INSERT of an anti-probe against the target
-needs at most one witness of the bound identity. -/
-private def singletonMerge (g : Graph) (name : String) (i j w : Nat) : Bool :=
-  match prior g i, prior g j with
-  | .values _ [row], .scan target => name == target && row.length == w && row.atCol 0 != .null
-  | _, _ => false
+private def probesTarget (g : Graph) (name : String) (j : Nat) : Bool :=
+  match prior g j with
+  | .scan target => name == target
+  | _ => false
 
 def mergeOne : Expansion where
   apply g n := match n with
     | .tableModify name .insert k =>
       match prior g k with
       | .join .anti (.eq (.col 0) (.col w)) i j =>
-        if singletonMerge g name i j w then
+        if probesTarget g name j then
           ⟨[.tableModify name .insert 0, .correlate .anti (.eq (.col 0) (.col w)) (some 1) i j], 0⟩
         else .keep n
       | _ => .keep n

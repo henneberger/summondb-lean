@@ -36,7 +36,7 @@ private def scanSlice (rows : Table) (keys : List SortKey) (offset : Nat) (fetch
     {out : Table // out = limitRows fetch ((orderRows keys rows).drop offset)} :=
   match keys, fetch with
   | k :: ks, some n =>
-    if n = 0 then ⟨[], by simp [limitRows]⟩
+    if hn : n = 0 then ⟨[], by simp [limitRows, hn]⟩
     else if offset + n ≤ 32 then
       if hc : comparableKeys rows (k :: ks) then
         ⟨topKSlice (k :: ks) offset n rows, topKSlice_eq_sort_slice (List.cons_ne_nil k ks)

@@ -120,12 +120,12 @@ def Parents.select (s : Parents) (p : Pred) (t : Table) :
   | .eq (.col i) (.lit k) =>
     if h : i = s.col ∧ t = s.rows ∧ k ≠ Cell.null then
       some ⟨(s.get k).read, by
-        rw [s.valid, h.1, h.2]
+        rw [s.valid, h.1, h.2.1]
         apply List.filter_congr
         intro r _
         by_cases hr : Row.atCol r s.col = Cell.null
         · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept, hr, Ne.symm h.2.2]
-        · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept, hr, h.2.2]⟩
+        · simp [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept, hr, h.2.2, beq_eq_decide]⟩
     else none
   | _ => none
 
@@ -150,7 +150,7 @@ theorem Parents.children_eq (s : Parents) (a : Row) (hc : s.col = 0)
   intro r _
   by_cases hr : Row.atCol r 0 = .null
   · simp [Cell.sqlEq, Truth.accept, hr, Ne.symm hn, hn]
-  · simp [Cell.sqlEq, Truth.accept, hn, hr, eq_comm]
+  · simp [Cell.sqlEq, Truth.accept, hn, hr, beq_eq_decide, eq_comm]
 
 def Parents.correlated (s : Parents) (kind : JoinKind) (p : Pred) (l r : Table) :
     Option {out : Table // out = joinRows kind p l r} :=
@@ -158,16 +158,16 @@ def Parents.correlated (s : Parents) (kind : JoinKind) (p : Pred) (l r : Table) 
     match kind with
     | .semi =>
       some ⟨l.filter (fun a => !(s.children a).isEmpty), by
-        rw [h.1, h.2]
+        rw [h.1, h.2.1]
         apply List.filter_congr
         intro a ha
-        rw [s.children_eq a h.2.2.1 (h.2.2.2 a ha)] <;> rfl⟩
+        rw [s.children_eq a h.2.2.1 (h.2.2.2 a ha)]; rfl⟩
     | .anti =>
       some ⟨l.filter (fun a => (s.children a).isEmpty), by
-        rw [h.1, h.2]
+        rw [h.1, h.2.1]
         apply List.filter_congr
         intro a ha
-        rw [s.children_eq a h.2.2.1 (h.2.2.2 a ha)] <;> rfl⟩
+        rw [s.children_eq a h.2.2.1 (h.2.2.2 a ha)]; rfl⟩
     | _ => none
   else none
 
@@ -176,7 +176,7 @@ def Parents.fk (s : Parents) (p : Pred) (l r : Table) :
   if h : p = parentEq ∧ r = s.rows ∧ s.col = 0 ∧
       ∀ a ∈ l, a = [Row.atCol a 0] ∧ s.children a = [a] then
     some ⟨l.map (fun a => a ++ a), by
-      rw [h.1, h.2, ← nestedLoopInnerJoin_eq_joinRows]
+      rw [h.1, h.2.1, ← nestedLoopInnerJoin_eq_joinRows]
       have he : ∀ a ∈ l, (s.rows.filter (fun b => test parentEq (a ++ b))) = [a] := by
         intro a ha
         rw [← s.children_eq a h.2.2.1 (h.2.2.2 a ha).1]
@@ -186,7 +186,7 @@ def Parents.fk (s : Parents) (p : Pred) (l r : Table) :
       induction l with
       | nil => rfl
       | cons a xs ih =>
-        rw [List.map_cons, List.flatMap_cons, he a (by simp), ← ih (fun x hx => he x (by simp [hx]))] <;> rfl⟩
+        rw [List.map_cons, List.flatMap_cons, he a (by simp), ← ih (fun x hx => he x (by simp [hx]))]; rfl⟩
   else none
 
 def simplifyEdge (key target different : Expr) : Pred :=

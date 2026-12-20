@@ -1,3 +1,4 @@
+import Mathlib.Data.List.Nodup
 import SummonDB.Rules.Aggregate.Winners
 import SummonDB.Rules.Join.Elimination
 import SummonDB.Rules.Join.UniqueElim
@@ -49,8 +50,9 @@ private theorem eligible (j : Nat) (cs : List AggCall) (t : Table)
   constructor
   · rw [← hkr]
     simp [attachPayload,project]
-  · have hmem : r ∈ group j t (attachPayload j cs t k) :=
-      List.mem_filter.mpr ⟨hr,by rw [hkey,hkr]; exact beq_self_eq_true _⟩
+  · have hmem : r ∈ group j t (attachPayload j cs t k) := by
+      unfold group
+      exact List.mem_filter.mpr ⟨hr,by rw [hkey,hkr]; exact beq_self_eq_true _⟩
     exact List.ne_nil_of_mem hmem
 
 private def finish (j : Nat) (cs : List AggCall) (t : Table) (k : SortKey) (w : Row) :=
@@ -140,7 +142,7 @@ private theorem plan_eq (db : DB) (g : Graph) (j : Nat) (lead cs : List AggCall)
     (hc : cs.all (!·.distinct) = true) :
     (plan j lead cs k off len src).result db g =
       ((orderRows [k] ((grouped j (lead ++ cs)).run (read (tables db g) src))).drop off).take len := by
-  exact top_eq j lead cs _ k hk off len (by simpa [List.all_eq_true] using hc)
+  exact top_eq j lead cs (read (tables db g) src) k hk off len (by simpa [List.all_eq_true] using hc)
 
 end SummonDB.DAG.Winners
 
@@ -163,7 +165,7 @@ def groupTopKey : Expansion where
         split
         · next h =>
           simp only [Node.exec,← prior_exec db g i,hi]
-          exact plan_eq db g j [] cs ⟨0,d,nf⟩ off len a (by decide) ((Bool.and_eq_true _ _).mp h).2
+          exact plan_eq db g j [] cs ⟨0,d,nf⟩ off len a (by simp) ((Bool.and_eq_true _ _).mp h).2
         · rfl
       · rfl
     · rfl
@@ -184,7 +186,7 @@ def metricFirst : Expansion where
         split
         · next h =>
           simp only [Node.exec,← prior_exec db g i,hi]
-          exact plan_eq db g j [m] cs ⟨1,d,nf⟩ off len a (by decide) ((Bool.and_eq_true _ _).mp h).2
+          exact plan_eq db g j [m] cs ⟨1,d,nf⟩ off len a (by simp) ((Bool.and_eq_true _ _).mp h).2
         · rfl
       · rfl
     · rfl

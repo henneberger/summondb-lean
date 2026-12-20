@@ -177,7 +177,7 @@ private def teddyTest (patterns : List String) : String → Bool :=
     (List.range 16).map fun nibble =>
       alternatives.zipIdx.foldl (fun (mask : UInt64) e =>
         let ok := e.1.toList[pos]?.all (fun ch => ch.toNat % 16 == nibble)
-        if ok then mask ||| (1 <<< e.2.toUInt64) else mask) 0
+        if ok then mask ||| ((1 : UInt64) <<< e.2.toUInt64) else mask) 0
   fun s =>
     if patterns.length > 64 || alternatives.any String.isEmpty then true else
       let chars := s.toList.toArray

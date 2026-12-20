@@ -19,6 +19,9 @@ private theorem matchingKeys (w : Nat) (p : Pred) (a b : Row)
   rw [← extractEquiSpec_test w p, EquiJoinSpec.test_toPred] at hit
   have key := (Bool.and_eq_true_iff.mp hit).1
   unfold EquiJoinSpec.keysPred at key
+  have hlw : (extractEquiSpec w p).leftWidth = w := by
+    unfold extractEquiSpec; split; rfl
+  rw [hlw] at key
   rw [test_keysPred_eq _ _ _ _ ha (extractEquiSpec_bounds w p)] at key
   split at key
   · contradiction
@@ -128,8 +131,8 @@ def bufferJoin (cfg : Adaptive) (w : Nat) (p : Pred) (left right : Table)
         cases hk : extractKey? s.leftCols a with
         | none => rfl
         | some k =>
-          rw [d.lookup _ _ _ h k (SetEq.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨a,ha,hk⟩))]
-          rfl⟩
+          exact congrArg (HashIndex.probeBucket s.residual a)
+            (d.lookup _ _ _ h k (SetEq.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨a,ha,hk⟩)))⟩
     else ⟨cfg.splitProbe probe left, (splitProbe_eq ..).trans exactProbe⟩
   else ⟨cfg.splitProbe probe left, (splitProbe_eq ..).trans exactProbe⟩
 

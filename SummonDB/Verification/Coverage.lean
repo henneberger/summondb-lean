@@ -21,17 +21,23 @@ def audit (env : Environment) (entries : List Evidence) : Except String Unit := 
     throw "Invalid topic inventory"
   let ids := entries.map Evidence.topic
   if ids.eraseDups.length != ids.length then throw "Duplicate evidence"
+  let mut checked : CollectAxioms.State := {}
   for e in entries do
     if !topics.contains e.topic || e.scope.trim.isEmpty then throw s!"Invalid scope for {e.topic}"
     for n in [e.implementation, e.integration] do
       unless (env.find? n).any (fun info => info matches .defnInfo _) do
         throw s!"Expected a definition at {n} for {e.topic}"
-      if (`SummonDB.Tests).isPrefixOf n || (`SummonDB.Verification).isPrefixOf n then
+      if !(`SummonDB).isPrefixOf n || (`SummonDB.Tests).isPrefixOf n ||
+          (`SummonDB.Verification).isPrefixOf n then
         throw s!"Non-production declaration {n} for {e.topic}"
     if e.proof == e.regression then throw s!"Missing independent regression for {e.topic}"
     for n in [e.proof, e.regression] do
       unless (env.find? n).any (fun info => info matches .thmInfo _) do
-        throw s!"Expected a theorem at {n}"
+        throw s!"Expected a theorem at {n} for {e.topic}"
+      checked := ((CollectAxioms.collect n).run env).run checked |>.2
+      for ax in checked.axioms do
+        unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
+          throw s!"Unexpected axiom {ax} in {n} for {e.topic}"
 
 structure CoverageReport where
   entries : List Evidence
