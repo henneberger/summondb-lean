@@ -25,16 +25,14 @@ change, literal table, or alternative optimizer is introduced. -/
 def interleaved (cap : Nat) : Expansion where
   apply _ n := match n with
     | .tableFunctionScan fn =>
-      if fn.size ≤ cap then .keep (.tableSpool 0) else .keep n
+      if fn.size ≤ cap then ⟨[.tableSpool 0, n], 0⟩ else .keep n
     | _ => .keep n
   sound db g n := by
     cases n with
     | tableFunctionScan fn =>
-      unfold interleaved
+      dsimp only
       split
-      · change read (tables db [Node.tableSpool 0]) 0 =
-          (Node.tableFunctionScan fn).exec db (read (tables db g))
-        simp [Node.exec, tables_cons, read]
+      · rfl
       · rfl
     | _ => rfl
 
