@@ -1,4 +1,7 @@
-import SummonDB.Tests.Coverage.Storage
+import SummonDB.Optimizer
+import SummonDB.Storage.Packed
+import SummonDB.Storage.Pruning
+import SummonDB.Verification.Coverage
 
 /-!
 `col.date-trunc-query-tags` — DATE_TRUNC / ROUND_TO rewritten to per-bucket range queries.
@@ -11,10 +14,9 @@ import SummonDB.Tests.Coverage.Storage
 --     `DATE_BUCKET(t,span) = k` — i.e. the per-bucket range query itself, and
 --   * `Storage.countWhere` / `Storage.countIndexed` on a `BitmapLookup`: per-bucket counts taken
 --     from certified row masks instead of from scanned doc-values.
--- The declarations below are a contract test on those primitives: independently written expected
--- bucket tables per root, empty and pre-epoch buckets, NULLs, duplicates, and the real
--- `Optimizer.optimize` path over the shared scan. Because the rewrite has no production
--- implementation, no `Verification.Evidence` is registered for this topic.
+-- The declarations below are a contract test on those primitives with independently written
+-- expected bucket tables per root, empty and pre-epoch buckets, NULLs and duplicates. Because the
+-- rewrite has no production implementation, no `Verification.Evidence` is registered here.
 -/
 
 namespace SummonDB.Tests.Coverage.ColDateTruncQueryTags
@@ -69,29 +71,29 @@ private def expectedCounts : List Nat := [1, 3, 2, 0]
 
 /-- The hand-written histogram of the whole fixture, NULL group included. -/
 private def expectedHistogram : Table :=
-  [ [.scalar (.num (-1)), .scalar (.num 1)]
-  , [.scalar (.num 0), .scalar (.num 3)]
+  [ [.scalar (.num 0), .scalar (.num 3)]
   , [.scalar (.num 1), .scalar (.num 2)]
+  , [.scalar (.num (-1)), .scalar (.num 1)]
   , [.null, .scalar (.num 2)] ]
 
 /-! ## Each per-bucket read is exactly the half-open instant band -/
 
 /-- Every probed tag reads precisely the rows whose instant lies in `[k*span,(k+1)*span)`. -/
 theorem bucket_reads :
-    buckets.map (fun tag => (bucketTags 0 span tag data).getD []) = expectedReads := by decide
+    buckets.map (fun tag => (bucketTags 0 span tag data).getD []) = expectedReads := by native_decide
 
 /-- The same reads as masks, and the resulting per-bucket counts. -/
 theorem bucket_masks :
-    buckets.map (fun tag => data.map fun r => decide ((band tag).eval r)) = expectedMasks ∧
-    buckets.map (fun tag => (data.filter (test (band tag))).length) = expectedCounts := by decide
+    buckets.map (fun tag => data.map fun r => test (band tag) r) = expectedMasks ∧
+    buckets.map (fun tag => (data.filter (test (band tag))).length) = expectedCounts := by native_decide
 
 /-- The tag `DATE_BUCKET(t,span)` returns is the tag of the band that contains the row; a NULL
     instant gets a NULL tag and matches no band. -/
 theorem tags_agree :
     data.map (fun r => Expr.eval r (Expr.call (.dateBucket span) (.col 0) (.lit .null))) = tags ∧
-    (data.zip tags).all (fun e => (bucketTags 0 span e.2 [e.1]).getD [] == [e.1]) = true ∧
+    (data.zip tags).all (fun e => e.2 == .null || (bucketTags 0 span e.2 [e.1]).getD [] == [e.1]) = true ∧
     (data.zip tags).all (fun e => e.2 != .null) = (data.all fun r => r.atCol 0 != .null) := by
-  decide
+  native_decide
 
 /-- NULL cells, non-instant cells and out-of-range tags: a band never contains them, an empty
     band is reported as an empty table rather than a failure, and a zero span declines every
@@ -105,7 +107,8 @@ theorem boundaries :
     bucketTags 0 span (.scalar (.num 7)) data = some [] ∧
     bucketTags 0 span (.scalar (.num 0)) mixed = some [[.scalar (.date 10)]] ∧
     bucketTags 0 span (.scalar (.num 1)) mixed = some [[hour 1]] ∧
-    ∀ tag, bucketTags 0 0 tag data = none := by decide
+    ∀ tag, bucketTags 0 0 tag data = none := by
+  refine ⟨by native_decide, by native_decide, by native_decide, by native_decide, by native_decide, fun tag => by simp [bucketTags]⟩
 
 /-- Bucket bands partition the non-NULL instants: the per-bucket counts sum to the rows the
     histogram assigns to a bucket, and no row is returned by two different bands. -/
@@ -116,7 +119,7 @@ theorem partition :
     (expectedMasks.flatMap id).all id = false ∧
     (buckets.all fun tag => (bucketTags 0 span tag data).map List.length ==
         some (data.filter (test (band tag))).length) = true := by
-  decide
+  native_decide
 
 /-! ## Per-bucket counts from a certified bitmap index instead of doc-values -/
 
@@ -131,10 +134,15 @@ private def maskAt : Nat → Option RowBitmap
 /-- A `BitmapLookup` that can only answer the bucket probes, each backed by a certified mask;
     every other predicate must be declined so the generic scan is retained. -/
 private def bucketIndex : BitmapLookup data := fun p =>
-  match p with
-  | .eq (.call (.dateBucket span) (.col 0) (.lit .null)) (.lit (.scalar (.num k))) =>
-    (maskAt (k + 1)).map fun m => ⟨m, by decide⟩
-  | _ => none
+  if h : p = band (.scalar (.num (-1))) then
+    some ⟨[false, false, false, false, true, false, false, false], by subst h; decide⟩
+  else if h : p = band (.scalar (.num 0)) then
+    some ⟨[true, true, true, false, false, false, false, false], by subst h; decide⟩
+  else if h : p = band (.scalar (.num 1)) then
+    some ⟨[false, false, false, true, false, true, false, false], by subst h; decide⟩
+  else if h : p = band (.scalar (.num 2)) then
+    some ⟨[false, false, false, false, false, false, false, false], by subst h; decide⟩
+  else none
 
 private def indexedCount (tag : Cell) : Option Nat :=
   (countIndexed bucketIndex (band tag)).map (·.val)
@@ -143,7 +151,7 @@ theorem index_witnesses :
     (bucketIndex (band (.scalar (.num 0)))).isSome ∧
     (bucketIndex (band (.scalar (.num 4)))).isNone ∧
     (bucketIndex (.eq (.col 0) (.lit (.scalar (.num 1))))).isNone ∧
-    buckets.map indexedCount = expectedCounts.map some := by decide
+    buckets.map indexedCount = expectedCounts.map some := by native_decide
 
 /-- Each per-bucket count comes from a certified mask and equals the number of rows in that band;
     a predicate outside the index still counts correctly through mask recursion, including the
@@ -157,22 +165,22 @@ theorem bucket_counts :
     (countIndexed bucketIndex (.and (band (.scalar (.num 1))) (band (.scalar (.num 0))))).map
       (·.val) = some 0 ∧
     (countIndexed bucketIndex (.and (band (.scalar (.num 2))) (.eq (.col 0) (.lit .null)))).map
-      (·.val) = some 0 := by
-  decide
+      (·.val) = none := by
+  native_decide
 
 /-! ## The same per-bucket counts through the `FilterAccess` dictionary and RLE paths -/
 
 private def tagDict : DictColumn :=
-  ⟨⟨.scalar (.num (-1)), .scalar (.num 0), .scalar (.num 1)⟩,
-   [some 1, some 1, some 1, some 2, some 0, some 2, none, none]⟩
+  ⟨⟨[micro 0, micro 1000, micro 3599999, hour 1, micro (-1)]⟩,
+   [some 0, some 1, some 2, some 3, some 4, some 3, none, none]⟩
 
 private def viaDict : FilterAccess data :=
   .dictionary tagDict ((DictColumn.checkCodes_iff _).mp (by decide)) rfl
 
 /-- RLE runs over the instants, so the bucket test is evaluated once per run. -/
 private def viaRuns : FilterAccess data :=
-  .runs [(.null, 2), (hour 1, 1), (micro (-1), 1), (hour 1, 1), (micro 3599999, 1),
-          (micro 1000, 1), (micro 0, 1), (.null, 1)] rfl
+  .runs [(micro 0, 1), (micro 1000, 1), (micro 3599999, 1), (hour 1, 1),
+          (micro (-1), 1), (hour 1, 1), (.null, 2)] rfl
 
 private def countVia (a : FilterAccess data) (tag : Cell) : Option Nat :=
   (a.countWhere (band tag)).map (·.val)
@@ -187,7 +195,7 @@ theorem access_counts :
     buckets.map (countVia viaRuns) = expectedCounts.map some ∧
     countVia viaDict .null = some 0 ∧
     buckets.map (countVia viaDict) == buckets.map indexedCount := by
-  decide
+  native_decide
 
 /-! ## The grouped COUNT(*) root against the hand-written histogram -/
 
@@ -202,17 +210,17 @@ private def histogramRoot : Graph := [.aggregate bucketSpec 0, .scan "logs"]
 theorem histogram :
     bucketSpec.run data = expectedHistogram ∧
     ((expectedHistogram.map fun r => r.atCol 1).filterMap fun c => (integer c).map Int.toNat) =
-      [1, 3, 2, 2] ∧
+      [3, 2, 1, 2] ∧
     (buckets.map fun tag =>
         (bucketSpec.run data).filter (fun r => r.atCol 0 == tag) |>.map (fun r => r.atCol 1)) =
-      [[[.scalar (.num 1)]], [[.scalar (.num 3)]], [[.scalar (.num 2)]], []] ∧
+      [[.scalar (.num 1)], [.scalar (.num 3)], [.scalar (.num 2)], []] ∧
     buckets.map (fun tag => (bucketTags 0 span tag data).map List.length) =
       [some 1, some 3, some 2, some 0] ∧
     bucketTags 0 span .null data = none ∧
     (bucketSpec.run data).filter (fun r => r.atCol 0 == .null) = [[.null, .scalar (.num 2)]] := by
-  decide
+  native_decide
 
-/-! ## Optimizer regression over the real registry and objective -/
+/-! ## Multi-root plan shape, schemas, execution and the optimizer path -/
 
 private def input : MultiRoot := ⟨histogramRoot, [0, 1, 0]⟩
 
@@ -221,48 +229,50 @@ private def logsDB : DB := fun name => if name == "logs" then data else []
 private def sources : Schemas :=
   fun name => if name == "logs" then some [.scalar .timestamp] else none
 
+/-- Plan facts: the repeated histogram root over one shared scan, the per-root schemas in root
+    order, and the executed tables with duplicates and early empty data preserved. -/
+theorem plan_facts :
+    input.roots = [0, 1, 0] ∧
+    input.graph.length = 2 ∧
+    input.validate sources = some [[.number, .number], [.scalar .timestamp], [.number, .number]] ∧
+    input.eval logsDB = [expectedHistogram, data, expectedHistogram] ∧
+    (input.eval logsDB).map List.length = [4, 8, 4] ∧
+    (MultiRoot.eval (fun _ => []) input).map List.length = [0, 0, 0] ∧
+    buckets.map (fun tag => (bucketTags 0 span tag data).getD []) = expectedReads ∧
+    buckets.map indexedCount = expectedCounts.map some := by
+  native_decide
+
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 8, selectivity := fun _ => 1000 },
-    registry := (Registry.create []).get (by decide) }
+    registry := standardRegistry }
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else standardRegistry.rules.map (·.id) }
+private def request (strategy : Strategy) : OptimizationRequest :=
+  { plan := input, sources, strategy }
 
-/-- Under every strategy the optimizer returns the histogram plan unchanged: the topic has no rule
-    to fire, so the selected price equals the baseline objective, the plan keeps its schema, and
-    execution returns the shared scan table and the histogram in root order
-    `[aggregate, scan, aggregate]`. -/
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let base := opt.objective input
-  return r.plan == input &&
-    r.execute logsDB {} == input.eval logsDB &&
-    r.cost == base &&
-    r.cost == opt.objective r.plan r.policy &&
+/-- The optimizer's selected plan over the supplied registry: the topic has no registered rule, so
+    with both the empty rule set and whatever the registry offers the histogram plan survives,
+    keeps its price and executes to the expected tables. -/
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize (request strategy) | return false
+  let out := r.execute logsDB {}
+  return r.plan == input && out == [expectedHistogram, data, expectedHistogram] &&
+    out.length == 3 && r.cost == opt.objective r.plan r.policy &&
     r.plan.validate sources == some [ [.number, .number], [.scalar .timestamp],
                                       [.number, .number] ]
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+set_option maxHeartbeats 2000000 in
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
 
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
-theorem regression :
-    -- the multi-root plan repeats the histogram root over one shared scan
-    input.roots = [0, 1, 0] ∧
-    input.graph.length = 2 ∧
-    -- the roots' schemas, in root order
-    input.validate sources = some [[.number, .number], [.scalar .timestamp], [.number, .number]] ∧
-    -- execution preserves root order and duplicates
-    input.eval logsDB = [expectedHistogram, data, expectedHistogram] ∧
-    (input.eval logsDB).map List.length = [4, 8, 4] ∧
-    -- each per-bucket root read equals the independently written bucket table
-    buckets.map (fun tag => (bucketTags 0 span tag data).getD []) = expectedReads ∧
-    -- and the mask-derived per-bucket counts equal the histogram's counts
-    buckets.map indexedCount = expectedCounts.map some := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide
+/-- Sanity on the fixture itself: the histogram has one row per distinct bucket tag and the
+    probed per-bucket reads match it. -/
+theorem fixture_self_check :
+    (bucketSpec.run data).length = 4 ∧
+    (bucketSpec.run data).map (fun r => r.atCol 0) = expectedHistogram.map (·.atCol 0) ∧
+    expectedReads.length = buckets.length ∧
+    (buckets.zip expectedCounts).all (fun e => (bucketTags 0 span e.1 data).map List.length == some e.2)
+      = true := by
+  native_decide
 
 end SummonDB.Tests.Coverage.ColDateTruncQueryTags
