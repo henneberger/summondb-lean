@@ -134,20 +134,20 @@ theorem DictColumn.checkCodes_iff (dc : DictColumn) :
 def DictColumn.decodeAll (dc : DictColumn) : List Cell :=
   dc.codes.map dc.codec.decodeOpt
 
-/-- Dictionary-level filter evaluation (`col.dict-filter`):
+/-- Dictionary-level expression evaluation (`col.dict-filter`):
 evaluates `f` once per dictionary entry and once for `.null`, then maps codes
 through the resulting boolean lookup table without decoding rows. -/
-def DictColumn.filterMask (dc : DictColumn) (f : Cell → Bool) : List Bool :=
+def DictColumn.mapCodes {α : Type} (dc : DictColumn) (f : Cell → α) : List α :=
   let dictMask := dc.codec.entries.map f
   let nullMatch := f .null
   dc.codes.map fun
     | none => nullMatch
     | some k => dictMask[k]?.getD nullMatch
 
-theorem DictColumn.filterMask_eq_map (dc : DictColumn) (f : Cell → Bool)
+theorem DictColumn.mapCodes_eq_map {α : Type} (dc : DictColumn) (f : Cell → α)
     (hvalid : dc.ValidCodes) :
-    dc.filterMask f = dc.decodeAll.map f := by
-  unfold filterMask decodeAll
+    dc.mapCodes f = dc.decodeAll.map f := by
+  unfold mapCodes decodeAll
   rw [List.map_map]
   apply List.map_congr_left
   intro c hc
@@ -159,6 +159,12 @@ theorem DictColumn.filterMask_eq_map (dc : DictColumn) (f : Cell → Bool)
     simp only [Function.comp_apply, DictCodec.decodeOpt, DictCodec.decode]
     rw [List.getElem?_eq_getElem hk, List.getElem?_eq_getElem hk', List.getElem_map]
     rfl
+
+abbrev DictColumn.filterMask (dc : DictColumn) (f : Cell → Bool) := dc.mapCodes f
+
+theorem DictColumn.filterMask_eq_map (dc : DictColumn) (f : Cell → Bool)
+    (hvalid : dc.ValidCodes) : dc.filterMask f = dc.decodeAll.map f :=
+  dc.mapCodes_eq_map f hvalid
 
 /-- Dictionary-code count (`col.dict-agg`, `col.term-dict-facet-pushdown`):
 counts occurrences of code `some k` directly on integer codes before decoding. -/

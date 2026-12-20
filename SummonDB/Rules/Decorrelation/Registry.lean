@@ -1,3 +1,4 @@
+import SummonDB.Rules.Decorrelation.Loose
 import SummonDB.Rules.Decorrelation.Domain
 import SummonDB.Rules.Decorrelation.Strategies
 import SummonDB.Rules.Decorrelation.Semi
@@ -26,6 +27,10 @@ def decorrelationRules : List Rule :=
    .ofExpansion ⟨"subq.sj-materialization", "decorrelation", [.explore], 32,
      fun | .join .semi .. => true | _ => false⟩ semiMaterialize,
    .ofExpansion ⟨"subq.in-to-exists", "decorrelation", [.explore], 33,
-     fun | .join .semi .. => true | _ => false⟩ semiApply]
+     fun | .join .semi .. => true | _ => false⟩ semiApply,
+   .ofExpansion ⟨"subq.delim-elim", "decorrelation", [.explore], 34,
+     fun | .join .semi .. | .join .anti .. => true | _ => false⟩ eliminateDomainRule,
+   .ofExpansion ⟨"subq.sj-loosescan", "decorrelation", [.explore], 35,
+     fun | .join .semi .. => true | _ => false⟩ looseSemiRule]
 
 end SummonDB.Rules.Decorrelation

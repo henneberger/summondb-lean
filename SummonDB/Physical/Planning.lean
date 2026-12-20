@@ -1,7 +1,7 @@
 import SummonDB.Cost.Accounting.Policy
 import SummonDB.Metadata.Schema
 import SummonDB.Metadata.Cache.Plan
-import SummonDB.Physical.Join
+import SummonDB.Physical.Join.Kinds
 
 namespace SummonDB.Physical
 open DAG
@@ -18,7 +18,8 @@ def Policy.widthAt (policy : Policy) (offset : Nat) : Option Nat :=
 private def eligibleWith (estimates : List Cost.ResourceEstimate)
     (cap : Option Nat) (schemaAt : Nat → Option Schema) (m : MultiRoot) : List (Nat × Nat) :=
   m.graph.zipIdx.filterMap fun
-    | (.join .inner p i j, offset) => do
+    | (.join kind p i j, offset) => do
+      guard (supportsEquiHash kind)
       let left ← schemaAt (offset + 1 + i)
       let build := (read estimates (offset + 1 + j)).rows
       guard ((extractEquiSpec left.length p).eligible && cap.all (build ≤ ·))
@@ -128,8 +129,8 @@ theorem policyPath_complete (eligible : List (Nat × Nat)) (cap : Option Nat)
 private def charge (w : Weights) (sz : Cost.RowSizing) (policy : Policy) : Cost.Charge :=
   fun offset n get e =>
     match policy.widthAt offset, n with
-    | some width, .join .inner p i j =>
-      innerJoinResources w sz (get i).rows (get j).rows p (.hashIndex (extractEquiSpec width p)) e.rows
+    | some width, .join kind p i j =>
+      equiJoinResources w sz kind (get i).rows (get j).rows p (.hashIndex (extractEquiSpec width p)) e.rows
     | _, _ => e.resources
 
 def resources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :
@@ -170,16 +171,16 @@ theorem realize_build_le (spec : EquiJoinSpec) (idx : Option EquiIndex)
   split_ifs at h
   simp_all
 
-private def probe (index : IndexProvider) (cap : Option Nat) (width : Nat)
+private def probe (kind : JoinKind) (index : IndexProvider) (cap : Option Nat) (width : Nat)
     (p : Pred) (left right : Table) : Table :=
   let idx := (index right).map Subtype.val
-  execInnerJoin (realize (extractEquiSpec width p) idx cap right.length) idx p left right
+  execEquiJoin kind (realize (extractEquiSpec width p) idx cap right.length) idx p left right
 
-private theorem probe_correct (index : IndexProvider) (cap : Option Nat) (width : Nat)
+private theorem probe_correct (kind : JoinKind) (index : IndexProvider) (cap : Option Nat) (width : Nat)
     (p : Pred) (left right : Table) :
-    probe index cap width p left right = joinRows .inner p left right := by
+    probe kind index cap width p left right = joinRows kind p left right := by
   unfold probe
-  apply execInnerJoin_correct width
+  apply execEquiJoin_correct kind width
   · intro idx h
     obtain ⟨sub, _, rfl⟩ := Option.map_eq_some_iff.mp h
     exact sub.property
@@ -189,7 +190,7 @@ private theorem probe_correct (index : IndexProvider) (cap : Option Nat) (width 
 def runNodeWithIndex (index : IndexProvider) (policy : Policy) (offset : Nat)
     (db : DB) (get : Nat → Table) (n : Node) : Table :=
   match policy.widthAt offset, n with
-  | some width, .join .inner p i j => probe index policy.maxBuildRows width p (get i) (get j)
+  | some width, .join kind p i j => probe kind index policy.maxBuildRows width p (get i) (get j)
   | _, _ => n.exec db get
 
 theorem runNodeWithIndex_correct (index : IndexProvider) (policy : Policy) (offset : Nat)
@@ -197,7 +198,7 @@ theorem runNodeWithIndex_correct (index : IndexProvider) (policy : Policy) (offs
     runNodeWithIndex index policy offset db get n = n.exec db get := by
   unfold runNodeWithIndex
   split
-  · exact probe_correct _ _ _ _ _ _
+  · exact probe_correct _ _ _ _ _ _ _
   · rfl
 
 def runNode := runNodeWithIndex (fun _ => none)

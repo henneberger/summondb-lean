@@ -1,3 +1,12 @@
+import SummonDB.Tests.Integration.Topics.TopFetch
+import SummonDB.Tests.Integration.Topics.EdgeBind
+import SummonDB.Tests.Integration.Topics.PushExpr
+import SummonDB.Tests.Integration.Topics.UnionReuse
+import SummonDB.Tests.Integration.Topics.ConstantAnti
+import SummonDB.Tests.Integration.Topics.Optional
+import SummonDB.Tests.Integration.Topics.JoinWidth
+import SummonDB.Tests.Integration.Topics.Inequality
+import SummonDB.Tests.Integration.Topics.CountLimit
 import SummonDB.Tests.Integration.Topics.Exclusion
 import SummonDB.Tests.Integration.Topics.Self
 import SummonDB.Tests.Integration.Topics.Literals
@@ -83,22 +92,16 @@ private def witnesses : List (String × Graph) :=
    ("setop.factor-union", [.union true 0 1, .project [double] 1, .project [double] 1,
      .scan "items", .scan "right"])]
 
-#guard checkWitness ShuffleWitness
+private def topicWitnesses : List Witness :=
+  [ShuffleWitness, FlattenWitness, PruneWitness, CycleWitness, LiteralsWitness, SelfWitness,
+   ExclusionWitness, CountLimitWitness, InequalityWitness, JoinWidthWitness, OptionalWitness,
+   ConstantAntiWitness, UnionReuseWitness, PushExprWitness, EdgeBindWitness, TopFetchWitness]
 
-#guard checkWitness FlattenWitness
-
-#guard checkWitness PruneWitness
-
-#guard checkWitness CycleWitness
-
-#guard checkWitness LiteralsWitness
-
-#guard checkWitness SelfWitness
-
-#guard checkWitness ExclusionWitness
+#guard topicWitnesses.all checkWitness
 
 def allWitnesses : List Witness :=
-  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++ relational ++ analytical ++ recursiveCases ++ [ExclusionWitness] ++ [SelfWitness] ++ [LiteralsWitness] ++ [CycleWitness] ++ [PruneWitness] ++ [FlattenWitness] ++ [ShuffleWitness]
+  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++
+    relational ++ analytical ++ recursiveCases ++ topicWitnesses
 
 #guard allWitnesses.length == standardRegistry.rules.length
 #guard standardRegistry.rules.all fun r => allWitnesses.any (·.id == r.id)

@@ -46,6 +46,11 @@ def relational : List Witness :=
      [.join .semi eq02 0 1, lhsNode, lhsNode], roots := [0,2,0]},
    {id := "subq.in-to-exists", graph :=
      [.join .semi eq02 0 1, lhsNode, rhsNode], roots := [0,2,0]},
+   {id := "subq.delim-elim", graph :=
+     [.join .semi eq02 2 0, .join .semi (predSwapSides 2 2 eq02) 2 0,
+      .union false 0 0, lhsNode, rhsNode], roots := [0,2,0]},
+   {id := "subq.sj-loosescan", graph :=
+     [.join .semi eq02 0 1, lhsNode, .values [.number] [[1],[1],[.null],[2]]]},
    {id := "order.bushy", graph := chainInnerGraph},
    {id := "order.outer-reorder", graph := semiChainGraph},
    {id := "order.semi-right-comm", graph := semiRightInnerGraph},
@@ -97,6 +102,11 @@ private def additional : List Witness :=
 #guard (filterThroughGrouping.match? (.gt (.col 1) (.lit 1))
   (.aggregate {keys := [.col 0], calls := [{fn := .count}]} 0)).isNone
 
+#guard !checkWitness {id := "subq.sj-loosescan", graph :=
+  [.join .semi eq02 0 1, lhsNode, rhsNode]}
+#guard !checkWitness {id := "subq.delim-elim", graph :=
+  [.join .semi eq02 2 0, .join .semi (predSwapSides 2 2 eq02) 2 0,
+   .union false 1 1, lhsNode, rhsNode]}
 #guard !checkWitness {id := "subq.magic-decorrelate", graph :=
   [.correlate .anti eq02 (some 0) 0 1, lhsNode, rhsNode]}
 #guard !checkWitness {id := "subq.corr-in-lateral", graph :=

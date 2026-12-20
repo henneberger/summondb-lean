@@ -1,3 +1,12 @@
+import SummonDB.Rules.Access.TopFetch
+import SummonDB.Rules.Graph.EdgeBind
+import SummonDB.Rules.Projection.PushExpr
+import SummonDB.Rules.Materialization.UnionReuse
+import SummonDB.Rules.Stream.ConstantAnti
+import SummonDB.Rules.Graph.Optional
+import SummonDB.Rules.Stream.JoinWidth
+import SummonDB.Rules.Stream.Inequality
+import SummonDB.Rules.Graph.CountLimit
 import SummonDB.Rules.Predicate.Membership
 import SummonDB.Rules.Access.Exclusion
 import SummonDB.Rules.Join.Self
@@ -34,8 +43,12 @@ def standardRules : List Rule :=
     Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
     setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++
     recursionExtendedRules ++ Rules.Graph.graphRules ++ storageRules ++ streamCandidateRules
-    ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule, LiteralsTopicRule, SelfTopicRule, ExclusionTopicRule]
+    ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule,
+      LiteralsTopicRule, SelfTopicRule, ExclusionTopicRule, CountLimitTopicRule,
+      InequalityTopicRule, JoinWidthTopicRule, OptionalTopicRule, ConstantAntiTopicRule,
+      UnionReuseTopicRule, PushExprTopicRule, EdgeBindTopicRule, TopFetchTopicRule]
 
+set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 def standardRegistry : Registry :=
   (Registry.create standardRules).get (by decide)

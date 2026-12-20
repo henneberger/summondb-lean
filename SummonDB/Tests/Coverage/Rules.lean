@@ -105,6 +105,14 @@ private def scheduledCases : List (String × String × String) :=
    ("access.constraint-exclusion", "access.constraint-exclusion", "Filter literal union branches using certified value bounds"),
    ("expr.in-list", "expr.in-list", "Small literal semijoin to disjunction, including repeated NULLs"),
    ("expr.or-to-saop", "expr.or-to-saop", "OR of single-column equalities to existential membership against VALUES"),
+   ("graph.limit-before-count", "graph.limit-before-count", "Hoist a constant projection above a bounded count threshold"),
+   ("stream.eq-class-neq-dedup", "stream.eq-class-neq-dedup", "Drop duplicate negated equalities under sibling join equalities"),
+   ("stream.join-state-prune", "stream.join-state-prune", "Narrow existence join inputs to referenced columns"),
+   ("graph.optional-traverse-fuse", "graph.optional-traverse-fuse", "Fuse optional traversal across disjoint seed positions preserving padded rows"),
+   ("stream.const-anti-join-count", "stream.const-anti-join-count", "Uncorrelated existence via global count"),
+   ("mat.scan-reuse-union", "mat.scan-reuse-union", "Reuse narrowed projection under UNION ALL"),
+   ("proj.expr-pushdown", "proj.expr-pushdown", "Precompute left-only join output"),
+   ("graph.edge-bind-elide", "graph.edge-bind-elide", "Remove unused edge columns"),
    ("graph.bfs-depth-reuse", "graph.bfs-depth-reuse", "Reuse bounded distinct traversal"),
    ("access.prewhere-pushdown", "access.prewhere-split", "Stage conjunctive scan filters")]
 

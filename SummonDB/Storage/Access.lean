@@ -1,3 +1,4 @@
+import SummonDB.Storage.Partition
 import SummonDB.Storage.RowIds
 import SummonDB.Storage.Columnar.Capability
 import SummonDB.Storage.Encoding.Dictionary
@@ -30,6 +31,8 @@ def lookupMask {rows : Table} (index : BitmapLookup rows) (p : Pred) :
 def unaryRows (cells : List Cell) : Table := cells.map (fun c => [c])
 
 inductive FilterAccess (rows : Table) where
+  | partialKey (idx : PartialIndex rows)
+  | partitions (ps : List Partition) (covers : ps.flatMap (·.summary.rows) = rows)
   | postings (pages : List PostingPage) (covers : pages.flatMap PostingPage.rows = rows)
   | dictionary (dc : DictColumn) (valid : dc.ValidCodes) (covers : unaryRows dc.decodeAll = rows)
   | runs (rs : RleColumn) (covers : unaryRows (RleColumn.expand rs) = rows)
@@ -39,6 +42,10 @@ inductive FilterAccess (rows : Table) where
 
 def FilterAccess.selectRows {rows : Table} (a : FilterAccess rows) (p : Pred) : Table :=
   match a with
+  | .partialKey idx => match idx.probe p with
+    | some hit => hit.val
+    | none => rows.filter (test p)
+  | .partitions ps _ => ps.flatMap (·.scan p)
   | .postings pages _ => pages.flatMap (·.scan p)
   | .dictionary dc _ _ => applyBitmap (dc.filterMask (fun c => test p [c])) rows
   | .runs rs _ => unaryRows (RleColumn.expand (RleColumn.rleFilter (fun c => test p [c]) rs))
@@ -53,6 +60,14 @@ def FilterAccess.selectRows {rows : Table} (a : FilterAccess rows) (p : Pred) : 
 theorem FilterAccess.correct {rows : Table} (a : FilterAccess rows) (p : Pred) :
     a.selectRows p = rows.filter (test p) := by
   cases a with
+  | partialKey idx =>
+    simp only [selectRows]
+    split
+    · next hit _ => exact hit.property
+    · rfl
+  | partitions ps covers =>
+    subst rows
+    simp only [selectRows, Partition.scan_correct, List.filter_flatMap]
   | postings pages covers =>
     subst rows
     simp only [selectRows, PostingPage.scan_correct, List.filter_flatMap]
@@ -109,7 +124,7 @@ def FilterAccess.countWhere {rows : Table} (access : FilterAccess rows) (p : Pre
       rw [← covers, RleColumn.logicalLength_eq, RleColumn.rleFilter_expand]
       simp [unaryRows, List.filter_map, Function.comp_def]⟩
   | .indexed lookup => countIndexed lookup p
-  | .live .. => none
+  | .live .. | .partialKey .. | .partitions .. => none
 
 def countFromIndex (encoded : (t : Table) → Option (FilterAccess t)) (spec : Grouping)
     (rows : Table) : Option { t : Table // t = spec.run rows } :=

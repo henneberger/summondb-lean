@@ -9,13 +9,13 @@ private def p : Pred := .gt (.col 0) (.lit 2)
 private def q : Pred := .isNull (.col 0)
 
 private def exercise (n : Node) (backend : Execution) (data : Table := rows)
-    (disabled : List String := []) : Bool := Id.run do
+    (disabled : List String := []) (schema : Schema := [.number]) : Bool := Id.run do
   let m : MultiRoot := ⟨[n, .scan "t"], [0,1,0]⟩
   let o : Optimizer := {stats := {rows := fun _ => 4, selectivity := fun _ => 1000}}
-  let req : OptimizationRequest := {plan := m, disabled, sources := fun _ => some [.number], strategy := .bounded 2}
+  let req : OptimizationRequest := {plan := m, disabled, sources := fun _ => some schema, strategy := .bounded 2}
   let some r := o.optimize req | return false
   let base : DB := fun _ => data
-  let missing : DB := fun _ => [[10], [.null]]
+  let missing : DB := fun _ => [List.replicate schema.length .null]
   return r.plan == m && r.execute base backend == m.eval base && r.execute base {} == m.eval base &&
     r.execute missing backend == m.eval missing
 
@@ -147,6 +147,52 @@ private def byOrder : Execution where
 open SummonDB.Tests.Storage.Columnar in
 #guard checkWitness {id := "storage.prewhere-order", graph := prewhereWitness.graph,
                      roots := prewhereWitness.roots, sources := storageSources, db := storageDB}
+
+private def pointBackend (t : Table) (cols : List Nat) : Execution where
+  index data := if h : t = data then
+    some ⟨Physical.EquiIndex.build cols t, by rw [← h]; exact Physical.EquiIndex.build_matches cols t⟩
+    else none
+
+private def pairData : Table := [[1,3],[5,3],[5,3],[.null,3],[5,1]]
+private def pairPred : Pred := .and five (.eq (.col 1) (.lit 3))
+
+#guard (pointProbe _ (Physical.EquiIndex.build_matches [0,1] pairData) pairPred).map (·.val) ==
+    some [[5,3],[5,3]]
+#guard (pointProbe _ (Physical.EquiIndex.build_matches [1,0] pairData) pairPred).isNone
+#guard exercise (.filter five 0) (pointBackend rows [0])
+#guard exercise (.filter pairPred 0) (pointBackend pairData [0,1]) pairData
+  ["access.prewhere-split"] [.number, .number]
+#guard exercise (.filter pairPred 0) (pointBackend pairData [1,0]) pairData
+  ["access.prewhere-split"] [.number, .number]
+
+private def partialIdx : PartialIndex rows :=
+  ⟨residual, _, Physical.EquiIndex.build_matches [0] (rows.filter (test residual))⟩
+#guard (partialIdx.probe (.and residual five)).map (·.val) == some [[5],[5]]
+#guard (partialIdx.probe five).isNone
+#guard exercise (.filter (.and residual five) 0) (encoded (.partialKey partialIdx)) rows
+  ["scalar.normalize", "access.prewhere-split", "storage.prewhere-order"]
+#guard exercise (.filter five 0) (encoded (.partialKey partialIdx))
+
+private def partA : Partition :=
+  ⟨Segment.ofRows [[1]] [0], Segment.ofRows_valid _ _,
+   [Segment.ofRows [[1]] [0]], rfl, by simp [Segment.ofRows_valid], none⟩
+private def partB : Partition :=
+  ⟨Segment.ofRows [[5],[5],[.null]] [0], Segment.ofRows_valid _ _,
+   [Segment.ofRows [[5],[5]] [0], Segment.ofRows [[.null]] [0]], rfl,
+   by simp [Segment.ofRows_valid], none⟩
+#guard decideSegment partA.summary p == .skip
+#guard partB.groups.map (fun s => decideSegment s p) == [.acceptAll,.skip]
+#guard exercise (.filter p 0) (encoded (.partitions [partA,partB] rfl))
+
+private def sharedCond : Pred := .notDistinct (.col 0) (.col 1)
+#guard (sharedJoin viaDict.encoded rows rows).map (·.val) ==
+    some [[1,1],[5,5],[5,5],[5,5],[5,5],[.null,.null]]
+#guard (sharedJoin viaRle.encoded rows rows).isNone
+#guard exercise (.join .inner sharedCond 0 0) viaDict
+#guard (dictGroup viaDict.encoded (byCode true) rows).map (·.val) == some [[1,1],[5,2],[.null,1]]
+#guard (dictGroup viaDict.encoded (byCode false) rows).map (·.val) == some [[1],[5],[.null]]
+#guard exercise (.aggregate (byCode true) 0) viaDict
+#guard exercise (.aggregate (byCode false) 0) viaDict
 
 def storageTopics : List (String × String) :=
   [("access.bitmap", "Compose certified predicate masks with AND and OR while preserving positions"),
