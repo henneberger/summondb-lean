@@ -1,11 +1,32 @@
 import SummonDB.Rewrite.Registry.Core
+import SummonDB.DAG.References
 import SummonDB.Rules.Graph.Reachability
 import SummonDB.Rules.Graph.Pruning
 import SummonDB.Rules.Graph.BoundedReuse
 import SummonDB.Rules.Graph.Anchor
+import SummonDB.Rules.Graph.Patterns
+import SummonDB.Rules.Graph.Boundary
+import SummonDB.Rules.Graph.Postings
 
 namespace SummonDB.Rules.Graph
 open SummonDB.DAG
+
+/-- Only fuse a private intermediate closure. A shared result is an opportunity
+for BFS reuse, and folding it back would undo that choice in every HEP round. -/
+private def privateClosure : Rule where
+  id := "rec.semi-naive"
+  family := "recursion"
+  phases := [.explore]
+  priority := 42
+  accepts := fun | .repeatUnion s .. => !s.all | _ => false
+  generate p := p.dag.graph.zipIdx.filterMap fun (n, idx) =>
+    match n with
+    | .repeatUnion s seed _ =>
+      if !s.all && p.dag.refCount (idx+1+seed) == 1 then
+        Alternative.fromPass p (Traversal.semiNaive.toPass "rec.semi-naive"
+          (some (p.dag.graph.length - (idx+1))))
+      else none
+    | _ => none
 
 def graphRules : List Rule :=
   [.ofExpansion ⟨"graph.transition-prune", "graph", [.normalize, .explore], 33,
@@ -25,7 +46,46 @@ def graphRules : List Rule :=
      Anchor.redundantLabelCheckRule,
    .ofExpansion ⟨"graph.edge-multiplicity-collapse", "graph", cleanupPhases, 39,
      fun | .repeatUnion spec .. => !spec.all | _ => false⟩
-     BoundedReuse.distinctEdgesRule]
+     BoundedReuse.distinctEdgesRule,
+   .ofExpansion ⟨"rec.reach", "recursion", [.explore], 40,
+     fun | .join .semi .. | .join .anti .. => true | _ => false⟩ Traversal.reach,
+   .ofExpansion ⟨"rec.distinct", "recursion", [.explore], 41,
+     fun | .repeatUnion s .. => !s.all | _ => false⟩ Traversal.distinctSeed,
+   privateClosure,
+   .ofExpansion ⟨"graph.varlength-prune", "graph", [.explore], 43,
+     fun | .union false .. => true | _ => false⟩ Traversal.pruneUnion,
+   .ofExpansion ⟨"graph.cypher-to-sql", "graph", [.explore], 44,
+     fun | .repeatUnion s .. => s.all && s.limit == 2 | _ => false⟩ Traversal.lowerTwo,
+   .ofExpansion ⟨"graph.qpp-to-varexpand", "graph", [.explore], 45,
+     fun | .union false .. => true | _ => false⟩ Patterns.quantified,
+   .ofExpansion ⟨"graph.expand-into", "graph", [.explore], 46,
+     fun | .project .. => true | _ => false⟩ Patterns.expandInto,
+   .ofExpansion ⟨"graph.optional-elim", "graph", [.explore], 47,
+     fun | .project .. => true | _ => false⟩ Patterns.optionalElim,
+   .ofExpansion ⟨"graph.cartesian-to-join", "graph", [.explore], 48,
+     fun | .calc (.eq (.col _) (.col _)) .. => true | _ => false⟩ Patterns.cartesian,
+   .ofExpansion ⟨"graph.expand-order", "graph", [.explore], 49,
+     fun | .join .semi .. => true | _ => false⟩ Patterns.expandOrder,
+   .ofExpansion ⟨"graph.id-seek", "graph", [.explore], 50,
+     fun | .filter (.eq (.col 0) (.lit _)) _ => true | _ => false⟩ Postings.idSeek,
+   .ofExpansion ⟨"graph.anchor", "graph", [.explore], 51,
+     fun | .filter (.and ..) _ => true | _ => false⟩ Postings.anchor,
+   .ofExpansion ⟨"graph.or-leaf", "graph", [.explore], 52,
+     fun | .filter (.or ..) _ => true | _ => false⟩ (Postings.unionSeek false),
+   .ofExpansion ⟨"graph.multi-label-scan", "graph", [.explore], 53,
+     fun | .filter (.or ..) _ => true | _ => false⟩ (Postings.unionSeek true),
+   .ofExpansion ⟨"graph.count-store", "graph", [.explore], 54,
+     fun | .aggregate agg _ => isGlobalUnfilteredCount agg | _ => false⟩ Postings.countStore,
+   .ofExpansion ⟨"graph.cartesian-index-seek", "graph", [.explore], 55,
+     fun | .filter (.eq (.col 0) (.col 1)) _ => true | _ => false⟩ Postings.cartesianSeek,
+   .ofExpansion ⟨"graph.degree-lookup", "graph", [.explore], 56,
+     fun | .aggregate agg _ => isGlobalUnfilteredCount agg | _ => false⟩ Postings.degree,
+   .ofExpansion ⟨"rec.magic-sets", "recursion", [.explore], 57,
+     fun | .join .semi (.eq (.col _) (.col _)) .. => true | _ => false⟩ Boundary.magicSets,
+   .ofExpansion ⟨"rec.schema-shape-reduce", "recursion", [.explore], 58,
+     fun | .repeatUnion s .. => 1 < s.limit | _ => false⟩ Boundary.schemaReduce,
+   .ofExpansion ⟨"graph.qpp-boundary-predicates", "graph", [.explore], 59,
+     fun | .calc .. => true | _ => false⟩ Boundary.copyBoundary]
 
 /-- Standalone certified registry for the graph specialization fragment. -/
 def graphRegistry : Registry :=

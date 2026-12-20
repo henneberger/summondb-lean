@@ -436,20 +436,16 @@ theorem pred_test_stepInvariant {width : Nat} {proj : List Expr} {p : Pred}
     test p (SummonDB.project proj (a ++ b)) = test p a := by
   simp [test, pred_eval_stepInvariant hp ha]
 
-/-- **Fixed-Point Predicate Pushdown Theorem (`rec.pred-pushdown`)**:
-    When every row in `seed` has width `w`, `spec.project.length = w`, and `p` only references
-    columns `< w` preserved identically by `spec.project`, filtering the output of
-    `spec.run seed links` by `p` is **exact-order equal** to running `spec.run` from
-    `seed.filter (test p)`. Holds for both `all = true` and `all = false`. -/
-theorem Iteration.run_filter_invariant (spec : Iteration) (p : Pred) (w : Nat)
+/-- An invariant observation may depend on an external binding relation. -/
+theorem Iteration.run_filter_stable (spec : Iteration) (P : Row → Bool) (w : Nat)
     (hlen : spec.project.length = w)
-    (hinv : predStepInvariant w spec.project p = true)
+    (hinv : ∀ a b : Row, a.length = w → P (SummonDB.project spec.project (a ++ b)) = P a)
     (seed links : Table) (hseed : ∀ r ∈ seed, r.length = w) :
-    (spec.run seed links).filter (test p) = spec.run (seed.filter (test p)) links := by
+    (spec.run seed links).filter P = spec.run (seed.filter P) links := by
   unfold Iteration.run iterateRows
   have hcomm : ∀ t, (∀ r ∈ t, r.length = w) →
-      (joinRows .inner spec.condition (t.filter (test p)) links).map (SummonDB.project spec.project) =
-        ((joinRows .inner spec.condition t links).map (SummonDB.project spec.project)).filter (test p) := by
+      (joinRows .inner spec.condition (t.filter P) links).map (SummonDB.project spec.project) =
+        ((joinRows .inner spec.condition t links).map (SummonDB.project spec.project)).filter P := by
     intro t ht
     rw [iteration_advance_as_flatMap, iteration_advance_as_flatMap]
     induction t with
@@ -460,22 +456,22 @@ theorem Iteration.run_filter_invariant (spec : Iteration) (p : Pred) (w : Nat)
       simp only [List.filter_cons, List.flatMap_cons, List.filter_append, ← ih has]
       have hmap_filt : ∀ (ys : Table),
           (∀ y ∈ ys, ∃ b, y = a ++ b) →
-          (ys.map (SummonDB.project spec.project)).filter (test p) =
-            if test p a then ys.map (SummonDB.project spec.project) else [] := by
+          (ys.map (SummonDB.project spec.project)).filter P =
+            if P a then ys.map (SummonDB.project spec.project) else [] := by
         intro ys hys
         induction ys with
-        | nil => cases test p a <;> rfl
+        | nil => cases P a <;> rfl
         | cons y ys' ihy =>
           rcases hys y (List.mem_cons_self ..) with ⟨b, rfl⟩
-          have hpa := pred_test_stepInvariant hinv ha (b := b)
+          have hpa := hinv a b ha
           simp only [List.map_cons, List.filter_cons, hpa, ihy (fun z hz => hys z (List.mem_cons_of_mem _ hz))]
-          cases test p a <;> rfl
+          cases P a <;> rfl
       have hys : ∀ y ∈ (links.map (a ++ ·)).filter (test spec.condition), ∃ b, y = a ++ b := by
         intro y hy
         rcases List.mem_map.mp (List.mem_filter.mp hy).1 with ⟨b, _, rfl⟩
         exact ⟨b, rfl⟩
       rw [hmap_filt _ hys]
-      cases hpa : test p a <;> simp
+      cases hpa : P a <;> simp
   have hpres : ∀ t, (∀ r ∈ t, r.length = w) →
       ∀ r ∈ (joinRows .inner spec.condition t links).map (SummonDB.project spec.project), r.length = w := by
     intro t _ r hr
@@ -486,10 +482,23 @@ theorem Iteration.run_filter_invariant (spec : Iteration) (p : Pred) (w : Nat)
     cases hall : spec.all with
     | true => simp [hall] at hr; exact hseed r hr
     | false => simp [hall] at hr; exact hseed r (SetEq.mem_eraseDups.mp hr)
-  rw [iterateRows_go_filter_invariant_typed spec.all _ (test p) (fun r => r.length = w)
+  rw [iterateRows_go_filter_invariant_typed spec.all _ P (fun r => r.length = w)
     (by simp [joinRows]) hpres hcomm spec.limit _ _ hinit_w]
   cases spec.all with
   | true => rfl
   | false => simp [eraseDups_filter]
+
+/-- **Fixed-Point Predicate Pushdown Theorem (`rec.pred-pushdown`)**:
+    When every row in `seed` has width `w`, `spec.project.length = w`, and `p` only references
+    columns `< w` preserved identically by `spec.project`, filtering the output of
+    `spec.run seed links` by `p` is **exact-order equal** to running `spec.run` from
+    `seed.filter (test p)`. Holds for both `all = true` and `all = false`. -/
+theorem Iteration.run_filter_invariant (spec : Iteration) (p : Pred) (w : Nat)
+    (hlen : spec.project.length = w)
+    (hinv : predStepInvariant w spec.project p = true)
+    (seed links : Table) (hseed : ∀ r ∈ seed, r.length = w) :
+    (spec.run seed links).filter (test p) = spec.run (seed.filter (test p)) links := by
+  exact Iteration.run_filter_stable spec (test p) w hlen
+    (fun _ _ ha => pred_test_stepInvariant hinv ha) seed links hseed
 
 end SummonDB.Rules.Recursion

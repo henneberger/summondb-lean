@@ -1,3 +1,5 @@
+import SummonDB.Tests.Integration.Reuse
+import SummonDB.Tests.Integration.Sequences
 import SummonDB.Tests.Integration.Ordering
 import SummonDB.Tests.Integration.Topics.TopFetch
 import SummonDB.Tests.Integration.Topics.EdgeBind
@@ -102,7 +104,7 @@ private def topicWitnesses : List Witness :=
 
 def allWitnesses : List Witness :=
   (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++
-    relational ++ analytical ++ ordering ++ recursiveCases ++ topicWitnesses
+    relational ++ analytical ++ ordering ++ [generated] ++ sequences ++ recursiveCases ++ reuseCases ++ topicWitnesses
 
 #guard allWitnesses.length == standardRegistry.rules.length
 #guard standardRegistry.rules.all fun r => allWitnesses.any (·.id == r.id)

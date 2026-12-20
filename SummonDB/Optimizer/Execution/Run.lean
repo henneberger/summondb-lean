@@ -1,3 +1,5 @@
+import SummonDB.Storage.Connector
+import SummonDB.Stream.Maintenance
 import SummonDB.Physical.Join.FirstMatch
 import SummonDB.Storage.Encoding.Shared
 import SummonDB.DAG.Traversal.Indexed
@@ -8,6 +10,8 @@ namespace SummonDB
 open DAG Physical Storage
 
 structure Execution where
+  connector : Option Connector := none
+  stream : Option Stream.Maintenance := none
   index : IndexProvider := fun _ => none
   segments : (t : Table) → Option {ss : List Segment //
     concatSegments ss = t ∧ ∀ s ∈ ss, s.Valid} := fun _ => none
@@ -24,7 +28,7 @@ private def seek (x : Execution) (t : Table) (p : Pred) :
   let key ← x.index t
   pointProbe key.val key.property p
 
-def runNode (x : Execution) (p : Policy) (offset : Nat)
+private def runBatch (x : Execution) (p : Policy) (offset : Nat)
     (db : DB) (get : Nat → Table) (n : Node) : Table :=
   match n with
   | .filter pred i =>
@@ -54,10 +58,10 @@ def runNode (x : Execution) (p : Policy) (offset : Nat)
   | .correlate .semi pred (some 1) i j => cachedFirstMatch pred (get i) (get j)
   | _ => runNodeWithIndex x.index p offset db get n
 
-theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
+private theorem runBatch_correct (x : Execution) (p : Policy) (offset : Nat)
     (db : DB) (get : Nat → Table) (n : Node) :
-    x.runNode p offset db get n = n.exec db get := by
-  unfold runNode
+    x.runBatch p offset db get n = n.exec db get := by
+  unfold runBatch
   split
   · split
     · exact FilterAccess.correct _ _
@@ -81,6 +85,21 @@ theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
     · exact runNodeWithIndex_correct _ _ _ _ _ _
   · exact cachedFirstMatch_correct _ _ _
   · exact runNodeWithIndex_correct _ _ _ _ _ _
+
+def runNode (x : Execution) (p : Policy) (offset : Nat)
+    (db : DB) (get : Nat → Table) (n : Node) : Table :=
+  match x.stream.bind (fun m => m.offer db get n) <|>
+      x.connector.bind (fun c => c.offer db get n) with
+  | some out => out.val
+  | none => x.runBatch p offset db get n
+
+theorem runNode_correct (x : Execution) (p : Policy) (offset : Nat)
+    (db : DB) (get : Nat → Table) (n : Node) :
+    x.runNode p offset db get n = n.exec db get := by
+  unfold runNode
+  split
+  · next out _ => exact out.property
+  · exact runBatch_correct ..
 
 def materialize (x : Execution) (p : Policy) (db : DB) :=
   tabulateAt (fun i => x.runNode p i db)

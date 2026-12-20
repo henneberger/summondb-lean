@@ -8,11 +8,27 @@ inductive Strategy where
   | exact
   | bounded (width : Nat)
   | hep (rounds : Nat)
+  /-- Reprice a prepared variant against the original, falling back to normal search on misses.
+      The optional binding selects a variant and never substitutes data in the query. -/
+  | prepared (binding : Option Cell)
+  /-- Replay enabled rule IDs and zero-based offer positions as one atomic alternative. -/
+  | replay (script : List (String × Nat))
   deriving Repr, DecidableEq
 
 def Strategy.width : Strategy → Option Nat
   | .bounded w => some w
   | _ => none
+
+/-- Caller-owned cache entry. Equivalence holds for every database, including all
+    values supplied by a runtime parameter relation. -/
+structure PreparedPlan where
+  input : DAG.MultiRoot
+  output : DAG.MultiRoot
+  sound : output.Equivalent input
+  binding : Option Cell
+  disabled : List String
+  rules : List String
+  policy : Physical.Policy
 
 structure OptimizationRequest where
   plan : DAG.MultiRoot
@@ -22,6 +38,7 @@ structure OptimizationRequest where
   maxBuildRows : Option Nat := none
   /-- Number of eligible join positions in the finite physical search space. -/
   physicalDepth : Option Nat := none
+  cache : List PreparedPlan := []
 
 structure Optimizer where
   stats : Stats

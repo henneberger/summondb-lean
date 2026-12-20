@@ -65,17 +65,63 @@ def physical (i : Nat) (x : Candidate o q input) :=
 def logicalStep (r : Rule) (x : Candidate o q input) :=
   (r.follow x.logical).map x.rewrite
 
-def steps (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sources) :
-    List (Candidate o q p → List (Candidate o q p)) :=
-  let rules := o.registry.schedule q.disabled
-  let logical := match q.strategy with
-    | .hep rounds => [fun x : Candidate o q p => [x.rewrite (Registry.saturate rules x.logical rounds)]]
-    | _ => rules.map logicalStep
-  let joins := q.plan.graph.countP fun
+private def physicalDepth (q : OptimizationRequest) : Nat :=
+  q.physicalDepth.getD (q.plan.graph.countP fun
     | .join k .. | .correlate k .. => Physical.supportsEquiHash k
     | .filter (.or ..) _ => true
-    | _ => false
-  logical ++ (List.range (q.physicalDepth.getD joins)).map physical
+    | _ => false)
+
+/-- Recheck structural identity, schema and current physical eligibility before
+    installing a cached policy. No hash or statistics equality is assumed. -/
+private def restore (x : Candidate o q input) (entry : PreparedPlan) :
+    Option (Candidate o q input) := do
+  guard (entry.disabled == q.disabled && entry.rules == o.registry.rules.map (·.id))
+  if h : entry.input = input.dag then
+    let a ← if he : entry.output = input.dag then some (Alternative.identity input)
+      else Alternative.certify input entry.output (by rw [← h]; exact entry.sound)
+    let y := x.rewrite a
+    let policy := entry.policy
+    if policy = default then return y
+    guard (policy.maxBuildRows == q.maxBuildRows)
+    guard (decide (policy.hashJoins.Sublist (y.eligible.take (physicalDepth q))))
+    return y.implement policy
+  else none
+
+/-- A known binding prefers its own variant. An absent or invalid variant can
+    still use the generic plan for this input. -/
+private def dispatch (x : Candidate o q input) (binding : Option Cell) :=
+  let lookup := fun b => q.cache.findSome? fun entry =>
+    if entry.binding == b then x.restore entry else none
+  match binding with
+  | none => lookup none
+  | some v => lookup (some v) <|> lookup none
+
+private def replay (x : Candidate o q input) (script : List (String × Nat)) :
+    Option (Candidate o q input) := do
+  guard (!script.isEmpty)
+  script.foldlM (fun y step => do
+    guard (!q.disabled.contains step.1)
+    let rule ← o.registry.rules.find? (·.id == step.1)
+    (logicalStep rule y)[step.2]?) x
+
+def steps (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sources) :
+    List (Candidate o q p → List (Candidate o q p)) :=
+  let normal := fun (_ : Unit) =>
+    let rules := o.registry.schedule q.disabled
+    let logical := match q.strategy with
+      | .hep rounds => [fun x : Candidate o q p => [x.rewrite (Registry.saturate rules x.logical rounds)]]
+      | _ => rules.map logicalStep
+    logical ++ (List.range (physicalDepth q)).map physical
+  match q.strategy with
+  | .prepared binding =>
+    match (initial o q p).dispatch binding with
+    | some y => [fun _ => [y]]
+    | none => normal ()
+  | .replay script =>
+    match (initial o q p).replay script with
+    | some y => [fun _ => [y]]
+    | none => normal ()
+  | _ => normal ()
 
 end Candidate
 end SummonDB.Optimizer

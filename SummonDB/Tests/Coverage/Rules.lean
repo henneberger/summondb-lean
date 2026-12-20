@@ -1,3 +1,4 @@
+import SummonDB.Tests.Coverage.Reuse
 import SummonDB.Tests.Coverage.Subquery
 import SummonDB.Tests.Coverage.Analytical
 import SummonDB.Tests.ArchitecturePipeline
@@ -55,7 +56,9 @@ private def extraCases : List (String × Witness × String) :=
      "Left correlate over a singleton")]
 
 private def scheduledCases : List (String × String × String) :=
-  orderingTopics ++ subqueryTopics ++ analyticalTopics ++ [("expr.cse", "expr.cse", "Compute repeated expressions once and restore output positions"),
+  orderingTopics ++ subqueryTopics ++ analyticalTopics ++ reuseTopics ++ [("expr.gc-substitute", "expr.gc-substitute",
+    "Replace a recomputed scalar with a generated slot after checking projection lineage"),
+   ("expr.cse", "expr.cse", "Compute repeated expressions once and restore output positions"),
    ("pred.pushdown-window", "pred.pushdown-window", "Filter on partition keys"),
    ("phys.distribution", "physical.exchange", "Remove redundant nested exchanges"),
    ("pred.pushdown-agg", "pred.pushdown-agg", "HAVING on computed grouping key"),
@@ -113,6 +116,9 @@ private def scheduledCases : List (String × String × String) :=
    ("mat.scan-reuse-union", "mat.scan-reuse-union", "Reuse narrowed projection under UNION ALL"),
    ("proj.expr-pushdown", "proj.expr-pushdown", "Precompute left-only join output"),
    ("graph.edge-bind-elide", "graph.edge-bind-elide", "Remove unused edge columns"),
+   ("win.row-pattern-optimize", "win.row-pattern-optimize", "Single-test MATCH_RECOGNIZE becomes an ordered filter"),
+   ("subq.unnest-uncollect", "subq.unnest-uncollect", "Eliminate singleton correlation from UNNEST with ordinality"),
+   ("phys.asof-join", "phys.asof-join", "Descending correlated latest match with inner or null-padded result"),
    ("graph.bfs-depth-reuse", "graph.bfs-depth-reuse", "Reuse bounded distinct traversal"),
    ("access.prewhere-pushdown", "access.prewhere-split", "Stage conjunctive scan filters")]
 

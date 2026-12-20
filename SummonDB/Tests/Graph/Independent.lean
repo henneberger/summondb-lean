@@ -119,13 +119,105 @@ def parallelEdges (all : Bool) : MultiRoot :=
 #guard ((parallelEdges true).eval advDB).head? == some [[1], [3], [2], [3], [4], [4], [4]]
 #guard (parallelEdges true).rebuild distinctEdgesRule none == parallelEdges true
 
+/-! Each pair keeps a second consumer of a traversal input and repeats the
+optimized root. Negative plans are validated before checking that no offer exists. -/
+private def shared (g : DAG.Graph) : MultiRoot := ⟨g, [0, g.length - 1, 0]⟩
+
+private def walk (all : Bool) (limit : Nat) : Iteration :=
+  {condition := reachEq, project := [.col 2], all, limit}
+
+private def observe (k : JoinKind) := shared
+  [.join k reachEq 0 1, .scan "dup_seeds", .repeatUnion (walk true 3) 0 1,
+   .scan "seeds", .scan "edges"]
+
+private def nested (innerAll outerAll : Bool) := shared
+  [.repeatUnion (walk outerAll 2) 0 2, .repeatUnion (walk innerAll 2) 0 1,
+   .scan "dup_seeds", .scan "edges"]
+
+private def endpoints (all : Bool) := shared
+  [.union all 0 1, .repeatUnion (walk true 3) 0 1, .scan "dup_seeds", .scan "edges"]
+
+private def twoHop (all : Bool) := shared
+  [.repeatUnion (walk all 2) 0 1, .scan "dup_seeds", .scan "edges"]
+
+private def quantified (projected : Nat) := shared
+  [.union false 2 0, .project [.col projected] 0, .join .inner reachEq 0 2,
+   .repeatUnion (walk false 2) 0 1, .scan "dup_seeds", .scan "edges"]
+
+private def closure (k : JoinKind) (es : List Expr) (cap : Nat) := shared
+  [.project es 0, .correlate k (.and (.eq (.col 0) (.col 2)) (.eq (.col 1) (.col 3))) (some cap) 0 2,
+   .project [.col 0, .col 1] 0, .values edgeSchema [[1,2],[1,2],[2,1],[3,1],[.null,2]], .scan "edges"]
+
+private def product (b : Nat) := shared
+  [.calc (.eq (.col 0) (.col b)) [.col 0, .col 2] 0, .join .inner (.const true) 0 2,
+   .project [.col 0] 0, .scan "dup_seeds", .scan "edges"]
+
+private def ordered (smallFirst : Bool) := shared
+  [.join .semi reachEq 0 (if smallFirst then 2 else 3),
+   .join .semi reachEq 0 (if smallFirst then 2 else 1),
+   .scan "dup_seeds", .scan "edges", .values edgeSchema [[2,3]]]
+
+private def token (c : Nat) (v : String) := Pred.eq (.col c) (.lit (.text v))
+private def people := Node.values labeledNodeSchema (advDB "nodes")
+private def seek (v : Cell) := shared [.filter (.eq (.col 0) (.lit v)) 0, people]
+private def anchored (v : Cell) := shared
+  [.filter (.and (.eq (.col 0) (.lit v)) (token 1 "Person")) 0, people]
+private def labels (b : Nat) := shared
+  [.filter (.or (token 1 "Person") (token b "Staff")) 0,
+   .values [.number, .scalar .text, .scalar .text]
+     [[1,.text "Person",.text "Staff"], [2,.text "Staff",.text "Staff"],
+      [3,.text "Company",.null], [1,.text "Person",.text "Staff"],
+      [4,.null,.text "Staff"]]]
+
+private def tally (distinct : Bool) : Grouping := {calls := [{fn := if distinct then .countExpr (.col 0) else .count, distinct}]}
+private def countLabels (distinct : Bool) := shared
+  [.aggregate (tally distinct) 0, .filter (token 2 "KNOWS") 0,
+   .values labeledEdgeSchema (advDB "labeled_edges")]
+private def ids (cross : Bool) := shared
+  [.filter reachEq 0, .join .inner (.const cross) 0 1, .values nodeSchema (advDB "dup_seeds"),
+   .values edgeSchema (advDB "edges")]
+private def degree (keys : Table) := shared
+  [.aggregate (tally false) 0, .join .inner reachEq 0 1, .values nodeSchema keys,
+   .values edgeSchema (advDB "edges")]
+
+private def graphPairs : List (String × MultiRoot × MultiRoot) :=
+  [("rec.reach", observe .semi, observe .inner),
+   ("rec.distinct", nested true false, nested true true),
+   ("rec.semi-naive", nested false false, nested true false),
+   ("graph.varlength-prune", endpoints false, endpoints true),
+   ("graph.cypher-to-sql", twoHop true, twoHop false),
+   ("graph.qpp-to-varexpand", quantified 2, quantified 1),
+   ("graph.expand-into", closure .inner [.col 0,.col 1] 1, closure .inner [.col 0,.col 2] 1),
+   ("graph.optional-elim", closure (.left 2) [.col 0] 1, closure (.left 2) [.col 0] 2),
+   ("graph.cartesian-to-join", product 1, product 0),
+   ("graph.expand-order", ordered false, ordered true),
+   ("graph.id-seek", seek 2, seek .null),
+   ("graph.anchor", anchored 1, anchored .null),
+   ("graph.or-leaf", labels 1, labels 2),
+   ("graph.multi-label-scan", labels 2, labels 1),
+   ("graph.count-store", countLabels false, countLabels true),
+   ("graph.cartesian-index-seek", ids true, ids false),
+   ("graph.degree-lookup", degree [[1]], degree [[1],[1]])]
+
+#guard graphPairs.all fun (id, _, m) => Id.run do
+  let some p := CertifiedPlan.check sources m | return false
+  let some rule := graphRegistry.rules.find? (·.id == id) | return false
+  return (rule.offer p.val).isEmpty
+
+#guard ((labels 2).eval advDB).head?.map List.length == some 4
+#guard ((degree [[1]]).eval advDB).head? == some [[4]]
+#guard ((countLabels false).eval advDB).head? == some [[5]]
+#guard ((twoHop true).eval advDB).head?.map List.length !=
+  ((twoHop false).eval advDB).head?.map List.length
+
 def witnesses : List (String × MultiRoot) :=
   [("graph.transition-prune", wTransitionPrune),
    ("graph.seed-prune", wSeedPrune),
    ("graph.anchor-edge-specialize", wAnchorEdge),
    ("graph.bfs-depth-reuse", wBfsDepthReuse),
    ("graph.redundant-label-check", wRedundantLabel),
-   ("graph.edge-multiplicity-collapse", parallelEdges false)]
+   ("graph.edge-multiplicity-collapse", parallelEdges false)] ++
+    graphPairs.map (fun (id, m, _) => (id, m))
 
 private def exercisesRule (r : DAG.Rule) : Bool := Id.run do
   let some (_, m) := witnesses.find? (·.1 == r.id) | return false
@@ -371,6 +463,8 @@ run_cmd do
       `SummonDB.Rules.Graph.Anchor.anchor_edge_specialize_depth2_counterexample,
       `SummonDB.Rules.Graph.Anchor.redundantLabelCheckRule,
       `SummonDB.Rules.Graph.Anchor.isRedundantFilterCached_sound,
+      `SummonDB.Rules.Graph.BoundedReuse.distinct_walk,
+      `SummonDB.Rules.Graph.graphRules,
       `SummonDB.Rules.Graph.graphRules_ids_nodup,
       `SummonDB.Rules.Graph.graphRules_disjoint_recursion_ids,
       `SummonDB.Rules.Graph.Metrics.traceIterationWithResult_fst_eq_run ]
@@ -386,6 +480,9 @@ run_cmd do
       `SummonDB.Rules.Graph.Pruning,
       `SummonDB.Rules.Graph.BoundedReuse,
       `SummonDB.Rules.Graph.Anchor,
+      `SummonDB.Rules.Graph.Patterns,
+      `SummonDB.Rules.Graph.Traversal,
+      `SummonDB.Rules.Graph.Postings,
       `SummonDB.Rules.Graph.Registry,
       `SummonDB.Rules.Graph.Metrics ]
   for name in env.moduleNames, data in env.moduleData do

@@ -27,6 +27,10 @@ theorem sound : r.plan.Equivalent q.plan := by
   rw [← r.original]
   exact r.selected.logical.preserves
 
+/-- Retain the selected logical and physical plans, with no rows or stale estimates. -/
+def preparedPlan (binding : Option Cell := none) : PreparedPlan :=
+  ⟨q.plan, r.plan, r.sound, binding, q.disabled, o.registry.rules.map (·.id), r.policy⟩
+
 theorem valid : r.plan.valid := r.selected.logical.output.valid
 
 theorem typed : r.plan.validate q.sources = q.plan.validate q.sources := by

@@ -344,4 +344,49 @@ def bfsDepthReuseRule : Expansion where
 
 def bfsDepthReuse : Pass := bfsDepthReuseRule.toPass "graph.bfs-depth-reuse"
 
+
+/-- Distinct observation of a bounded walk stream agrees in *first occurrence order*
+with frontier evaluation. The older prefix of the bag is already closed under one
+step, so extending the entire bag only contributes fresh rows from its last batch. -/
+theorem distinct_walk (spec : Iteration) (seed links : Table) :
+    (({spec with all := true} : Iteration).run seed links).eraseDups =
+      ({spec with all := false} : Iteration).run seed links := by
+  let f := stepFn spec links
+  let reach := fun n xs => ({spec with limit := n, all := false} : Iteration).run xs links
+  have step (n : Nat) (xs : Table) :
+      reach (n+1) xs = reach n (xs ++ xs.flatMap f).eraseDups := by
+    have h := iteration_run_bfs_depth_reuse {spec with all := false} rfl 1 n xs links
+    rw [Nat.add_comm] at h
+    have h1 : reach 1 xs = (xs ++ xs.flatMap f).eraseDups := by
+      simp only [reach, Iteration.run, advance_eq_flatMap]
+      exact Recursion.iterateRows_one_distinct xs f
+    rw [← h1]
+    exact h.symm
+  suffices aux : ∀ (n : Nat) (xs d : Table), FrontierClosed f xs d →
+      (iterateRows.go true (·.flatMap f) xs d n).eraseDups = reach n xs by
+    simp only [Iteration.run, advance_eq_flatMap]
+    simpa only [reach, Iteration.run, advance_eq_flatMap, iterateRows, f, ↓reduceIte] using aux spec.limit seed seed ⟨[], rfl, fun _ h => by nomatch h⟩
+  intro n
+  induction n with
+  | zero => intros; rfl
+  | succ n ih =>
+    intro xs d hc
+    have next : FrontierClosed f (xs ++ d.flatMap f) (d.flatMap f) := by
+      refine ⟨xs, rfl, ?_⟩
+      intro x hx y hy
+      obtain ⟨prev, eq, hprev⟩ := hc
+      rw [eq] at hx
+      rcases List.mem_append.mp hx with hp | hd
+      · exact List.mem_append_left _ (hprev x hp y hy)
+      · exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, hd, hy⟩)
+    have more : iterateRows.go true (·.flatMap f) xs d (n+1) =
+        iterateRows.go true (·.flatMap f) (xs ++ d.flatMap f) (d.flatMap f) n := by
+      cases d with
+      | nil => simp [Recursion.iterateRows_go_nil_delta]
+      | cons => rfl
+    rw [more, ih _ _ next, step, Recursion.eraseDups_append,
+      fresh_acc_eq_fresh_delta f hc, ← Recursion.eraseDups_append]
+    simp only [reach, Iteration.run, iterateRows, Bool.false_eq_true, ↓reduceIte,
+      Recursion.eraseDups_idempotent]
+
 end SummonDB.Rules.Graph.BoundedReuse
