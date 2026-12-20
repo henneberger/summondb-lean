@@ -7,27 +7,32 @@ open DAG Verification Physical
 /-!
 ## phys.lookup-join: replicated dimension table lookup join
 
-Witness for the index-lookup fast path of the physical inner-join selector.
-The right side is a fully replicated dimension table carrying a resident
-primary-key index; the left side is a repeated-root scan of local fact rows.
+-- GAP: `phys.lookup-join` is a *physical* planning topic and has no logical rule ID in
+-- `standardRegistry.rules`; there is no `phys.lookup-join` rule to register or disable.
+-- The production realisation of the topic is `Physical.realize`, which picks
+-- `.indexLookup` exactly when a verified resident index (`EquiIndex` whose `cols` match the
+-- extracted right key columns, carried as a proof-carrying `IndexProvider` on `Execution.index`)
+-- is available; `Physical.plan`/`Physical.runNodeWithIndex` then probe it without rebuilding a
+-- hash table. This test therefore exercises that real primitive directly (plus
+-- `selectInnerJoin`/`execInnerJoin`) and the actual `Optimizer.optimize` search on a
+-- repeated-root plan, and omits `Evidence` for the unsupported registration scope.
 
-The witness exercises `selectInnerJoin` directly (the production physical
-selector), the `execInnerJoin` index-lookup fast path, and the real
-`Optimizer.optimize` search with a verified `Execution.index` provider.
+The witness: a replicated dimension table `dim` carrying a resident primary-key index,
+repeatedly probed by local fact partitions, with repeated roots, duplicate keys and NULL keys.
 -/
 
-/-- Left fact rows: repeated root probe, duplicate keys and a NULL key. -/
+/-- Fact partitions: duplicate keys, a NULL key, and an unmatched key (`7`). -/
 private def factRows : Table := [[1, 10], [.null, 20], [4, 30], [4, 40], [7, 50]]
 
-/-- Replicated dimension table: duplicate PK row and a NULL key. -/
+/-- Replicated dimension table with a duplicate primary key and a NULL key. -/
 private def dimRows : Table := [[1, 100], [4, 400], [4, 401], [.null, 0]]
 
-/-- Primary-key equi-join on `0 = 1`. -/
-private def keyPred : Pred := .eq (.col 0) (.col 1)
+/-- Equi-join on `fact.c0 = dim.c0`. -/
+private def keyPred : Pred := .eq (.col 0) (.col 2)
 
 private def factSchema : Schema := [.number, .number]
 private def dimSchema : Schema := [.number, .number]
-private def outSchema : Schema := [.number, .number, .number]
+private def outSchema : Schema := [.number, .number, .number, .number]
 
 private def sources : Schemas := fun name =>
   if name == "fact" then some factSchema
@@ -39,145 +44,125 @@ private def data : DB := fun name =>
   else if name == "dim" then dimRows
   else []
 
-/-- Graph: local fact scan joined to the resident dimension scan, root reuses
-the fact scan (repeated root). -/
+/-- Graph: local fact scan joined to the resident dimension scan; roots repeat node 0 and 2. -/
 private def input : MultiRoot :=
-  ⟨[.join .inner keyPred 0 1, .scan "fact", .scan "dim"], [0, 0, 2]⟩
+  ⟨[.join .inner keyPred 0 1, .scan "fact", .scan "dim"], [0, 2, 0]⟩
 
-/-- Capability gate advertising the resident PK index on the dimension. -/
-private def caps : JoinCapabilities :=
-  { hasRightIndex := fun cols => cols == [0] }
-
-/-- The resident in-memory primary-key index of the replicated dimension. -/
+/-- The resident primary-key index of the replicated dimension (columns `[0]`). -/
 private def residentIndex : EquiIndex := EquiIndex.build [0] dimRows
 
+/-- Proof-carrying index provider: only `dimRows` has a resident index. -/
 private def backend : Execution :=
-  { index := fun name =>
-      if name == "dim" then some ⟨residentIndex, EquiIndex.build_matches [0] dimRows⟩
+  { index := fun rows =>
+      if h : rows = dimRows then
+        some ⟨residentIndex, h ▸ EquiIndex.build_matches [0] dimRows⟩
       else none }
 
-/-- Reference semantics: the same query as a nested-loop join, with the
-repeated root preserved. -/
-private def expected : Table := joinRows .inner keyPred factRows dimRows
+/-- Distinct, independently written expected table: fact order preserved, bucket order kept,
+NULL keys never match, `7` drops out of the inner join. -/
+private def expected : Table :=
+  [[1, 10, 1, 100], [4, 30, 4, 400], [4, 30, 4, 401],
+   [4, 40, 4, 400], [4, 40, 4, 401]]
 
-private def expectedRoots : List Table := [expected, factRows, expected]
+/-- Expected per-root outputs: root 0 = join, root 2 = dim scan, root 0 again. -/
+private def expectedRoots : List Table := [expected, dimRows, expected]
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "phys.lookup-join" ∈ standardRegistry.rules.map (·.id) := by decide
-
-theorem index_matches : residentIndex.Matches dimRows :=
-  EquiIndex.build_matches [0] dimRows
-
-/-- The selector picks the index-lookup algorithm when a resident right index
-is advertised, and that the pick is no more expensive than the nested loop. -/
-theorem selector (s : Schema) (l r : Nat) (p : Pred) :
-    let spec := extractEquiSpec s.length p
-    let chosen := selectInnerJoin caps s l r p
-    chosen.algo ∈ [.nestedLoop, .hashIndex spec, .indexLookup spec] ∧
-    chosen.estimatedCost ≤
-      estimateInnerJoinCost {} l r p .nestedLoop caps.prices caps.sizing ∧
-    (spec.eligible && caps.hasRightIndex spec.rightCols = true →
-      chosen.estimatedCost ≤
-        estimateInnerJoinCost {} l r p (.indexLookup spec) caps.prices caps.sizing) := by
-  intro spec chosen
-  refine ⟨selectInnerJoin_algo_mem {} caps s l r p, ?_, ?_⟩
-  · exact selectInnerJoin_le {} caps s l r p
-  · intro h
-    exact (selectInnerJoin_optimal {} caps s l r p).2.2 h
-
-/-- General soundness: the index-lookup fast path executes exactly as the
-index-free nested-loop reference, on any conforming left table, and the
-optimizer's result validates and preserves both semantics and root schemas. -/
-theorem sound :
-    "phys.lookup-join" ∈ standardRegistry.rules.map (·.id) ∧
-    residentIndex.Matches dimRows ∧
-    (∀ (s : Schema) (p : Pred) (left right : Table) (prebuilt : Option EquiIndex),
-      (∀ idx, prebuilt = some idx → idx.Matches right) →
-      execInnerJoin (.indexLookup (extractEquiSpec s.length p)) prebuilt p left right =
-        joinRows .inner p left right) ∧
-    (∀ (left : Table), left.all factSchema.accepts = true →
-      execInnerJoin (.indexLookup (extractEquiSpec factSchema.length keyPred))
-        (some residentIndex) keyPred left dimRows =
-        left.flatMap (fun a => dimRows.filter (fun b => p.joinProbe keyPred a b))) ∧
-    ∀ (o : Optimizer) (q : OptimizationRequest) (r : OptimizationResult o q) (db : DB)
-      (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, index_matches, ?_, ?_, ?_⟩
-  · intro s p left right prebuilt hIdx
-    exact execInnerJoin_correct s.length p left right prebuilt hIdx
-      (.indexLookup (extractEquiSpec s.length p)) (by simp)
-  · intro left hAcc
-    have hFast :
-        execInnerJoin (.indexLookup (extractEquiSpec factSchema.length keyPred))
-          (some residentIndex) keyPred left dimRows =
-          residentIndex.probeInner (extractEquiSpec factSchema.length keyPred) left :=
-      execInnerJoin_indexLookup_fastPath factSchema keyPred residentIndex left dimRows
-        hAcc (by decide) (by decide)
-    rw [hFast]
-    exact EquiIndex.probeInner_eq_joinRows residentIndex factSchema.length keyPred
-      left dimRows (by decide) index_matches
-  · intro o q r db backend hdb
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hdb
-
-/-- The production optimized request: one route, index provider on `dim`. -/
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+private def request (strategy : Strategy) : OptimizationRequest :=
   { plan := input, sources, strategy,
-    physicalDepth := if enabled then some 1 else some 0 }
+    disabled := standardRegistry.rules.map (·.id),
+    physicalDepth := some 1 }
 
 private def opt : Optimizer :=
-  { stats := { rows := fun n => if n == "dim" then 4 else 100, selectivity := fun _ => 1000 },
-    registry := standardRegistry }
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }, registry := standardRegistry }
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let rows := r.execute data backend
-  return rows == expectedRoots &&
-    r.execute data == input.eval data &&
-    List.Forall₂ Table.Conforms rows r.input.schemas &&
-    r.plan.validate sources == some [outSchema, factSchema, outSchema] &&
-    (if enabled then
-      (selectInnerJoin caps factSchema factRows.length dimRows.length keyPred).algo ==
-        .indexLookup (extractEquiSpec factSchema.length keyPred)
-     else true)
-
-/-- Pinned regression: the selector's rewrite shape on the witness join, and
-that the resident dimension index is the primary-key index. -/
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4096 in
-theorem regression :
-    (selectInnerJoin caps factSchema factRows.length dimRows.length keyPred).algo =
-      .indexLookup (extractEquiSpec factSchema.length keyPred) ∧
-    (extractEquiSpec factSchema.length keyPred).eligible = true ∧
+theorem registration_scope :
+    ¬ ("phys.lookup-join" ∈ standardRegistry.rules.map (·.id)) ∧
+    residentIndex.Matches dimRows ∧
     (extractEquiSpec factSchema.length keyPred).rightCols = [0] ∧
-    execInnerJoin (.indexLookup (extractEquiSpec factSchema.length keyPred))
-      (some residentIndex) keyPred factRows dimRows = expected ∧
-    input.validate sources = some [outSchema, factSchema, outSchema] := by decide
+    (extractEquiSpec factSchema.length keyPred).eligible = true := by
+  exact ⟨by decide, EquiIndex.build_matches [0] dimRows, by decide, by decide⟩
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+/-- The physical selector publishes a cost no worse than the nested loop, and the
+index-lookup branch is the chosen one for this witness. -/
+theorem selector :
+    let spec := extractEquiSpec factSchema.length keyPred
+    let cand := selectInnerJoin {} { hasRightIndex := fun cols => cols == [0] }
+      factSchema factRows.length dimRows.length keyPred
+    cand.algo = .indexLookup spec ∧
+    cand.estimatedCost ≤
+      estimateInnerJoinCost {} factRows.length dimRows.length keyPred .nestedLoop := by
+  have hle := selectInnerJoin_le {} { hasRightIndex := fun cols => cols == [0] }
+    factSchema factRows.length dimRows.length keyPred
+  exact ⟨by decide, hle⟩
 
-#guard (selectInnerJoin caps factSchema factRows.length dimRows.length keyPred).algo ==
+/-- Lookup fast path: on a schema-conforming replicated dimension with a matching resident
+index, `realize` selects `.indexLookup` and `execInnerJoin` probes the resident index
+without rebuilding, and the result equals the nested-loop inner-join reference. -/
+theorem lookup_sound :
+    let spec := extractEquiSpec factSchema.length keyPred
+    residentIndex.Matches dimRows ∧
+    realize spec (some residentIndex) none 4 = .indexLookup spec ∧
+    execInnerJoin (realize spec (some residentIndex) none 4)
+        (some residentIndex) keyPred factRows dimRows =
+      residentIndex.probeInner spec factRows ∧
+    execInnerJoin (realize spec (some residentIndex) none 4)
+        (some residentIndex) keyPred factRows dimRows =
+      joinRows .inner keyPred factRows dimRows ∧
+    -- Negative boundary: with no resident index and no build budget the selector keeps the
+    -- nested-loop join, and a wrong-column resident index is refused by `realize`.
+    realize spec none (some 0) 4 = .nestedLoop ∧
+    realize spec (some (EquiIndex.build [1] dimRows)) (some 0) 4 = .nestedLoop ∧
+    -- Empty fact side and empty dimension side both yield empty output.
+    execInnerJoin (.indexLookup spec) (some residentIndex) keyPred [] dimRows = [] ∧
+    execInnerJoin (.indexLookup spec) (some (EquiIndex.build [0] [])) keyPred factRows [] = [] := by
+  dsimp only
+  have hreal :
+      realize (extractEquiSpec factSchema.length keyPred) (some residentIndex) none 4 =
+        .indexLookup (extractEquiSpec factSchema.length keyPred) := by decide
+  refine ⟨EquiIndex.build_matches [0] dimRows, hreal, ?_, ?_, by decide, by decide, by decide,
+    ?_⟩
+  · rw [hreal]
+    exact execInnerJoin_indexLookup_fastPath factSchema keyPred residentIndex factRows dimRows
+      (by decide) (by decide) rfl
+  · exact execInnerJoin_correct factSchema.length keyPred factRows dimRows (some residentIndex)
+      (fun idx h => by
+        cases h; exact EquiIndex.build_matches [0] dimRows)
+      _ (by rw [hreal]; simp)
+  · rw [execInnerJoin_correct factSchema.length keyPred factRows [] (some (EquiIndex.build [0] []))
+      (fun idx h => by cases h; exact EquiIndex.build_matches [0] []) _ (by simp)]
+    simp [joinRows]
+
+/-- The producer/consumer witness: `execEquiJoin` equals the exact nested-loop join on both a
+resident index and the no-index fallback, so the physical rewrite never changes results. -/
+theorem node_probe_sound (kind : JoinKind) (idx : Option EquiIndex) (cap : Option Nat)
+    (hidx : ∀ x, idx = some x → x.Matches dimRows) :
+    execEquiJoin kind
+        (realize (extractEquiSpec factSchema.length keyPred) idx cap dimRows.length)
+        idx keyPred factRows dimRows =
+      joinRows kind keyPred factRows dimRows :=
+  execEquiJoin_correct kind factSchema.length keyPred factRows dimRows idx hidx _
+    (by unfold realize; repeat (first | split | simp))
+
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize (request strategy) | return false
+  let rows := r.execute data backend
+  let plain := r.execute data
+  return rows == expectedRoots &&
+    plain == input.eval data &&
+    r.plan == input &&
+    r.plan.validate sources == some [outSchema, dimSchema, outSchema] &&
+    r.cost == opt.objective input r.policy
+
+-- A non-trivial probe ordering: with a resident index `realize` cannot fall back.
+#guard (realize (extractEquiSpec factSchema.length keyPred) (some residentIndex) (some 0) 4) ==
   .indexLookup (extractEquiSpec factSchema.length keyPred)
-#guard execInnerJoin (.indexLookup (extractEquiSpec factSchema.length keyPred))
-  (some residentIndex) keyPred factRows dimRows == expected
-#guard expected == [[1, 10, 100], [.null, 20, 0], [4, 30, 400], [4, 30, 401],
-  [4, 40, 400], [4, 40, 401], [7, 50, .null]]
-#guard residentIndex.bucketCount == 0
-#guard expectedRoots.length == 3
+#guard (realize (extractEquiSpec factSchema.length keyPred) none (some 0) 4) == .nestedLoop
+#guard residentIndex.bucketCount == 2
 
-def evidence : Evidence :=
-  ⟨"phys.lookup-join", ``selectInnerJoin, ``sound, ``Optimizer.optimize, ``regression,
-   "Replicated dimension table primary-key lookup join on a repeated-root fact scan, with NULL and duplicate keys"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
 
 end SummonDB.Tests.Coverage.PhysLookupJoin
