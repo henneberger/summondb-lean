@@ -36,4 +36,10 @@ def Node.cardinality (s : Stats) (rows : Nat → Nat) : Node → Nat
     | .delete => s.rows name - rows i
     | .update _ _ => s.rows name
 
+def Node.planStats (s : Stats) (get : Nat → PlanStats) (n : Node) : PlanStats :=
+  let fallback := n.cardinality s (PlanStats.rows ∘ get)
+  match s.refine with
+  | none => {rows := fallback}
+  | some step => step get n fallback
+
 end SummonDB.DAG

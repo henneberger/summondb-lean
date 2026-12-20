@@ -157,13 +157,13 @@ private def extCharge (w : Weights) (sz : Cost.RowSizing) (policy : ExtPolicy) :
   fun offset n get e =>
     match policy.decisionAt offset, n with
     | some (.hashJoin width), .join kind p i j =>
-      equiJoinResources w sz kind (get i).rows (get j).rows p
-        (.hashIndex (extractEquiSpec width p)) e.rows
+      hashCharge w sz kind p i j width get e
     | some .indexFilter, .filter p i =>
-      accessResources w sz.rowBytes sz.pageBytes (get i).rows e.rows p
+      accessResources w (sz.forStats e.stats).rowBytes sz.pageBytes (get i).rows e.rows p
         (.pointLookup (extractPointLookup p))
     | some .streamAgg, .aggregate _ i =>
-      aggResources w sz.rowBytes sz.hashEntryBytes (get i).rows e.rows .streamAgg
+      Cost.accountWidths sz (Cost.ResourceEstimate.stats ∘ get) e.stats n
+        (aggResources w (sz.forStats e.stats).rowBytes sz.hashEntryBytes (get i).rows e.rows .streamAgg)
     | _, _ => e.resources
 
 def extResources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :

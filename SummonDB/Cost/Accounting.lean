@@ -239,20 +239,18 @@ abbrev AggEntry := ResourceEstimate
 /-- Mode 2b: Bottom-up compositional serial (tree-unfolded) transfer function. -/
 def serialTreeStep (s : Stats) (w : Weights) (sz : RowSizing := {})
     (get : Nat → AggEntry) (n : Node) : AggEntry :=
-  let rows := ResourceEstimate.rows ∘ get
-  let out := n.cardinality s rows
-  let loc := Node.localResources s w sz rows out n
+  let loc := Node.resourceEstimate s w sz get n
   let kids := n.refs.foldl (fun acc j => acc.serial (get j).resources) .zero
-  ⟨out, loc.serial kids⟩
+  ⟨loc.stats, loc.resources.serial kids⟩
 
 def serialTreeResources (s : Stats) (w : Weights) (sz : RowSizing := {}) (g : Graph) :
     ResourceVector :=
   (read (tabulate (serialTreeStep s w sz) g) 0).resources
 
-theorem serialTree_rows (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
-    (read (tabulate (serialTreeStep s w sz) g) i).rows =
-      read (tabulate (Node.cardinality s) g) i :=
-  tabulate_proj_eq_cardinality s ResourceEstimate.rows (serialTreeStep s w sz)
+theorem serialTree_stats (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
+    (read (tabulate (serialTreeStep s w sz) g) i).stats =
+      read (tabulate (Node.planStats s) g) i :=
+  tabulate_proj_eq_stats s ResourceEstimate.stats (serialTreeStep s w sz)
     rfl (fun _ _ => rfl) g i
 
 /-- Bottom-up serial tree accounting equals top-down path-multiplicity accounting at every node. -/
@@ -267,13 +265,12 @@ theorem serialTree_eq_serialFrom_unit (s : Stats) (w : Weights) (sz : RowSizing)
     | zero =>
       simp only [tabulate, DAG.read, List.getElem?_cons_zero, Option.getD_some, serialTreeStep,
         serialFrom_cons, unitDemand, ↓reduceIte, ResourceVector.repeatSerial_one]
-      have hrows : ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g) =
-          ResourceEstimate.rows ∘ DAG.read (tabulate (Node.resourceEstimate s w sz) g) := by
+      have hrows : ResourceEstimate.stats ∘ DAG.read (tabulate (serialTreeStep s w sz) g) =
+          ResourceEstimate.stats ∘ DAG.read (tabulate (Node.resourceEstimate s w sz) g) := by
         funext k
-        simp only [Function.comp_apply, serialTree_rows, resourceEstimate_rows]
+        simp only [Function.comp_apply, serialTree_stats, resourceEstimate_stats]
       have hloc :
-          Node.localResources s w sz (ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))
-            (n.cardinality s (ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))) n =
+          (Node.resourceEstimate s w sz (DAG.read (tabulate (serialTreeStep s w sz) g)) n).resources =
           (headLocalResources s w sz n g).resources := by
         simp only [headLocalResources, Node.resourceEstimate, hrows]
       rw [hloc]
@@ -658,24 +655,24 @@ theorem sharedResources_mono_overhead (s : Stats) (w : Weights) (sz : RowSizing)
     simp only [sharedFrom_cons]
     exact ResourceVector.serial_le_serial (sharedNodeResources_mono_overhead h _ _ _) (ih _)
 
-private theorem resourceEstimate_rows_fn_eq (s : Stats) (w₁ w₂ : Weights) (sz : RowSizing)
+private theorem resourceEstimate_stats_fn_eq (s : Stats) (w₁ w₂ : Weights) (sz : RowSizing)
     (g : Graph) :
-    ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₁ sz) g) =
-      ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₂ sz) g) := by
+    ResourceEstimate.stats ∘ read (tabulate (Node.resourceEstimate s w₁ sz) g) =
+      ResourceEstimate.stats ∘ read (tabulate (Node.resourceEstimate s w₂ sz) g) := by
   funext k
-  simp only [Function.comp_apply, resourceEstimate_rows]
+  simp only [Function.comp_apply, resourceEstimate_stats]
 
 /-- Monotonicity of `headLocalResources` in legacy `Weights`. -/
 theorem headLocalResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
     (sz : RowSizing) (n : Node) (g : Graph) :
     (headLocalResources s w₁ sz n g).resources ≤ (headLocalResources s w₂ sz n g).resources := by
-  simp only [headLocalResources, Node.resourceEstimate, resourceEstimate_rows_fn_eq s w₁ w₂ sz g]
-  exact Node.localResources_mono_weights s hw sz _ _ n
+  simp only [headLocalResources, ResourceEstimate.rows, Node.resourceEstimate, resourceEstimate_stats_fn_eq s w₁ w₂ sz g]
+  exact accountWidths_mono _ _ _ _ (Node.localResources_mono_weights s hw _ _ _ n)
 
 theorem headLocalResources_rows_eq (s : Stats) (w₁ w₂ : Weights) (sz : RowSizing)
     (n : Node) (g : Graph) :
     (headLocalResources s w₁ sz n g).rows = (headLocalResources s w₂ sz n g).rows := by
-  simp only [headLocalResources, Node.resourceEstimate, resourceEstimate_rows_fn_eq s w₁ w₂ sz g]
+  simp only [headLocalResources, ResourceEstimate.rows, Node.resourceEstimate, resourceEstimate_stats_fn_eq s w₁ w₂ sz g]
 
 theorem dagAllResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
     (sz : RowSizing) (g : Graph) :
@@ -717,18 +714,16 @@ theorem sharedResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Wei
     additive concurrent peak memory), while parent pipelines serially after children. -/
 def parallelTreeStep (s : Stats) (w : Weights) (sz : RowSizing := {})
     (get : Nat → AggEntry) (n : Node) : AggEntry :=
-  let rows := ResourceEstimate.rows ∘ get
-  let out := n.cardinality s rows
-  let loc := Node.localResources s w sz rows out n
+  let loc := Node.resourceEstimate s w sz get n
   let kids := n.refs.foldl (fun acc j => acc.concurrent (get j).resources) .zero
-  ⟨out, loc.serial kids⟩
+  ⟨loc.stats, loc.resources.serial kids⟩
 
 def parallelResources (s : Stats) (w : Weights) (sz : RowSizing := {}) (g : Graph) :
     ResourceVector :=
   (read (tabulate (parallelTreeStep s w sz) g) 0).resources
 
 private def ParSerialRel (p s : AggEntry) : Prop :=
-  p.rows = s.rows ∧
+  p.stats = s.stats ∧
   p.resources.work = s.resources.work ∧
   p.resources.bytes = s.resources.bytes ∧
   p.resources.latency ≤ s.resources.latency ∧
@@ -764,11 +759,11 @@ theorem parallel_rel_serialTree (s : Stats) (w : Weights) (sz : RowSizing) (g : 
   apply derive_related (parallelTreeStep s w sz) (serialTreeStep s w sz) ParSerialRel
   · exact ⟨rfl, rfl, rfl, Nat.le_refl 0, Nat.le_refl 0⟩
   · intro a b h n
-    have hrows : ResourceEstimate.rows ∘ a = ResourceEstimate.rows ∘ b := funext fun k => (h k).1
+    have hrows : ResourceEstimate.stats ∘ a = ResourceEstimate.stats ∘ b := funext fun k => (h k).1
     have hfold := foldl_par_serial_rel a b h n.refs .zero .zero
       ⟨rfl, rfl, Nat.le_refl 0, Nat.le_refl 0⟩
     rcases hfold with ⟨hw, hb, hl, hp⟩
-    dsimp only [parallelTreeStep, serialTreeStep, ParSerialRel]
+    dsimp only [parallelTreeStep, serialTreeStep, ParSerialRel, Node.resourceEstimate]
     rw [hrows]
     refine ⟨rfl, ?_, ?_, ?_, ?_⟩
     · change _ + _ = _ + _; rw [hw]

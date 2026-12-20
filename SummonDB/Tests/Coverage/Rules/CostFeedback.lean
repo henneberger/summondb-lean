@@ -1,8 +1,9 @@
+import SummonDB.Optimizer.Execution.Run
 import SummonDB.Tests.Statistics.Planning
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.CostFeedback
-open DAG Verification SummonDB.Statistics
+open DAG Verification SummonDB.Statistics SummonDB.Tests.Statistics.Planning
 
 /-!
 Cardinality feedback (`cost.feedback`) — measured selectivity reuse with staleness
@@ -32,24 +33,14 @@ private def bogus : StatsProvider :=
 private def optOf (sp : StatsProvider) : Optimizer :=
   { stats := sp.toStats (some src) }
 
-private def executed (r : OptimizationResult (optOf fresh) feedbackJoinReq) : List Table :=
-  r.execute feedbackDB {}
-
-set_option maxHeartbeats 2000000 in
-set_option maxRecDepth 8192 in
-theorem measured : FeedbackKey := by
-  -- anchor: the production feedback key/staleness contract used by this topic
-  exact ⟨src, pred⟩
-
 theorem registered_feedback :
-    FeedbackStore.empty.record src pred 10 = FeedbackStore.empty.record src pred 10 ∧
     FeedbackStore.empty.lookup? src pred = none ∧
     (FeedbackStore.empty.record src pred 10).lookup? src pred = some 10 ∧
     ((FeedbackStore.empty.record src pred 10).bumpEpoch src).lookup? src pred = none ∧
     (FeedbackStore.empty.record src pred 10).lookup? "left" pred = none := by
-  refine ⟨rfl, by decide, FeedbackStore.lookup_record_self _ _ _ _, ?_, ?_⟩
+  refine ⟨by decide, FeedbackStore.lookup_record_self _ _ _ _, ?_, ?_⟩
   · exact FeedbackStore.lookup_bumpEpoch_record_invalidates FeedbackStore.empty src pred 10
-      (by intro e he; simp at he)
+      (by simp [FeedbackStore.empty])
   · exact FeedbackStore.lookup_record_other_source FeedbackStore.empty (by decide) pred pred 10
 
 theorem sound :
@@ -80,6 +71,8 @@ theorem sound :
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2500000 in
 theorem selectivity_controls :
     base.selectivityBp src pred = 2500 ∧
     fresh.selectivityBp src pred = 5000 ∧
@@ -89,7 +82,7 @@ theorem selectivity_controls :
     (fresh.filterInterval src pred).lower = (base.filterInterval src pred).lower ∧
     (fresh.filterInterval src pred).upper = (fresh.baseFilterInterval src pred).upper := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rfl
+  · decide
   · decide
   · decide
   · decide
@@ -102,7 +95,7 @@ theorem cardinality_controls :
     Node.cardinality (optOf fresh).stats (fun _ => 20) (.filter pred 0) = 10 ∧
     Node.cardinality (optOf stale).stats (fun _ => 20) (.filter pred 0) = 5 ∧
     Node.cardinality (optOf bogus).stats (fun _ => 20) (.filter pred 0) = 20 ∧
-    (feedbackDB "right").filter (test pred) |>.length = 10 := by
+    ((feedbackDB "right").filter (test pred)).length = 10 := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   decide
 
@@ -111,38 +104,39 @@ private def check (strategy : Strategy) (enabled : Bool) (sp : StatsProvider) (h
   let req : OptimizationRequest :=
     { feedbackJoinReq with
       plan := feedbackJoinPlan, strategy := strategy, disabled := feedbackJoinReq.disabled }
-  let some r := (optOf sp).optimize req | return false
+  let effective := if enabled then sp else {sp with feedback := {}}
+  let opt : Optimizer := {stats := effective}
+  let some r := opt.optimize req | return false
   let expect := feedbackJoinPlan.eval feedbackDB
   return r.policy.hashJoins == (if hashOK then [(0, 1)] else []) &&
     r.plan.validate req.sources == feedbackJoinPlan.validate req.sources &&
     r.execute feedbackDB {} == expect &&
-    r.cost ≤ (optOf sp).objective feedbackJoinPlan &&
-    (optOf sp).stats.rows "right" == 20
+    r.cost ≤ opt.objective feedbackJoinPlan &&
+    opt.stats.rows "right" == 20 && (r.statsAt 2).rows == (effective.filterInterval src pred).estimate
 
 #guard check .exact true fresh false
 #guard check (.bounded 1) true fresh false
 #guard check (.hep 1) true fresh false
-#guard check .exact false fresh false
+#guard check .exact false fresh true
 #guard check .exact true base true
 #guard check (.bounded 1) true base true
 #guard check (.hep 1) true base true
 #guard check .exact true stale true
-#guard check .exact true bogus true
-#guard check .exact true fresh true
+#guard check .exact true bogus false
+#guard check .exact false bogus true
 
-#guard FeedbackStore.empty.record src pred 10 |>.lookup? src pred == some 10
-#guard FeedbackStore.empty.record src pred 10 |>.bumpEpoch src |>.lookup? src pred == none
+#guard (FeedbackStore.empty.record src pred 10).lookup? src pred == some 10
+#guard ((FeedbackStore.empty.record src pred 10).bumpEpoch src).lookup? src pred == none
 #guard (FeedbackStore.empty.record src pred 10).lookup? "left" pred == none
 #guard (FeedbackStore.empty.record src pred 10).estimateRows src pred 7 100 == 10
 #guard (FeedbackStore.empty.record src pred 999999).estimateRows src pred 7 100 == 100
 #guard FeedbackStore.empty.estimateRows src pred 7 100 == 7
 
-#guard id
 
 theorem regression :
     (MultiRoot.roots feedbackJoinPlan).length = 3 ∧
     feedbackJoinPlan.roots = [0, 2, 0] ∧
-    feedbackDB "right" |>.length = 20 ∧
+    (feedbackDB "right").length = 20 ∧
     fresh.selectivityBp src pred = 5000 ∧
     base.selectivityBp src pred = 2500 ∧
     stale.selectivityBp src pred = 2500 ∧
@@ -151,7 +145,7 @@ theorem regression :
   refine ⟨by decide, rfl, by decide, by decide, by decide, by decide,
     FeedbackStore.lookup_record_self _ _ _ _,
     FeedbackStore.lookup_bumpEpoch_record_invalidates FeedbackStore.empty src pred 10
-      (by intro e he; simp at he)⟩
+      (by simp [FeedbackStore.empty])⟩
 
 def evidence : Evidence :=
   ⟨"cost.feedback", ``FeedbackStore.applyToInterval, ``sound, ``Optimizer.optimize, ``regression,

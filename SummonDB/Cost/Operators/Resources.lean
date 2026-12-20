@@ -24,9 +24,14 @@ structure RowSizing where
 
 /-- Resource-rich local estimate pairing cardinality with a compositional `ResourceVector`. -/
 structure ResourceEstimate where
-  rows : Nat := 0
+  stats : PlanStats := {}
   resources : ResourceVector := .zero
   deriving Repr, DecidableEq, Inhabited
+
+def ResourceEstimate.rows (e : ResourceEstimate) := e.stats.rows
+
+def RowSizing.forStats (sz : RowSizing) (e : PlanStats) :=
+  {sz with rowBytes := e.rowBytes.getD sz.rowBytes}
 
 /-- Distribution multiplier for network bytes moved by an exchange operator. -/
 def distributionMultiplier (sz : RowSizing) : Distribution → Nat
@@ -307,41 +312,71 @@ theorem Node.localResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw :
            Nat.le_refl _, Nat.le_refl _, Nat.add_le_add_right (Nat.add_le_add_right hwork _) _,
            Nat.le_refl _, hm⟩
 
+/-- A join buffers the build input, whose rows may be narrower than the result. -/
+def RowSizing.operatorSize (sz : RowSizing) (get : Nat → PlanStats) (out : PlanStats) :
+    Node → RowSizing
+  | .join _ _ _ j | .correlate _ _ _ _ j | .asofJoin _ _ j => sz.forStats (get j)
+  | _ => sz.forStats out
+
+private def inputOutputBytes (sz : RowSizing) (get : Nat → PlanStats) (out : PlanStats)
+    (n : Node) : Option Nat :=
+  let bytes := fun e : PlanStats => e.rows * (sz.forStats e).rowBytes
+  match n with
+  | .join _ _ i j | .correlate _ _ _ i j | .asofJoin _ i j | .intersect _ i j
+  | .minus _ i j | .union _ i j => some (bytes (get i) + bytes (get j) + bytes out)
+  | .project _ i | .calc _ _ i | .aggregate _ i | .window _ i | .uncollect _ _ i =>
+    some (bytes (get i) + bytes out)
+  | _ => none
+
+def accountWidths (sz : RowSizing) (get : Nat → PlanStats) (out : PlanStats)
+    (n : Node) (v : ResourceVector) : ResourceVector :=
+  {v with bytes := (inputOutputBytes sz get out n).getD v.bytes}
+
+theorem accountWidths_mono (sz : RowSizing) (get : Nat → PlanStats) (out : PlanStats)
+    (n : Node) {a b : ResourceVector} (h : a ≤ b) :
+    accountWidths sz get out n a ≤ accountWidths sz get out n b := by
+  rcases h with ⟨w, seq, rand, bytes, rest⟩
+  refine ⟨w, seq, rand, ?_, rest⟩
+  simp only [accountWidths]
+  cases inputOutputBytes sz get out n
+  · exact bytes
+  · exact Nat.le_refl _
+
 /-- Local transfer function for `DAG.tabulate` producing row cardinality and local resources. -/
 def Node.resourceEstimate (s : Stats) (w : Weights) (sz : RowSizing := {})
     (get : Nat → ResourceEstimate) (n : Node) : ResourceEstimate :=
-  let rows := ResourceEstimate.rows ∘ get
-  let out := n.cardinality s rows
-  ⟨out, Node.localResources s w sz rows out n⟩
+  let inputs := ResourceEstimate.stats ∘ get
+  let out := n.planStats s inputs
+  let v := Node.localResources s w (sz.operatorSize inputs out n) (PlanStats.rows ∘ inputs) out.rows n
+  ⟨out, accountWidths sz inputs out n v⟩
 
-theorem resourceEstimate_rows (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
-    (read (tabulate (Node.resourceEstimate s w sz) g) i).rows =
-      read (tabulate (Node.cardinality s) g) i :=
-  tabulate_proj_eq_cardinality s ResourceEstimate.rows (Node.resourceEstimate s w sz)
+theorem resourceEstimate_stats (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
+    (read (tabulate (Node.resourceEstimate s w sz) g) i).stats =
+      read (tabulate (Node.planStats s) g) i :=
+  tabulate_proj_eq_stats s ResourceEstimate.stats (Node.resourceEstimate s w sz)
     rfl (fun _ _ => rfl) g i
+
+theorem resourceEstimate_rows (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat)
+    (h : s.refine = none := by rfl) :
+    (read (tabulate (Node.resourceEstimate s w sz) g) i).rows =
+      read (tabulate (Node.cardinality s) g) i := by
+  rw [ResourceEstimate.rows, resourceEstimate_stats, planStats_fallback s h]
 
 theorem resourceEstimate_work_eq_localCost (s : Stats) (w : Weights) (sz : RowSizing)
     (g : Graph) (i : Nat) :
     (read (tabulate (Node.resourceEstimate s w sz) g) i).resources.work =
       (read (tabulate (Node.localCost s w) g) i).cost := by
   have hrel :
-      (read (tabulate (Node.resourceEstimate s w sz) g) i).rows =
-        (read (tabulate (Node.localCost s w) g) i).rows ∧
+      (read (tabulate (Node.resourceEstimate s w sz) g) i).stats =
+        (read (tabulate (Node.localCost s w) g) i).stats ∧
       (read (tabulate (Node.resourceEstimate s w sz) g) i).resources.work =
         (read (tabulate (Node.localCost s w) g) i).cost := by
     apply derive_related (Node.resourceEstimate s w sz) (Node.localCost s w)
-      (fun re e => re.rows = e.rows ∧ re.resources.work = e.cost)
+      (fun re e => re.stats = e.stats ∧ re.resources.work = e.cost)
     · exact ⟨rfl, rfl⟩
     · intro a b h n
-      have hrows : ResourceEstimate.rows ∘ a = Estimate.rows ∘ b :=
-        funext fun k => (h k).1
-      constructor
-      · change n.cardinality s (ResourceEstimate.rows ∘ a) = n.cardinality s (Estimate.rows ∘ b)
-        rw [hrows]
-      · change (Node.localResources s w sz (ResourceEstimate.rows ∘ a)
-          (n.cardinality s (ResourceEstimate.rows ∘ a)) n).work =
-          n.work s w (Estimate.rows ∘ b) (n.cardinality s (Estimate.rows ∘ b))
-        rw [Node.localResources_work_eq, hrows]
+      have he : ResourceEstimate.stats ∘ a = Estimate.stats ∘ b := funext fun k => (h k).1
+      simp only [Node.resourceEstimate, Node.localCost, he, accountWidths, Node.localResources_work_eq, and_self]
   exact hrel.2
 
 end SummonDB.Cost

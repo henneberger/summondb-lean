@@ -1,3 +1,5 @@
+import SummonDB.Statistics.Distributions
+
 namespace SummonDB
 
 structure Weights where
@@ -7,10 +9,12 @@ structure Weights where
   pair : Nat := 2
 
 structure Estimate where
-  rows : Nat
+  stats : PlanStats
   cost : Nat
   deriving Repr
 
-instance : Inhabited Estimate := ⟨⟨0,0⟩⟩
+def Estimate.rows (e : Estimate) := e.stats.rows
+
+instance : Inhabited Estimate := ⟨⟨default,0⟩⟩
 
 end SummonDB

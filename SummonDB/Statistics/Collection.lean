@@ -1,13 +1,16 @@
-import SummonDB.Statistics.Profile
+import SummonDB.Statistics.Provider.Planning
 
 namespace SummonDB
+open Statistics
 
-def Stats.collect (db : DB) : Stats where
-  rows name := (db name).length
-  columns name col :=
-    { distinct := some (Statistics.nonNullNDV (db name) col)
-      lower := Statistics.lowerNum? (db name) col
-      upper := Statistics.upperNum? (db name) col }
+def Stats.collect (db : DB) : Stats :=
+  let base := sourceStats db
+  let sp : StatsProvider := {
+    base
+    profiles := fun name => some (collectTableProfile name (db name))
+    width := fun name => (db name).head?.map List.length
+    columnBytes := fun name => meanColumnBytes (db name) }
+  {base with refine := some (sp.planStep base)}
 
 theorem Stats.collect_columns (db : DB) (name : String) (col : Nat) :
     (Stats.collect db).columns name col =

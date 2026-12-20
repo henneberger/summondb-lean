@@ -126,11 +126,17 @@ theorem policyPath_complete (eligible : List (Nat × Nat)) (cap : Option Nat)
       choices.Sublist eligible := by
   simp [policyPath_iff]
 
+def hashCharge (w : Weights) (sz : Cost.RowSizing) (kind : JoinKind)
+    (p : Pred) (i j width : Nat) (get : Nat → Cost.ResourceEstimate) (e : Cost.ResourceEstimate) :=
+  let v := equiJoinResources w (sz.forStats (get j).stats) kind (get i).rows (get j).rows p
+    (.hashIndex (extractEquiSpec width p)) e.rows
+  Cost.accountWidths sz (Cost.ResourceEstimate.stats ∘ get) e.stats (.join kind p i j) v
+
 private def charge (w : Weights) (sz : Cost.RowSizing) (policy : Policy) : Cost.Charge :=
   fun offset n get e =>
     match policy.widthAt offset, n with
     | some width, .join kind p i j =>
-      equiJoinResources w sz kind (get i).rows (get j).rows p (.hashIndex (extractEquiSpec width p)) e.rows
+      hashCharge w sz kind p i j width get e
     | _, _ => e.resources
 
 def resources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :

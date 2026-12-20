@@ -23,6 +23,14 @@ def policy := r.selected.policy
 def resources := r.selected.resources
 def cost := r.selected.price
 
+/-- A lookup reuses the selected candidate's cache, including after logical rewrites. -/
+def statsAt (i : Nat) := (read r.selected.estimates.entries i).stats
+
+theorem statsAt_eq (i : Nat) :
+    r.statsAt i = read (tabulate (Node.planStats o.stats) r.plan.graph) i := by
+  rw [statsAt, r.selected.estimates.correct, Cost.resourceEstimate_stats]
+  rfl
+
 theorem sound : r.plan.Equivalent q.plan := by
   rw [← r.original]
   exact r.selected.logical.preserves

@@ -55,20 +55,24 @@ def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node 
   | .tableModify name _ i => s.rows name * w.scan + rows i * w.emitRow
 
 def Node.localCost (s : Stats) (w : Weights) (get : Nat → Estimate) (n : Node) : Estimate :=
-  let rows := Estimate.rows ∘ get
-  let out := n.cardinality s rows
-  ⟨out, n.work s w rows out⟩
+  let inputs := Estimate.stats ∘ get
+  let out := n.planStats s inputs
+  ⟨out, n.work s w (PlanStats.rows ∘ inputs) out.rows⟩
 
-/-- Any transfer function whose row projection computes `Node.cardinality s` agrees with
-    `tabulate (Node.cardinality s)` at every node. -/
-theorem tabulate_proj_eq_cardinality {α : Type} [Inhabited α] (s : Stats)
-    (proj : α → Nat) (step : Transfer α)
-    (hbase : proj default = 0)
-    (hstep : ∀ get n, proj (step get n) = n.cardinality s (proj ∘ get))
+theorem tabulate_proj_eq_stats {α : Type} [Inhabited α] (s : Stats)
+    (proj : α → PlanStats) (step : Transfer α)
+    (hbase : proj default = default)
+    (hstep : ∀ get n, proj (step get n) = n.planStats s (proj ∘ get))
     (g : Graph) (i : Nat) :
-    proj (read (tabulate step g) i) = read (tabulate (Node.cardinality s) g) i := by
-  apply derive_related step (Node.cardinality s) (fun e n => proj e = n) hbase
+    proj (read (tabulate step g) i) = read (tabulate (Node.planStats s) g) i := by
+  apply derive_related step (Node.planStats s) (fun e n => proj e = n) hbase
   intro a b h n
   rw [hstep, show proj ∘ a = b from funext h]
+
+theorem planStats_fallback (s : Stats) (h : s.refine = none) (g : Graph) (i : Nat) :
+    (read (tabulate (Node.planStats s) g) i).rows = read (tabulate (Node.cardinality s) g) i := by
+  apply derive_related (Node.planStats s) (Node.cardinality s) (fun e n => e.rows = n) rfl
+  intro a b he n
+  simp only [Node.planStats, h, show PlanStats.rows ∘ a = b from funext he]
 
 end SummonDB.DAG
