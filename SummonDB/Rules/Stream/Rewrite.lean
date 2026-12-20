@@ -35,7 +35,7 @@ def filterFuseRule : Expansion where
       simp only []
       cases hp : prior g i with
       | filter q j =>
-        simp only [Expansion.Step.exec, Node.exec]
+        simp only [Replacement.result, Node.exec]
         have hprior : read (tables db g) i = (prior g i).exec db (read (tables db g)) :=
           (prior_exec db g i).symm
         rw [hprior, hp]
@@ -62,7 +62,7 @@ def calcFuseRule : Expansion where
       simp only []
       cases hp : prior g i with
       | filter p j =>
-        simp only [Expansion.Step.exec, Node.exec]
+        simp only [Replacement.result, Node.exec]
         have hprior : read (tables db g) i = (prior g i).exec db (read (tables db g)) :=
           (prior_exec db g i).symm
         rw [hprior, hp]
@@ -92,12 +92,12 @@ def calcTrivialRule : Expansion where
   sound := by
     intro db g n
     cases n with
-    | calc p es i =>
+    | «calc» p es i =>
       cases p with
       | const b =>
         cases b with
         | true =>
-          simp only [Expansion.Step.exec, Node.exec]
+          simp only [Replacement.result, Node.exec]
           have hf : ∀ t : Table, t.filter (test (.const true)) = t := by
             intro t
             induction t with
