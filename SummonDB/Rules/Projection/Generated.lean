@@ -63,7 +63,7 @@ def expansion : Expansion where
         simp only [Node.exec, List.map_map]
         congr 1
         funext r
-        exact (reuse_list_eval es xs r).symm
+        exact reuse_list_eval es xs r
       · rfl
     · rfl
 
