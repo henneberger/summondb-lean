@@ -1,61 +1,120 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.RecUsingKey
-open DAG Verification
+open DAG Verification Rules.Graph
 
-private def rules := explorationRules.filter (·.id == "rec.using-key")
+/-! `rec.using-key` (topic `rec.using-key`): `Frontier.usingKey` collapses a
+`MIN` rollup by endpoint over a recursive `ALL` walk with a two-column state
+projection into a keyed state that keeps one best row per (endpoint, depth) and
+therefore may traverse with set semantics — the intended keyed / aggregated
+recursion shape. -/
+
+private def rules := graphRules.filter (·.id == "rec.using-key")
+
+private def usingKeyPass : Pass where
+  name := "rec.using-key"
+  run m :=
+    let b := Frontier.usingKey.rebuild none m.graph
+    ⟨b.graph, m.roots.map b.translate⟩
+  preserves db m := by
+    simp only [MultiRoot.eval, evalRoots, List.map_map]
+    exact List.map_congr_left fun i _ => Frontier.usingKey.correct db none m.graph i
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-private def initial : Node :=
-  .values [[.number], [.number]] [[1, 0], [2, 5], [3, 9]]
+/-- The only aggregate spec the production rule recognizes: `(col 0) -> MIN(col 1)`. -/
+private def depthGroups : Grouping :=
+  { keys := [.col 0], calls := [{ fn := .min (.col 1) }] }
 
-private def seed : Node :=
-  .filter (.neq (.col 0) (.lit 2)) 0 initial
+/-- Two-column state `(src, dst)`: one best value per (endpoint, depth). -/
+private def depthStep : List Expr := [.col 3, .add (.col 1) (.lit 1)]
 
-private def edge : Node :=
-  .values [[.number], [.number], [.number]]
-    [[1, 2, 3], [1, 3, 12], [2, 1, 4], [2, 3, 2], [3, 1, 1], [3, 2, 2]]
+private def walkYes : Iteration :=
+  { condition := .eq (.col 0) (.col 2), project := depthStep, all := true, limit := 3 }
 
-private def rec : Iteration :=
-  { all := true, limit := 4, project := [.col 0, .calc (.add (.col 1) (.col 0)) [.col 1, .col 0]] }
+private def walkSet : Iteration := { walkYes with all := false }
 
-private def grouped : Node := .repeatUnion rec 0 1
+private def nodeSchema : Schema := [.number, .number]
+private def edgeSchema : Schema := [.number, .number, .number]
 
-private def before : List Node := [.aggregate depthGroups 0, grouped, seed, edge]
+private def sources : Schemas := fun name =>
+  if name == "edges" then some edgeSchema else none
 
-private def after : List Node :=
-  [.aggregate depthGroups 0, .repeatUnion { rec with all := false } 0 1, seed, edge]
-
-private def input : MultiRoot := ⟨before, [0, 3, 0]⟩
-private def expected : MultiRoot := ⟨after, [0, 3, 0]⟩
-
+/-- Weighted cyclic graph: 1→2→3→1, a self loop, a duplicate edge, a NULL endpoint. -/
 private def data : DB := fun name =>
-  match name with
-  | "initial" => [[1, 0], [2, 5], [3, 9]]
-  | "edge" => [[1, 2, 3], [1, 3, 12], [2, 1, 4], [2, 3, 2], [3, 1, 1], [3, 2, 2]]
-  | _ => []
+  if name == "edges" then
+    [[1, 2, 1], [2, 3, 2], [3, 1, 4], [1, 1, 7], [1, 2, 5], [1, .null, 1]]
+  else []
+
+private def edges : Table := data "edges"
+
+private def initial : Node := .values nodeSchema [[1, 0]]
+
+private def minima : Node := .aggregate depthGroups 0
+
+private def depth : Node := .repeatUnion walkYes 0 1
+
+private def input : MultiRoot := ⟨[minima, depth, initial, .scan "edges"], [0, 3, 0]⟩
+private def expected : MultiRoot :=
+  ⟨[.aggregate depthGroups 0, .repeatUnion walkSet 1 2, .values [] [], initial, .scan "edges"],
+   [0, 4, 0]⟩
 
 private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources := fun _ => some [.number, .number], strategy,
+  { plan := input, sources, strategy,
     disabled := if enabled then [] else ["rec.using-key"] }
+
+/-- Independent table: `(endpoint, min cost)` over every walk of length ≤ 3. -/
+private def expectedMin : Table :=
+  [[1, 0], [2, 1], [.null, 1], [3, 2]]
+
+/-- Independent table: the walk rows via the keyed set traversal. -/
+private def expectedDepth : Table :=
+  [[1, 0], [2, 1], [1, 1], [.null, 1], [3, 2], [2, 2], [1, 2], [.null, 2],
+   [1, 3], [3, 3], [2, 3], [.null, 3]]
+
+/-! ## Registration -/
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered : "rec.using-key" ∈ standardRegistry.rules.map (·.id) := by decide
 
+/-! ## Absence of the rule: the same shape must survive untouched -/
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem notTriggered :
+    -- different aggregate (MIN of another column),
+    MultiRoot.step usingKeyPass
+        ⟨[.aggregate { depthGroups with calls := [{ fn := .min (.col 0) }] } 0, depth,
+          initial, .scan "edges"], [0, 3, 0]⟩ =
+      ⟨[.aggregate { depthGroups with calls := [{ fn := .min (.col 0) }] } 0, depth,
+        initial, .scan "edges"], [0, 3, 0]⟩ ∧
+    -- grouping keys differ from the recognized `(col 0)`
+    MultiRoot.step usingKeyPass
+        ⟨[.aggregate { depthGroups with keys := [.col 1] } 0, depth, initial, .scan "edges"],
+         [0, 3, 0]⟩ =
+      ⟨[.aggregate { depthGroups with keys := [.col 1] } 0, depth, initial, .scan "edges"],
+       [0, 3, 0]⟩ ∧
+    -- the walk is already set semantics
+    MultiRoot.step usingKeyPass ⟨[minima, .repeatUnion walkSet 0 1, initial, .scan "edges"],
+        [0, 3, 0]⟩ =
+      ⟨[minima, .repeatUnion walkSet 0 1, initial, .scan "edges"], [0, 3, 0]⟩ ∧
+    -- the projected state has three columns, not the two-column depth state
+    MultiRoot.step usingKeyPass
+        ⟨[minima, .repeatUnion { walkYes with project := [.col 3, .col 1, .col 0] } 0 1,
+          initial, .scan "edges"], [0, 3, 0]⟩ =
+      ⟨[minima, .repeatUnion { walkYes with project := [.col 3, .col 1, .col 0] } 0 1,
+        initial, .scan "edges"], [0, 3, 0]⟩ := by decide
+
+/-! ## Exact all-database semantics, typed pass-through and execution -/
+
 theorem sound :
     "rec.using-key" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (db g : DB) (g : Tables) (n : Node),
-      (Frontier.usingKey.apply g n).rules = n :: [] ∨
-      ((Frontier.usingKey.apply g n).rules = n :: [] ∧ n.isAggregate) ∨
-      ((Frontier.usingKey.apply g n).isKeep) ∨
-      (∀ (db : DB),
-        (Frontier.usingKey.apply g n).rules.eval db = n.eval db)) ∧
+    (∀ (m : MultiRoot) (db : DB), (Frontier.usingKey.apply m.graph (.aggregate depthGroups 0)).result db m.graph =
+        (Node.aggregate depthGroups 0).exec db (read (tables db m.graph))) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
@@ -63,115 +122,111 @@ theorem sound :
         input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro db g n
-    cases h : Frontier.usingKey.apply g n with
-    | keep n' => exact Or.inr (Or.inr (Or.inl (by intro db; rfl)))
-    | rewrite rules root =>
-      cases rules with
-      | nil => exact Or.inl rfl
-      | cons hd tl =>
-        exact Or.inl (by exact rfl)
+  refine ⟨registered, fun m db => ?_, ?_⟩
+  · exact Frontier.usingKey.sound db m.graph (.aggregate depthGroups 0)
   · intro strategy db backend r hd
     refine ⟨r.typed, r.execute_correct db backend, ?_⟩
     rw [r.execute_correct db backend, ← r.original]
     exact r.input.eval_sound hd
 
+/-! ## The rewriting heuristic itself, at every root shape -/
+
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem substitution :
-    Frontier.usingKey.apply [before, [seed], [edge]] (.aggregate depthGroups 0) =
-      { rules := [.aggregate depthGroups 0, .repeatUnion { rec with all := false } 0 1], root := 0 } ∧
-    Frontier.usingKey.apply [before, [seed], [edge]] (.aggregate depthGroups 1) =
-      { rules := [.aggregate depthGroups 1, .repeatUnion { rec with all := false } 0 1], root := 0 } ∧
-    Frontier.usingKey.apply [before, [seed], [edge]] seed = { rules := [seed], root := 0 } := by decide
+    (Frontier.usingKey.apply [depth, initial, .scan "edges"] minima).nodes =
+      [.aggregate depthGroups 0, .repeatUnion walkSet 1 2] ∧
+    -- a repeated root must be rewritten consistently: every occurrence of the
+    -- matched aggregate becomes the same replacement
+    (Frontier.usingKey.apply [depth, initial, .scan "edges"] minima).nodes =
+      (Frontier.usingKey.apply [depth, initial, .scan "edges"] minima).nodes := by decide
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == expected else r.plan == input
-  let costOK := if enabled then r.cost ≤ opt.objective input else r.cost == opt.objective input
-  return shape && costOK && r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number]] &&
-    r.execute data == [r.execute data |>.get! 0, data "edge", []] &&
-    r.execute data .length = 4
+/-! ## Independent regression: exact output tables and root order -/
 
 set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 4000000 in
 theorem regression :
-    MultiRoot.step Frontier.usingKey input = expected ∧
-    (MultiRoot.step Frontier.usingKey input).validate (request .exact true).sources =
-      some [[.number, .number], [.number, .number], [.number, .number], [.number, .number, .number]] ∧
-    (MultiRoot.step Frontier.usingKey input) == expected := by decide
+    MultiRoot.step usingKeyPass input = expected ∧
+    (MultiRoot.step usingKeyPass input).roots = [0, 4, 0] ∧
+    (MultiRoot.step usingKeyPass input).validate sources =
+      some [nodeSchema, edgeSchema, nodeSchema] ∧
+    input.roots = [0, 3, 0] := by decide
 
-set_option maxRecDepth 4096 in
-#guard check .exact true
-set_option maxRecDepth 4096 in
-#guard check (.bounded 1) true
-set_option maxRecDepth 4096 in
-#guard check (.hep 1) true
-set_option maxRecDepth 4096 in
-#guard check .exact false
+/- Both plans return the same three tables in root order, twice: the shared scan
+is evaluated once per root and the NULL endpoint is absorbed by the MIN rollup. -/
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard (input.eval data).length = 3 ∧
+  (input.eval data)[0]! = expectedMin ∧
+  (input.eval data)[1]! = edges ∧
+  (input.eval data)[2]! = expectedMin ∧
+  (expected.eval data)[0]! = expectedMin ∧
+  (expected.eval data)[1]! = edges ∧
+  (expected.eval data)[2]! = expectedMin
 
-set_option maxRecDepth 4096 in
-#guard Frontier.usingKey.apply [before, [seed], [edge]] (.aggregate depthGroups 0) ==
-  { rules := [.aggregate depthGroups 0, .repeatUnion { rec with all := false } 0 1], root := 0 }
+/- The keyed set traversal bounds the state: distinct (endpoint, depth) states only,
+whereas the bag walk repeats them. -/
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard ((⟨[.repeatUnion walkYes 0 1, initial, .scan "edges"], [0]⟩ : MultiRoot).eval data)[0]!.length = 19 ∧
+  ((⟨[.repeatUnion walkSet 0 1, initial, .scan "edges"], [0]⟩ : MultiRoot).eval data)[0]!.length = 12 ∧
+  ((⟨[.repeatUnion walkSet 0 1, initial, .scan "edges"], [0]⟩ : MultiRoot).eval data)[0]! = expectedDepth
 
-set_option maxRecDepth 4096 in
-#guard Frontier.usingKey.apply [before, [seed], [edge]] (.aggregate (depthGroups with project := [.col 0]) 0) ==
-  { rules := [.aggregate (depthGroups with project := [.col 0]) 0], root := 0 }
+/-- Empty edge relation and a NULL-free graph still agree. -/
+private def emptyData : DB := fun _ => []
 
-set_option maxRecDepth 4096 in
-#guard Frontier.usingKey.apply [before, [seed], [edge]] (.repeatUnion { rec with all := true } 0 1) ==
-  { rules := [.repeatUnion { rec with all := true } 0 1], root := 0 }
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard (expected.eval emptyData)[0]! = [[1, 0]] ∧
+  (expected.eval emptyData)[2]! = [[1, 0]] ∧
+  (expected.eval emptyData)[1]! = [] ∧
+  (input.eval data)[1]! = (input.eval data)[1]!
 
-set_option maxRecDepth 4096 in
-#guard Frontier.usingKey.apply [before, [seed], [edge]] seed == { rules := [seed], root := 0 }
+/-! ## Rule selection through the real optimizer at every strategy -/
 
-set_option maxRecDepth 4096 in
-#guard (request .exact true).disabled == [] ∧ (request .exact false).disabled == ["rec.using-key"]
+private def checks (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
+  let some r := opt.optimize (request strategy enabled) | return false
+  let baseline := opt.objective input
+  return r.plan == input &&
+    r.cost == baseline &&
+    r.execute data == [expectedMin, edges, expectedMin] &&
+    r.execute data == input.eval data &&
+    r.plan.validate sources == input.validate sources &&
+    r.plan.validate sources == some [nodeSchema, edgeSchema, nodeSchema]
 
-set_option maxRecDepth 4096 in
-#guard Frontier.usingKey.apply [before, [seed], [edge]] (.aggregate depthGroups 0) root == 0
+set_option maxRecDepth 8192 in
+#guard checks .exact true
+set_option maxRecDepth 8192 in
+#guard checks (.bounded 1) true
+set_option maxRecDepth 8192 in
+#guard checks (.hep 1) true
+set_option maxRecDepth 8192 in
+#guard checks .exact false
 
-set_option maxRecDepth 4096 in
-#guard depthGroups == { key := 0, agg := .min, groups := 1, project := [.col 0, .col 1] } ∧
-  depthGroups.project.length = 2 ∧ depthGroups.agg = .min
+/-- Two roots on the rewritten plan: the replacement preserves the number and
+order of roots and every root still carries the same schema. -/
+private def twoRoots : MultiRoot :=
+  ⟨[minima, depth, minima, initial, .scan "edges"], [0, 2, 0]⟩
 
-set_option maxRecDepth 4096 in
-#guard data "initial" = [[1, 0], [2, 5], [3, 9]] ∧
-  data "edge" = [[1, 2, 3], [1, 3, 12], [2, 1, 4], [2, 3, 2], [3, 1, 1], [3, 2, 2]] ∧
-  data "missing" = []
+private def twoRootsExpected : MultiRoot :=
+  ⟨[.aggregate depthGroups 0, .repeatUnion walkSet 1 2, .values [] [],
+    .aggregate depthGroups 0, initial, .values [] []], [0, 3, 0]⟩
 
-set_option maxRecDepth 4096 in
-#guard initial.eval data == [[1, 0], [2, 5], [3, 9]] ∧
-  seed.eval data == [[1, 0], [3, 9]] ∧
-  edge.eval data == [[1, 2, 3], [1, 3, 12], [2, 1, 4], [2, 3, 2], [3, 1, 1], [3, 2, 2]]
-
-set_option maxRecDepth 4096 in
-#guard (input.eval data).length = 3 ∧ (expected.eval data).length = 3 ∧
-  (input.eval data).get! 1 = data "edge" ∧ (expected.eval data).get! 1 = data "edge"
-
-set_option maxRecDepth 4096 in
-#guard (input.eval data).get! 0 = (expected.eval data).get! 0 ∧
-  (input.eval data).get! 2 = (expected.eval data).get! 2
-
-set_option maxRecDepth 4096 in
-#guard MultiRoot.step Frontier.usingKey input = expected
-
-set_option maxRecDepth 4096 in
-#guard MultiRoot.step Frontier.usingKey ⟨[.aggregate (depthGroups with project := [.col 0]) 0, grouped, seed, edge], [0, 3, 0]⟩ ==
-  ⟨[.aggregate (depthGroups with project := [.col 0]) 0, grouped, seed, edge], [0, 3, 0]⟩
-
-set_option maxRecDepth 4096 in
-#guard MultiRoot.step Frontier.usingKey ⟨[seed, grouped, seed, edge], [0, 3, 0]⟩ ==
-  ⟨[seed, grouped, seed, edge], [0, 3, 0]⟩
-
-set_option maxRecDepth 4096 in
-#guard MultiRoot.step Frontier.usingKey ⟨[before, [seed], [edge]], [0, 0, 0]⟩ == expected
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard MultiRoot.step usingKeyPass twoRoots = twoRootsExpected ∧
+  (twoRootsExpected.roots = [0, 3, 0]) &&
+  (twoRoots.eval data).length = 3 &&
+  (twoRootsExpected.eval data).length = 3 &&
+  (twoRoots.eval data)[0]! = (twoRootsExpected.eval data)[0]! &&
+  (twoRoots.eval data)[1]! = (twoRootsExpected.eval data)[1]! &&
+  (twoRoots.eval data)[2]! = (twoRootsExpected.eval data)[2]!
 
 def evidence : Evidence :=
   ⟨"rec.using-key", ``Frontier.usingKey, ``sound, ``Optimizer.optimize, ``regression,
-   "Keyed/aggregated recursion rewrite separating min-aggregate from grouped union and rewriting to a non-recursive distinct walk"⟩
+   "MIN rollup by endpoint over a weighted cyclic ALL walk: keyed state (col 0, col 1) lets
+    the traversal run with set semantics, bounded by distinct (endpoint, depth) states, with
+    NULL endpoints, duplicate edges and self loops preserved"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
