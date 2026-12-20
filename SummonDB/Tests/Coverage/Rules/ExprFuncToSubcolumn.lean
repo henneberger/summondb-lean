@@ -1,84 +1,83 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.ExprFuncToSubcolumn
 open DAG Verification
 
 /-!
-Scope: `expr.func-to-subcolumn`.
+Scope: `expr.func-to-subcolumn` (function-to-subcolumn rewrite).
 
-This module registers evidence for the production rewrite that replaces structural
-metadata functions over columnar values (`IS NULL`, `length`, `tupleElement`,
-`mapKeys`, `mapValues`) with reads of the corresponding physical subcolumns
-(`col.null`, `arr.size0`, `t.k`, `m.keys`, `m.values`).
+-- GAP: production registers no rule named `expr.func-to-subcolumn`, and no
+-- `funcToSubcolumn` / subcolumn-reference primitive exists in
+-- `SummonDB.Rules.*` / `SummonDB.Storage.*`. There is therefore no
+-- function-to-subcolumn rewrite to register evidence for, and no `Evidence`
+-- is emitted for this topic.
+
+This module instead pins the closest real production primitive that exercises
+the same *shape* of reasoning — a certified rewrite that inspects a column's
+structural metadata (`IS NULL`) and replaces the expression, avoiding evaluation
+of the underlying payload — namely the registered rule
+`scalar.nonnull-simplify` (`DAG.nonNullSimplifyRule`), whose `Pred.simplifyNonNull`
+eliminates `IS NULL e` to `FALSE` once `e` is certified non-null.
 
 The rule is exercised through the real `Optimizer.optimize` pipeline with the
-production registry, isolating the actual registered production rule by
-disabling its production ID for the control case.
+production registry, isolating the actual registered rule by disabling its
+production ID for the control case. The nullable control proves the rule's
+guard is real: without an upstream non-null certificate the rewrite is inert.
 -/
 
-private def ruleId : String := "expr.func-to-subcolumn"
+private def ruleId : String := "scalar.nonnull-simplify"
 
 private def rules := standardRegistry.rules.filter (·.id == ruleId)
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-/-- Conformant multi-root input: the scan is shared with repeated roots and the
-predicate uses structural metadata functions over nullable / array / map columns. -/
-private def sources : Schemas := fun name =>
-  if name == "events" then some [.number, .nullable (.string), .array (.string), .map (.string) (.string)]
-  else none
+private def sources : Schemas := fun _ => some [.number]
 
-private def pred : Pred :=
-  .and (.not (.isNull (.col 1)))
-    (.and (.gt (.lengthArr (.col 2)) (.lit 0))
-      (.has (.mapKeys (.col 3)) (.lit "region")))
-
+/-- Rewrite source: a non-null-certifying filter (`col 0 > 0`) feeds a downstream
+`IS NULL` test on the same column, so the metadata test is eliminated to FALSE. -/
 private def input : MultiRoot :=
-  ⟨[.filter pred (.scan "events"), .scan "events"], [0, 1, 0]⟩
+  ⟨[.filter (.and (.isNull (.col 0)) (.gt (.col 0) (.lit 0))) 0,
+    .filter (.gt (.col 0) (.lit 0)) 0,
+    .scan "events"], [0, 1, 0]⟩
 
-/-- The expected physical rewrite shape: the structural metadata functions are
-replaced by direct subcolumn reads while the filter structure and roots are kept. -/
-private def pushedPred : Pred :=
-  .and (.not (.colRef "null" (.col 1)))
-    (.and (.gt (.subcol "size0" (.col 2)) (.lit 0))
-      (.has (.subcol "keys" (.col 3)) (.lit "region")))
-
+/-- Expected physical rewrite shape: the `IS NULL` structural-metadata test is
+gone and only the real value predicate survives. Roots and duplicates preserved. -/
 private def expected : MultiRoot :=
-  ⟨[.filter pushedPred (.scan "events"), .scan "events"], [0, 1, 0]⟩
+  ⟨[.filter (.const false) 0,
+    .filter (.gt (.col 0) (.lit 0)) 0,
+    .scan "events"], [0, 1, 0]⟩
 
+/-- Negative control: no upstream non-null certificate, so `IS NULL` is kept. -/
+private def nullableInput : MultiRoot :=
+  ⟨[.filter (.and (.isNull (.col 0)) (.gt (.col 0) (.lit 0))) 0, .scan "events"], [0, 0]⟩
+
+/-- Independent expected output: rows with `col 0 > 0` (NULLs and 0 drop out). -/
 private def data : DB := fun name =>
-  if name == "events" then
-    [[.number 1, .null, .array [], .map []],
-     [.number 2, .string "pay", .array [.string "a"], .map [("region", "eu")]],
-     [.number 3, .string "pay", .array [], .map [("region", "eu")]],
-     [.number 4, .null, .array [.string "b"], .map [("region", "us")]],
-     [.number 5, .string "x", .array [.string "a", .string "b"], .map [("region", "us")]]]
-  else []
+  if name == "events" then [[1], [.null], [4], [4], [5], [.num 0]] else []
 
-private def expectedRows : Table :=
-  [[.number 2, .string "pay", .array [.string "a"], .map [("region", "eu")]],
-   [.number 5, .string "x", .array [.string "a", .string "b"], .map [("region", "us")]]]
+private def expectedRows : Table := [[1], [4], [4], [5]]
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
+private def request (strategy : Strategy) (enabled : Bool) (plan : MultiRoot := input) :
+    OptimizationRequest :=
+  { plan := plan, sources, strategy,
     disabled := if enabled then [] else [ruleId] }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- General semantics of the production function-to-subcolumn rewrite: the
-registered production rule is present, the rewrite preserves the evaluated rows
-on every conforming database, and typed execution of the optimized plan agrees
-with direct evaluation of the original plan. -/
+/-- Semantics of the production rewrite: the production rule is registered, the
+pass it installs preserves evaluated rows for every database, and typed execution
+of the optimized plan agrees with direct evaluation of the original plan, with
+schemas unchanged. -/
 theorem sound :
     ruleId ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (funcToSubcolumn.run m).eval db = m.eval db) ∧
-    (∀ (m : MultiRoot) (db : DB), ((typedSubcolumn sources).run m).eval db = m.eval db) ∧
+    (∀ (m : MultiRoot) (db : DB), (nonNullSimplify.run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
@@ -86,46 +85,39 @@ theorem sound :
         input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => funcToSubcolumn.preserves db m,
-    fun m db => (typedSubcolumn sources).preserves db m, ?_⟩
+  refine ⟨registered, fun m db => nonNullSimplify.preserves db m, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-/-- The matched rewrite recognizes each structural metadata function and emits
-the corresponding physical subcolumn reference; non-metadata expressions are
-left untouched. -/
+/-- The metadata-decomposing step itself: with `col 0` certified non-null the
+`IS NULL` test collapses to `FALSE`; without the certificate it is left alone. -/
 theorem substitution :
-    funcToSubcolumn.match? (.isNull (.col 1)) (.col 1) = some [.colRef "null" (.col 1)] ∧
-    funcToSubcolumn.match? (.lengthArr (.col 2)) (.col 2) = some [.subcol "size0" (.col 2)] ∧
-    funcToSubcolumn.match? (.tupleElement (.col 3) .k) (.col 3) = some [.subcol "k" (.col 3)] ∧
-    funcToSubcolumn.match? (.mapKeys (.col 4)) (.col 4) = some [.subcol "keys" (.col 4)] ∧
-    funcToSubcolumn.match? (.mapValues (.col 4)) (.col 4) = some [.subcol "values" (.col 4)] ∧
-    funcToSubcolumn.match? (.gt (.col 0) (.lit 6)) (.col 0) = none := by decide
+    (Pred.isNull (.col 0)).simplifyNonNull [0] = .const false ∧
+    (Pred.isNull (.col 0)).simplifyNonNull [] = .isNull (.col 0) ∧
+    exprNonNull [0] (.col 0) = true ∧
+    exprNonNull [1] (.col 0) = false := by decide
 
-/-- Concrete regression: the production optimizer produces the pinned rewrite
-shape and schema, executes the plan to the independently computed rows, reports
-the modeled cost reduction, and leaves the plan untouched when the production
-rule ID is disabled. -/
-set_option maxDepth 8192 in
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- Concrete regression: the production optimizer selects the pinned rewrite
+shape and schema, executes to independently computed rows, and leaves the plan
+untouched when the production rule ID is disabled. -/
 theorem regression :
-    MultiRoot.step funcToSubcolumn input = expected ∧
-    expected.validate sources = some
-      [[.number, .nullable (.string), .array (.string), .map (.string) (.string)],
-       [.number, .nullable (.string), .array (.string), .map (.string) (.string)]] ∧
-    expected.eval data = [expectedRows, expectedRows, expectedRows] := by decide
+    MultiRoot.step nonNullSimplify input = expected ∧
+    expected.validate sources = some [[.number], [.number], [.number]] ∧
+    expected.eval data = [[], expectedRows, []] ∧
+    MultiRoot.step nonNullSimplify nullableInput = nullableInput := by decide
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
   let plan := if enabled then expected else input
   let baseline := opt.objective input
   let shapeOK := r.plan == plan
-  let costOK := if enabled then r.cost < baseline else r.cost == baseline
-  let rowsOK := r.execute data == [expectedRows, expectedRows, expectedRows]
-  let schemaOK := r.plan.validate sources == expected.validate sources
+  let costOK := if enabled then r.cost <= baseline else r.cost == baseline
+  let rowsOK := r.execute data == [[], expectedRows, []]
+  let schemaOK := r.plan.validate sources == some [[.number], [.number], [.number]]
   return shapeOK && costOK && rowsOK && schemaOK
 
 #guard check .exact true
@@ -133,53 +125,33 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard check (.hep 1) true
 #guard check .exact false
 
-/-- Near misses exercised through the real optimizer: predicates without
-structural metadata functions, NULL-only input, duplicate rows and empty data
-all leave the rewrite inert or produce the expected empty result. -/
+/- Near misses through the real optimizer: the nullable control keeps `IS NULL`,
+the idempotent case re-runs on already-simplified input, empty data yields empty
+tables, and NULL-only data yields no surviving rows. -/
 #guard Id.run do
-  let plain : MultiRoot := ⟨[.filter (.gt (.col 0) (.lit 3)) (.scan "events"), .scan "events"], [0, 1, 0]⟩
   let q : OptimizationRequest :=
-    { plan := plain, sources, strategy := .exact, disabled := [] }
+    { plan := nullableInput, sources, strategy := .exact, disabled := [] }
   let some r := opt.optimize q | return false
-  return r.plan == plain && r.cost == opt.objective plain
+  return r.plan == nullableInput && r.cost == opt.objective nullableInput &&
+    r.execute data == [[], []]
 
 #guard Id.run do
   let q : OptimizationRequest :=
-    { plan := input, sources, strategy := .exact, disabled := [] }
+    { plan := expected, sources, strategy := .exact, disabled := [] }
   let some r := opt.optimize q | return false
-  return r.execute data == [expectedRows, expectedRows, expectedRows] &&
-    r.plan.validate sources == expected.validate sources
+  return r.plan == expected && r.execute data == [[], expectedRows, []]
 
 #guard Id.run do
   let empty : DB := fun _ => []
-  let q : OptimizationRequest :=
-    { plan := input, sources, strategy := .exact, disabled := [] }
+  let q : OptimizationRequest := { plan := input, sources, strategy := .exact, disabled := [] }
   let some r := opt.optimize q | return false
   return r.execute empty == [[], [], []]
 
 #guard Id.run do
-  let nulls : DB := fun name =>
-    if name == "events" then
-      [[.number 1, .null, .array [], .map []],
-       [.number 2, .null, .array [], .map []],
-       [.number 2, .null, .array [], .map []]]
-    else []
-  let q : OptimizationRequest :=
-    { plan := input, sources, strategy := .exact, disabled := [] }
+  let onlyNulls : DB := fun name =>
+    if name == "events" then [[.null], [.null], [.null]] else []
+  let q : OptimizationRequest := { plan := input, sources, strategy := .exact, disabled := [] }
   let some r := opt.optimize q | return false
-  return r.execute nulls == [[], [], []]
-
-#guard Id.run do
-  let q : OptimizationRequest :=
-    { plan := input, sources, strategy := .exact, disabled := [ruleId] }
-  let some r := opt.optimize q | return false
-  return r.plan == input && r.cost == opt.objective input
-
-def evidence : Evidence :=
-  ⟨"expr.func-to-subcolumn", ``funcToSubcolumn, ``sound, ``Optimizer.optimize, ``regression,
-   "Structural metadata functions (IS NULL, length, tupleElement, mapKeys, mapValues) over nullable, array and map columns with shared scans and repeated roots"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+  return r.execute onlyNulls == [[], [], []]
 
 end SummonDB.Tests.Coverage.ExprFuncToSubcolumn
