@@ -1,4 +1,5 @@
 import SummonDB.Tests.Coverage.Projection
+import SummonDB.Tests.Coverage.JoinPrune
 import SummonDB.Tests.Coverage.Delta
 import SummonDB.Tests.Coverage.Joins
 import SummonDB.Tests.Coverage.Feedback
@@ -42,9 +43,7 @@ theorem compositeRegression :
 
 private def evidence : List Evidence :=
   [Coverage.Projection.evidence,
-   ⟨"join.empty-prune", ``joinReduceRule, ``step_joinReduce_sound, ``standardRegistry,
-    ``Rules.Join.Acceptance.antiUnknownRegression,
-    "Constant false and unknown conditions for inner, semi and anti joins"⟩,
+   Coverage.JoinPrune.evidence,
    ⟨"cost.metadata", ``cardProperty, ``cardBounds_sound, ``Statistics.rowBoundProperty,
     ``Metadata.Acceptance.diamondOneEmptyInner_always_empty,
     "Certified cardinality transfers under declared source bounds"⟩,
