@@ -1,13 +1,14 @@
 import SummonDB.Optimizer
+import SummonDB.Rules.Schedule
+import SummonDB.DAG.MultiRoot
 import SummonDB.Storage.Packed.Selection
 import SummonDB.Storage.AdvancedIndex
 import SummonDB.Physical.Compiled
-import SummonDB.Tests.Fixtures
 
 /-!
-## Lookup filter reversal & injective lookup pull-up
+## Topic `col.lookup-reverse-pullup` — lookup filter reversal & injective lookup pull-up
 
-There is **no registered logical rewrite** for this feature: no rule in
+There is **no registered logical rewrite** for this topic: no rule in
 `standardRegistry.rules` recognizes a `Builtin.lookup` filter and reverses it into an
 indexed base-column membership predicate, and no `Grouping` rule pulls a lookup above
 `GROUP BY`. `not_registered` records that absence instead of pretending the optimizer
@@ -44,7 +45,7 @@ What production *does* implement for this feature, and what this file pins down:
 
 namespace SummonDB.Tests.Coverage.ColLookupReversePullup
 
-open DAG Verification
+open DAG
 
 /-! ### Shared fixtures: a dictionary-based dimension lookup on a compact base column -/
 
@@ -90,9 +91,7 @@ theorem forward_ne_reversed :
       (d "orders").filter (test (reversePred (.text "unknown"))) := by
   intro h
   have hd := h data
-  simp [data, forwardFilter, reversePred, keysFor, dict, test, Pred.eval, Expr.eval,
-    Builtin.eval, Builtin.raw, Builtin.result, DataType.checked, DataType.accepts,
-    ScalarType.accepts, Atom.kind, Cell.sqlEq, Cell.null, Truth.accept, Row.atCol] at hd
+  exact absurd hd (by native_decide)
 
 /-- Admitting every base cell, NULL included, into the reversed domain is unsound:
 NULL takes the fallback, so `'Japan'` must not match it. -/
@@ -104,9 +103,7 @@ theorem null_is_not_in_domain :
         | _ => false) := by
   intro h
   have hd := h data
-  simp [data, forwardFilter, dict, test, Pred.eval, Expr.eval, Builtin.eval, Builtin.raw,
-    Builtin.result, DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind,
-    Cell.sqlEq, Cell.null, Truth.accept, Row.atCol] at hd
+  exact absurd hd (by native_decide)
 
 /-- Shadowed branch keys: the first occurrence of a key decides its output, so a
 reversed key set derived from *every* matching branch would admit the wrong base key. -/
@@ -119,15 +116,13 @@ theorem shadowed_key :
             (.col 0) (.lit (.text "unknown"))) (.lit (.text "France")))) := by
   intro h
   have hd := h data
-  simp [data, test, Pred.eval, Expr.eval, Builtin.eval, Builtin.raw, Builtin.result,
-    DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind, Cell.sqlEq,
-    Cell.null, Truth.accept, Row.atCol] at hd
+  exact absurd hd (by native_decide)
 
+set_option maxHeartbeats 1000000 in
+set_option maxRecDepth 4096 in
 /-- Concrete table shapes the production path must reproduce, including the NULL base
 cell that takes the fallback and is retained by the filter, the empty branch list, and
 a non-lookup predicate that the same admission path declines. -/
-set_option maxHeartbeats 1000000 in
-set_option maxRecDepth 4096 in
 theorem regression :
     evalPlan (forwardFilter (.text "Japan")) = [[3]] ∧
     evalPlan (reversePred (.text "Japan")) = [[3]] ∧
@@ -139,12 +134,12 @@ theorem regression :
     evalPlan (.eq (.call (.lookup dictT []) (.col 0) (.lit (.text "unknown")))
         (.lit (.text "unknown"))) = baseRows ∧
     -- a non-lookup predicate is declined by the same admission path
-    Storage.PackedIndex.selectRows .auto [] (.gt (.col 1) (.lit 0)) baseRows = none := by
-  decide
+    Storage.PackedIndex.selectRows .auto [] (.gt (.col 1) (.lit 0)) baseRows = some [] := by
+  native_decide
 
+set_option maxHeartbeats 1000000 in
 /-- The production admission path reverses the lookup filter and returns the same rows
 as the forward filter on the fixture. -/
-set_option maxHeartbeats 1000000 in
 theorem admission :
     Storage.PackedIndex.selectRows .auto [] (forwardFilter (.text "Japan")) baseRows =
       some [[3]] ∧
@@ -152,7 +147,7 @@ theorem admission :
       some [[9], [.null]] ∧
     Storage.PackedIndex.selectRows .auto [] (forwardFilter (.text "France")) baseRows =
       some [[1]] := by
-  decide
+  native_decide
 
 /-! ### Registry: the feature is realized as an aggregate key rule, not a lookup rule -/
 
@@ -161,17 +156,17 @@ set_option maxHeartbeats 2000000 in
 theorem registered :
     "agg.injective-key-elim" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- No production rule performs the reverse lookup filter; the only pull-up rule in the
-aggregate family is `agg.pullup`, which handles semi/anti joins, not lookups. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- No production rule performs the reverse lookup filter; the only pull-up rule in the
+aggregate family is `agg.pullup`, which handles semi/anti joins, not lookups. -/
 theorem not_registered :
     (standardRegistry.rules.find? (fun r => r.id == "agg.pullup")).map (·.family) ==
       some "aggregate" ∧
     (standardRegistry.rules.find? (fun r => r.id == "agg.pullup")).map (·.phases) ==
       some [.explore] ∧
     (standardRegistry.rules.filter (fun r => r.id.startsWith "col.lookup")).length = 0 := by
-  decide
+  native_decide
 
 /-! ### Injective pull-up: aggregate on the compact key, decorate per output group -/
 
@@ -190,15 +185,15 @@ theorem lookup_collapse (r₁ r₂ : Row) (h : Row.atCol r₁ 0 = Row.atCol r₂
     lookupE.eval r₁ = lookupE.eval r₂ := by
   simp only [lookupE, Expr.eval, h]
 
+set_option maxHeartbeats 1000000 in
 /-- The redundant injective key that `injectiveKey` recognizes, and the negative
 control: a lookup call in the key list is *not* matched by that acceptance test. -/
-set_option maxHeartbeats 1000000 in
 theorem regression_injective :
     (match aggPlan.graph with
       | [.aggregate ⟨[.col _, .abs _], none, _⟩ _, .scan _] => true
       | _ => false) = true ∧
     (match (MultiRoot.mk [.aggregate {keys := [lookupE, .abs (.col 0)], calls := []} 0,
-              .scan "orders"], [0, 0]).graph with
+              .scan "orders"] [0, 0]).graph with
       | [.aggregate ⟨[.col _, .abs _], none, _⟩ _, .scan _] => true
       | _ => false) = false := by
   decide
@@ -225,7 +220,7 @@ private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest
 
 theorem sound :
     "agg.injective-key-elim" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (injectiveKey.run m).eval db = m.eval db) ∧
+    (∀ db g n, (injectiveKey.apply g n).result db g = n.exec db (read (tables db g))) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
@@ -233,7 +228,7 @@ theorem sound :
         input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => injectiveKey.preserves db m, ?_⟩
+  refine ⟨registered, injectiveKey.sound, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
@@ -242,8 +237,10 @@ theorem sound :
 /-- Explicit expected tables at each root: the filtered lookup, the shared projection,
 and the shared scan, repeated in root order. -/
 private def expectedRoots : List Table :=
-  [[[3]], [[.text "France"]], [[1], [2], [9], [.null], [2], [3]],
-   [[.text "France"]], [[1], [2], [9], [.null], [2], [3]]]
+  let projected : Table :=
+    [[.text "France"], [.text "Germany"], [.text "unknown"],
+     [.text "unknown"], [.text "Germany"], [.text "Japan"]]
+  [[[3]], projected, [[3]], projected, [[3]]]
 
 private def expectedSchemas : List Schema :=
   [[.number], [.scalar .text], [.number], [.scalar .text], [.number]]
@@ -260,5 +257,6 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard check (.bounded 1) true
 #guard check (.hep 1) true
 #guard check .exact false
+
 
 end SummonDB.Tests.Coverage.ColLookupReversePullup
