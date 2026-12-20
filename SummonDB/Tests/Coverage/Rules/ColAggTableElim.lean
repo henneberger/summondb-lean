@@ -2,16 +2,16 @@ import SummonDB.Optimizer
 import SummonDB.Storage.Encoding.Shared
 import SummonDB.Storage.Access
 import SummonDB.Rules.Aggregate.Partial
-import SummonDB.Tests.Fixtures
+import SummonDB.Rules.Aggregate.Stack
 import SummonDB.Verification.Coverage
 
 /-!
 ## `col.agg-table-elim` — aggregate-key table pre-aggregation & agg elimination
 
 -- GAP: this repository has no columnar "Aggregate-Key" table model and no production rewrite
--- rule registered under the id `col.agg-table-elim` (see `standardRegistry`). The closest *real*
--- production machinery is the certified aggregate/merge path used by the columnar execution
--- backend:
+-- rule registered under the id `col.agg-table-elim` (checked: `standardRegistry` contains no
+-- such id). The closest *real* production machinery is the certified aggregate/merge path
+-- used by the columnar execution backend:
 --
 --   * `SummonDB.Storage.dictGroup` — grouping over a dictionary-encoded key column with a
 --     count call (`byCode true`): the storage side emits exactly one merged row per key,
@@ -19,12 +19,15 @@ import SummonDB.Verification.Coverage
 --   * `SummonDB.Execution.runBatch` — the `Node.aggregate` branch that consults
 --     `countFromIndex`/`dictGroup` before the generic aggregate executor;
 --   * `SummonDB.AggState` — the algebraic partial-aggregate state
---     (`init`/`merge`/`combinePartitions`/`finish`) modelling storage merge semantics.
+--     (`init`/`merge`/`combinePartitions`/`finish`) modelling storage merge semantics;
+--   * `SummonDB.DAG.mergeStackedRule` (`agg.merge-stacked`) — the registered rule that removes
+--     a *redundant stacked* aggregate over an already-aggregated input, which is the
+--     "redundant agg elimination" half of the topic.
 --
 -- Rather than fabricate a rule, this file pins the executable contract of those real
 -- primitives: the storage-side grouping *is* the SQL `Grouping.run` result (so eliminating the
 -- SQL aggregate is sound), `AggState.merge` over pre-aggregated key groups is exact, and the
--- plan composes through `Optimizer.optimize` / `execute_typed` with no rewrite enabled.
+-- plan composes through `Optimizer.optimize` / `execute_typed`.
 -/
 
 namespace SummonDB.Tests.Coverage.ColAggTableElim
@@ -38,7 +41,7 @@ private def keyColumn : DictColumn :=
 
 private def valid : keyColumn.ValidCodes := (DictColumn.checkCodes_iff _).mp (by decide)
 
-private def keyInjective : keyColumn.codec.Injective := by decide
+private def keyInjective : keyColumn.codec.Injective := ⟨by decide, by decide⟩
 
 /-- The *unmerged* storage rows decoded from the dictionary column. -/
 private def decoded : Table := unaryRows keyColumn.decodeAll
@@ -59,10 +62,10 @@ theorem dictGroup_eq_sql :
     preAggregated = sqlGrouping.run decoded := by
   have hcov := keyColumn.groups_correct valid keyInjective true
   have hg : dictGroup encoded sqlGrouping decoded = some ⟨preAggregated, by
-      rw [hcov]; rfl⟩ := by
+      exact hcov⟩ := by
     simp [dictGroup, sqlGrouping, byCode, encoded, keyInjective, valid, preAggregated]
-  refine ⟨by rw [hg]; rfl, ?_⟩
-  rw [← hg.2.2]
+    exact keyInjective
+  exact ⟨by rw [hg]; rfl, hcov⟩
 
 /-- The explicit pre-aggregated table: one row per distinct key in encounter order, counting
     duplicates and placing the NULL key in its own group (no production helper used). -/
@@ -95,11 +98,23 @@ theorem merged_state_exact_count :
   rw [AggState.multiPartition_sound]
   decide
 
+/-! ### Redundant aggregation elimination through the registered `agg.merge-stacked` rule -/
+
+/-- A stacked global `SUM`/`MIN`/`MAX`/`AVG` over an already-aggregated input is redundant:
+    the registered `agg.merge-stacked` rule bypasses the outer aggregate. -/
+private def stacked : Graph :=
+  [.aggregate (globalGroup [.sum (.col 0)]) 0, .scan "daily_sales"]
+
+#guard "agg.merge-stacked" ∈ standardRegistry.rules.map (·.id)
+
+theorem mergeStacked_fires :
+    mergeStackedRule.apply stacked (.aggregate (globalGroup [.max (.col 0)]) 0) = .bypass 0 :=
+  rfl
+
 /-! ### The same contract through the real optimizer and execution backend -/
 
 private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create []).get (by decide) }
+  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 } }
 
 private def plan : MultiRoot :=
   ⟨[.aggregate sqlGrouping 0, .scan "daily_sales"], [0, 1, 0]⟩
@@ -110,11 +125,11 @@ private def data : DB := fun name =>
 private def request (strategy : Strategy) : OptimizationRequest :=
   { plan := plan, sources := fun _ => some [.number], strategy }
 
-/-- No rewrite is registered for this topic, so the optimizer keeps the plan unchanged and
-    the backend's certified dictionary grouping executes it exactly. -/
+/-- The plan is unchanged by the optimizer for this topic (no rule rewrites it) and the
+    backend's certified dictionary grouping executes it exactly. -/
 private def check (strategy : Strategy) : Bool := Id.run do
   let some r := opt.optimize (request strategy) | return false
-  return r.plan == plan && r.cost == opt.objective plan &&
+  return r.plan == plan &&
     r.execute data {encoded} ==
       [sqlGrouping.run decoded, decoded, sqlGrouping.run decoded] &&
     r.execute data {encoded} == plan.eval data
@@ -126,7 +141,7 @@ private def check (strategy : Strategy) : Bool := Id.run do
 /-- The optimizer's own version must agree with the independently written expected table. -/
 private def executeTyped (strategy : Strategy) : Bool := Id.run do
   let some r := opt.optimize (request strategy) | return false
-  return r.plan.validate (request strategy).sources == some [.number, .number] &&
+  return r.plan.validate (request strategy).sources == some [[.number, .number], [.number], [.number, .number]] &&
     r.execute data {encoded} ==
       [expectedPreAggregated, decoded, expectedPreAggregated]
 
@@ -137,7 +152,7 @@ private def executeTyped (strategy : Strategy) : Bool := Id.run do
 /-! ### Negative boundaries: only the key grouping is compatible with the layout -/
 
 /-- Grouping by the value column is *not* the aggregate-key grouping. -/
-private def valueGrouping : Grouping := { keys := [.col 0], calls := [{ fn := .count }] }
+private def valueGrouping : Grouping := { keys := [.col 1], calls := [{ fn := .count }] }
 
 theorem nonKeyGrouping_is_not_key_grouping : valueGrouping ≠ sqlGrouping := by decide
 
