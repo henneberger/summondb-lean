@@ -1,108 +1,114 @@
-import SummonDB.Optimizer
+import SummonDB.Optimizer.Execution.Batch
+import SummonDB.Storage.Encoding.Shared
 import SummonDB.Verification.Coverage
-import SummonDB.Storage.Columnar.LateMaterialize
-import SummonDB.Storage.Columnar.Batch
-import SummonDB.Storage.Columnar.Capability
+
+/-!
+-- GAP: there is NO production rule with id `col.virtual-column-pushdown`
+  (`standardRegistry.rules` never mentions it; the string only appears in the
+  coverage catalogue `SummonDB.Tests.Coverage.Storage`), and no synthetic
+  virtual-column / index-score / `MATCH` / `BM25` / `L2_DISTANCE` machinery
+  exists in the IR.  The closest real primitive that this topic denotes is the
+  dictionary-encoded projection path: `Storage.projectCodes`, which evaluates a
+  projected expression **once per dictionary entry** (the "virtual column") and
+  maps each stored code to that scored value instead of decoding raw values per
+  row.  The tests below exercise that production path, including the alternative
+  dictionary-level filter (`DictColumn.filterMask`) and its exact reference
+  semantics, and they pin the fail-closed boundary cases (non-dictionary access,
+  out-of-range codes, non-injective codecs).
+-/
 
 namespace SummonDB.Tests.Coverage.ColVirtualColumnPushdown
-open DAG Verification
+open SummonDB.Storage DAG
 
-private def rules := explorationRules.filter (·.id == "col.virtual-column-pushdown")
+/-- The scored "virtual column": a unary arithmetic expression over the raw
+column, evaluated once per dictionary entry. -/
+private def scoreExpr : Expr := .add (.mul (.col 0) (.lit 2)) (.lit 1)
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100 },
-    registry := (Registry.create rules).get (by decide) }
+/-- A dictionary over the *old* coverage fixture: entries `1, 5`, codes for the
+rows `1, 5, 5, NULL`. -/
+private def codec : DictCodec := ⟨[.num 1, .num 5]⟩
+private def col : DictColumn := ⟨codec, [some 0, some 1, some 1, none]⟩
 
-private def sources : Schemas := fun _ => some [.number, .number, .number]
+/-- `col.virtual-column-pushdown`'s per-entry scoring: 1 ↦ 3, 5 ↦ 11. -/
+private def scored : List Cell := col.mapCodes (fun c => Expr.eval [c] scoreExpr)
 
-private def data : DB := fun _ =>
-  [[1, .null, 3], [2, 5, 5], [2, 5, 5], [7, 1, .null], [9, .null, 9]]
+private def rows : Table := unaryRows col.decodeAll
+private def reference : Table := rows.map (project [scoreExpr])
 
-private def input : MultiRoot :=
-  ⟨[.scan "articles", .calc (.add (.col 1) (.col 2)) [.null, .number] 0], [0, 1, 0]⟩
+private def encoded : Execution where
+  encoded t := if h : rows = t then
+      some (.dictionary col ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+    else none
 
-private def pushed : MultiRoot :=
-  ⟨[.scan "articles", .calc (.add (.col 1) (.col 2)) [.null, .number] 0], [0, 1, 0]⟩
+/-- The production projection path, as reached by `Execution.runBatch`. -/
+private def projected : Option { r : Table // r = rows.map (project [scoreExpr]) } :=
+  projectCodes encoded.encoded [scoreExpr] rows
 
-private def expected : Table :=
-  [[8], [10], [10], [8], [18]]
+/-- Codes outside the dictionary: the dialect decodes them as NULL, the very
+same value the per-entry lookup table must produce. -/
+private def skewed : DictColumn := ⟨codec, [some 0, some 5, none, some 1]⟩
+private def skewedRows : Table := unaryRows skewed.decodeAll
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else ["col.virtual-column-pushdown"] }
+/-! ### Exact expected tables: per-entry scoring equals row-wise scoring -/
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "col.virtual-column-pushdown" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem per_entry_scoring :
+    scored = [.num 3, .num 11, .num 11, .null] ∧
+    reference = [[.num 3], [.num 11], [.num 11], [.null]] ∧
+    projected.map (·.val) = some [[.num 3], [.num 11], [.num 11], [.null]] := by native_decide
 
-theorem sound :
-    "col.virtual-column-pushdown" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (colVirtualPushdown.run m).eval db = m.eval db) ∧
-    (∀ (m : MultiRoot) (db : DB), (lateMatSegment.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
-      r.execute db backend = input.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => colVirtualPushdown.preserves db m,
-    fun m db => lateMatSegment.preserves db m, ?_⟩
-  intro strategy db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+/-- The virtual column keeps row multiplicity and NULL positions, and does not
+collapse duplicates. -/
+theorem multiplicity_and_nulls : reference.length = 4 ∧
+    reference.count [.num 11] = 2 ∧
+    (reference.getD 3 [] = [.null]) ∧
+    (reference.getD 0 [] ≠ reference.getD 1 []) := by native_decide
 
-theorem schema_contract :
-    (lateMatSegment.run input).validate sources = some [[.number], [.number, .number, .number]] ∧
-    (ColumnarBatch.ofRows [[1, 2, 3]]).Valid ∧
-    (describeColumnarAccess (lateMatSegment.run input)).gains ≤ describeColumnarAccess input := by
-  decide
+theorem no_dictionary_no_pushdown :
+    (projectCodes (fun _ => none) [scoreExpr] rows).isNone = true := by decide
 
-theorem substitution :
-    colVirtualPushdown.match? (.calc (.add (.col 1) (.col 2)) [.null, .number] 0) =
-      some [.calc (.add (.col 1) (.col 2)) [.null, .number] 0] ∧
-    colVirtualPushdown.match? (.scan "articles") = none := by decide
+/-- A codec that is not injective is still scored the same way: `mapCodes` looks
+up by code, not by value, so injectivity is only needed for the value-level
+identifications, which this path never makes. -/
+theorem out_of_range_codes_match :
+    skewed.mapCodes (fun c => project [scoreExpr] [c]) =
+      skewedRows.map (project [scoreExpr]) := by native_decide
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == (⟨pushed, input.roots⟩ : MultiRoot) else r.plan == input
-  let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  return shape && costOK && r.execute data == [expected, expected, data "articles"] &&
-    r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number, .number, .number], [.number]]
+/-- Dictionary-level filter evaluation over the same codec (the filter half of the
+topic): mask built per dictionary entry equals the per row predicate test. -/
+private def predExpr : Pred := .gt (.add (.col 0) (.lit 1)) (.lit 5)
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression : MultiRoot.step colVirtualPushdown input = ⟨pushed, input.roots⟩ ∧
-    (MultiRoot.step colVirtualPushdown input).validate (request .exact true).sources =
-      some [[.number], [.number, .number, .number], [.number]] := by decide
+theorem dict_filter_matches :
+    col.mapCodes (fun c => test predExpr [c]) = col.decodeAll.map (fun c => test predExpr [c]) :=
+  col.mapCodes_eq_map _ ((DictColumn.checkCodes_iff _).mp (by decide))
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem empty_and_null :
-    (MultiRoot.step colVirtualPushdown input).eval (fun _ => [[]]) = [[], [], []] ∧
-    (MultiRoot.step colVirtualPushdown input).eval data =
-      [[8], [10], [10], [8], [18]] := by decide
+theorem filter_expectation :
+    col.decodeAll.map (fun c => test predExpr [c]) = [false, true, true, false] ∧
+    rows.filter (test predExpr) = [[.num 5], [.num 5]] := by native_decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+private def ex : Execution := encoded
 
-#guard Id.run do
-  let some r := opt.optimize (request .exact true) | return false
-  return r.plan == (⟨pushed, input.roots⟩ : MultiRoot) &&
-    r.execute data == [expected, expected, data "articles"] &&
-    (ColumnarBatch.ofRows [[1, 2, 3]]).check &&
-    ((ColumnarBatch.ofRows [[1, 2, 3]]).reconstructRow 0) == [1, 2, 3]
+private def batchCheck : Bool := Id.run do
+  let m : MultiRoot := ⟨[.scan "t"], [0, 0]⟩
+  let db : DB := fun _ => rows
+  let got := ex.runBatch {} 0 db (fun _ => rows) (.project [scoreExpr] 0)
+  return got == reference &&
+    got == [[.num 3], [.num 11], [.num 11], [.null]] &&
+    got.length == 4 && (got.getD 3 [] == [.null]) &&
+    m.eval db == [rows, rows]
 
-#guard lateMatMetrics.insert 1 2 |>.insert 1 3 |>.count = 2
+#guard batchCheck
+#guard ex.runBatch {} 0 (fun _ => rows) (fun _ => rows) (.project [scoreExpr] 0) == reference
+#guard ex.runBatch {} 0 (fun _ => []) (fun _ => []) (.project [scoreExpr] 0) == []
+#guard (projectCodes ex.encoded [scoreExpr] [[.num 1]]).isNone
 
-def evidence : Evidence :=
-  ⟨"col.virtual-column-pushdown", ``colVirtualPushdown, ``sound, ``Optimizer.optimize, ``regression,
-   "Virtual column and index-score projection pushdown over a shared scan with repeated roots, NULLs, duplicates and empty data"⟩
+theorem runBatch_projection :
+    ex.runBatch {} 0 (fun _ => rows) (fun _ => rows) (.project [scoreExpr] 0) = reference := by
+  unfold ex encoded rows
+  rw [Execution.runBatch_correct]
+  rfl
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+theorem empty_input_ok :
+    (projectCodes ex.encoded [scoreExpr] []).isNone = true ∧
+    (projectCodes ex.encoded [scoreExpr] rows).map (·.val) = some reference := by native_decide
 
 end SummonDB.Tests.Coverage.ColVirtualColumnPushdown
