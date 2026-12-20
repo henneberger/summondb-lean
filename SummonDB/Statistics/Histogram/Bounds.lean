@@ -49,11 +49,10 @@ theorem ratFloorNat_le_of_le {r : ℚ} {n : Nat} (hr : 0 ≤ r) (hle : r ≤ (n 
   unfold ratFloorNat
   have hden_pos : 0 < r.den := r.den_pos
   have hnum_nonneg : 0 ≤ r.num := Rat.num_nonneg.mpr hr
-  have hrat : (r.num : ℚ) / (r.den : ℚ) ≤ (n : ℚ) := by
-    rw [Rat.num_div_den]; exact hle
-  have hdenQ : (0 : ℚ) < (r.den : ℚ) := by exact_mod_cast hden_pos
-  have hmulQ : (r.num : ℚ) ≤ (n : ℚ) * (r.den : ℚ) := (div_le_iff₀ hdenQ).mp hrat
-  have hmulZ : r.num ≤ (n : Int) * (r.den : Int) := by exact_mod_cast hmulQ
+  have hmulZ : r.num ≤ (n : Int) * (r.den : Int) := by
+    have h := Rat.le_def.mp hle
+    change r.num * (1 : Nat) ≤ (n : Int) * (r.den : Int) at h
+    simpa only [Nat.cast_one, Int.mul_one] using h
   have hmulN : r.num.toNat ≤ n * r.den := by omega
   exact Nat.div_le_of_le_mul (by simpa [Nat.mul_comm] using hmulN)
 
@@ -65,13 +64,8 @@ theorem ratFloorNat_mono {r1 r2 : ℚ} (hr1 : 0 ≤ r1) (hle : r1 ≤ r2) :
   have hnum2 : 0 ≤ r2.num := Rat.num_nonneg.mpr hr2
   have hd1 : 0 < r1.den := r1.den_pos
   have hd2 : 0 < r2.den := r2.den_pos
-  have hcrossQ : (r1.num : ℚ) * (r2.den : ℚ) ≤ (r2.num : ℚ) * (r1.den : ℚ) := by
-    have h1 : (r1.num : ℚ) / (r1.den : ℚ) ≤ (r2.num : ℚ) / (r2.den : ℚ) := by
-      rw [Rat.num_div_den, Rat.num_div_den]; exact hle
-    have hd1Q : (0 : ℚ) < (r1.den : ℚ) := by exact_mod_cast hd1
-    have hd2Q : (0 : ℚ) < (r2.den : ℚ) := by exact_mod_cast hd2
-    rwa [div_le_div_iff₀ hd1Q hd2Q] at h1
-  have hcrossZ : r1.num * (r2.den : Int) ≤ r2.num * (r1.den : Int) := by exact_mod_cast hcrossQ
+  have hcrossZ : r1.num * (r2.den : Int) ≤ r2.num * (r1.den : Int) :=
+    Rat.le_def.mp hle
   have hcrossN : r1.num.toNat * r2.den ≤ r2.num.toNat * r1.den := by
     have h1 : (r1.num.toNat : Int) = r1.num := Int.toNat_of_nonneg hnum1
     have h2 : (r2.num.toNat : Int) = r2.num := Int.toNat_of_nonneg hnum2

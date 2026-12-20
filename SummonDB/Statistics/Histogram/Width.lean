@@ -55,15 +55,20 @@ private theorem bucketEdge_strictMono {lo hi : ℚ} {k i : Nat}
     have heq : i + 1 = k := by omega
     have hcast : ((i : ℚ) + 1) = (k : ℚ) := by exact_mod_cast heq
     have hsum : lo + ((i : ℚ) + 1) * ((hi - lo) / (k : ℚ)) = hi := by
-      rw [hcast, mul_div_cancel₀ _ (ne_of_gt hkpos)]; linarith
+      rw [hcast, mul_div_cancel₀ _ (ne_of_gt hkpos), add_sub_cancel]
     have hexpand : ((i : ℚ) + 1) * ((hi - lo) / (k : ℚ)) =
         (i : ℚ) * ((hi - lo) / (k : ℚ)) + (hi - lo) / (k : ℚ) := by
       rw [add_mul, one_mul]
-    linarith
+    calc
+      lo + (i : ℚ) * ((hi - lo) / (k : ℚ))
+        < lo + (i : ℚ) * ((hi - lo) / (k : ℚ)) + (hi - lo) / (k : ℚ) :=
+          lt_add_of_pos_right _ hwpos
+      _ = lo + ((i : ℚ) + 1) * ((hi - lo) / (k : ℚ)) := by rw [hexpand, add_assoc]
+      _ = hi := hsum
   · simp only [h1, h2, ↓reduceIte]
     have hcast : ((i + 1 : Nat) : ℚ) = (i : ℚ) + 1 := by push_cast; rfl
-    rw [hcast, add_mul, one_mul]
-    linarith
+    rw [hcast, add_mul, one_mul, ← add_assoc]
+    exact lt_add_of_pos_right _ hwpos
 
 private theorem bucketEdge_mono_le {lo hi : ℚ} {k i j : Nat}
     (hlt : lo < hi) (hij : i ≤ j) (hj : j ≤ k) :
@@ -111,12 +116,12 @@ private theorem partition_exists_unique {lo hi : ℚ} {k : Nat} (hlt : lo < hi) 
       have hlt_j : q < bucketEdge lo hi k (j + 1) := by simpa [hj1] using hj.2
       have hle_ji : bucketEdge lo hi k (j + 1) ≤ bucketEdge lo hi k i :=
         bucketEdge_mono_le hlt (by omega) (by omega)
-      linarith
+      exact not_lt_of_ge (le_trans hle_ji hie) hlt_j
     · have hi1 : i + 1 < k := by omega
       have hlt_i : q < bucketEdge lo hi k (i + 1) := by simpa [hi1] using hit
       have hle_ij : bucketEdge lo hi k (i + 1) ≤ bucketEdge lo hi k j :=
         bucketEdge_mono_le hlt (by omega) (by omega)
-      linarith
+      exact not_lt_of_ge (le_trans hle_ij hj.1) hlt_i
 
 private theorem flatten_partition_perm_step {α : Type} (a : α) (rest : List α)
     (p : Nat → α → Bool) (idxs : List Nat)

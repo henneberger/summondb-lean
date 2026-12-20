@@ -37,31 +37,53 @@ def neg : PredStatus → PredStatus
   | .alwaysUnsat | .maybe => .maybe
 
 def and : PredStatus → PredStatus → PredStatus
-  | .alwaysFalse, _ | _, .alwaysFalse => .alwaysFalse
-  | .alwaysTrue, s | s, .alwaysTrue => s
-  | .alwaysUnknown, _ | _, .alwaysUnknown => .alwaysUnsat
-  | .alwaysUnsat, _ | _, .alwaysUnsat => .alwaysUnsat
-  | .maybe, .maybe => .maybe
+  | .alwaysFalse, _ => .alwaysFalse
+  | .alwaysTrue, s => s
+  | .alwaysUnknown, sq =>
+    match sq with
+    | .alwaysFalse => .alwaysFalse
+    | .alwaysTrue => .alwaysUnknown
+    | .alwaysUnknown | .alwaysUnsat | .maybe => .alwaysUnsat
+  | .alwaysUnsat, sq =>
+    match sq with
+    | .alwaysFalse => .alwaysFalse
+    | .alwaysTrue | .alwaysUnknown | .alwaysUnsat | .maybe => .alwaysUnsat
+  | .maybe, sq =>
+    match sq with
+    | .alwaysFalse => .alwaysFalse
+    | .alwaysTrue | .maybe => .maybe
+    | .alwaysUnknown | .alwaysUnsat => .alwaysUnsat
 
 def or : PredStatus → PredStatus → PredStatus
-  | .alwaysTrue, _ | _, .alwaysTrue => .alwaysTrue
-  | .alwaysFalse, s | s, .alwaysFalse => s
-  | .alwaysUnknown, .alwaysUnknown => .alwaysUnknown
-  | .alwaysUnknown, .alwaysUnsat | .alwaysUnsat, .alwaysUnknown
-  | .alwaysUnsat, .alwaysUnsat => .alwaysUnsat
-  | _, _ => .maybe
+  | .alwaysTrue, _ => .alwaysTrue
+  | .alwaysFalse, s => s
+  | .alwaysUnknown, sq =>
+    match sq with
+    | .alwaysTrue => .alwaysTrue
+    | .alwaysFalse | .alwaysUnknown => .alwaysUnknown
+    | .alwaysUnsat => .alwaysUnsat
+    | .maybe => .maybe
+  | .alwaysUnsat, sq =>
+    match sq with
+    | .alwaysTrue => .alwaysTrue
+    | .alwaysFalse | .alwaysUnknown | .alwaysUnsat => .alwaysUnsat
+    | .maybe => .maybe
+  | .maybe, sq =>
+    match sq with
+    | .alwaysTrue => .alwaysTrue
+    | .alwaysFalse | .alwaysUnknown | .alwaysUnsat | .maybe => .maybe
 
 theorem test_of_isTrue {s : PredStatus} {p : Pred}
     (ht : s.isTrue = true) (h : s.holds p) (r : Row) : test p r = true := by
-  cases s <;> simp [isTrue] at ht
-  simp [test, holds] at h ⊢
+  cases s <;> cases ht
+  unfold test
   rw [h r]; rfl
 
 theorem test_of_isUnsat {s : PredStatus} {p : Pred}
     (hu : s.isUnsat = true) (h : s.holds p) (r : Row) : test p r = false := by
-  cases s <;> simp [isUnsat] at hu
-  · simp [test, Truth.accept, h r]
-  · simp [test, Truth.accept, h r]
+  cases s <;> cases hu
+  · unfold test; rw [h r]; rfl
+  · unfold test; rw [h r]; rfl
   · exact h r
 
 end PredStatus
@@ -79,38 +101,68 @@ def PredStatus.ofTruth : Truth → PredStatus
   | some false => .alwaysFalse
   | none => .alwaysUnknown
 
-private def PredStatus.accepts (s : PredStatus) (t : Truth) : Bool :=
-  match s with
-  | .alwaysTrue => t == some true
-  | .alwaysFalse => t == some false
-  | .alwaysUnknown => t == none
-  | .alwaysUnsat => !Truth.accept t
-  | .maybe => true
+private def PredStatus.accepts : PredStatus → Truth → Bool
+  | .alwaysTrue, some true => true
+  | .alwaysFalse, some false => true
+  | .alwaysUnknown, none => true
+  | .alwaysUnsat, none => true
+  | .alwaysUnsat, some false => true
+  | .maybe, _ => true
+  | _, _ => false
 
 private theorem PredStatus.holds_iff_accepts (s : PredStatus) (p : Pred) :
     s.holds p ↔ ∀ r, s.accepts (p.eval r) = true := by
   cases s with
-  | alwaysTrue => simp [holds, accepts]
-  | alwaysFalse => simp [holds, accepts]
-  | alwaysUnknown => simp [holds, accepts]
-  | alwaysUnsat => simp [holds, accepts, test]
-  | maybe => simp [holds, accepts]
+  | alwaysTrue =>
+    refine forall_congr' fun r => ?_
+    cases p.eval r with
+    | none => exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+    | some b =>
+      cases b
+      · exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+      · exact Iff.intro (fun _ => rfl) (fun _ => rfl)
+  | alwaysFalse =>
+    refine forall_congr' fun r => ?_
+    cases p.eval r with
+    | none => exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+    | some b =>
+      cases b
+      · exact Iff.intro (fun _ => rfl) (fun _ => rfl)
+      · exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+  | alwaysUnknown =>
+    refine forall_congr' fun r => ?_
+    cases p.eval r with
+    | none => exact Iff.intro (fun _ => rfl) (fun _ => rfl)
+    | some b =>
+      cases b
+      · exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+      · exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+  | alwaysUnsat =>
+    refine forall_congr' fun r => ?_
+    cases h : p.eval r with
+    | none => exact Iff.intro (fun _ => rfl) (fun _ => by simp only [test, h, Truth.accept, Option.getD_none])
+    | some b =>
+      cases b
+      · exact Iff.intro (fun _ => rfl) (fun _ => by simp only [test, h, Truth.accept, Option.getD_some])
+      · exact Iff.intro
+          (fun h' => by simp only [test, h, Truth.accept, Option.getD_some] at h'; cases h')
+          (fun h' => by cases h')
+  | maybe =>
+    exact Iff.intro (fun _ _ => rfl) (fun _ => trivial)
 
 private theorem PredStatus.and_accepts :
     ∀ (sp sq : PredStatus) (tp tq : Truth),
       sp.accepts tp = true → sq.accepts tq = true → (sp.and sq).accepts (Truth.and tp tq) = true := by
-  intro sp sq tp tq
-  cases sp <;> cases sq <;> cases tp with
-  | none => cases tq with | none => decide | some b => cases b <;> decide
-  | some a => cases a <;> cases tq with | none => decide | some b => cases b <;> decide
+  intro sp sq tp tq hp hq
+  cases sp <;> cases sq <;> rcases tp with _ | (_ | _) <;> rcases tq with _ | (_ | _) <;>
+    first | rfl | exact absurd hp Bool.false_ne_true | exact absurd hq Bool.false_ne_true
 
 private theorem PredStatus.or_accepts :
     ∀ (sp sq : PredStatus) (tp tq : Truth),
       sp.accepts tp = true → sq.accepts tq = true → (sp.or sq).accepts (Truth.or tp tq) = true := by
-  intro sp sq tp tq
-  cases sp <;> cases sq <;> cases tp with
-  | none => cases tq with | none => decide | some b => cases b <;> decide
-  | some a => cases a <;> cases tq with | none => decide | some b => cases b <;> decide
+  intro sp sq tp tq hp hq
+  cases sp <;> cases sq <;> rcases tp with _ | (_ | _) <;> rcases tq with _ | (_ | _) <;>
+    first | rfl | exact absurd hp Bool.false_ne_true | exact absurd hq Bool.false_ne_true
 
 theorem PredStatus.and_sound {sp sq : PredStatus} {p q : Pred}
     (hp : sp.holds p) (hq : sq.holds q) : (sp.and sq).holds (.and p q) := by
@@ -124,28 +176,72 @@ theorem PredStatus.or_sound {sp sq : PredStatus} {p q : Pred}
   intro r
   exact or_accepts sp sq (p.eval r) (q.eval r) (hp r) (hq r)
 
+private def isNullCell : Cell → Bool
+  | .scalar .null => true
+  | _ => false
+
+private theorem isNullCell_iff (c : Cell) : isNullCell c = true ↔ c = .null := by
+  cases c with
+  | scalar a =>
+    cases a <;>
+      first | exact Iff.intro (fun _ => rfl) (fun _ => rfl)
+            | exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+  | array _ | record _ | map _ => exact Iff.intro (fun h => by cases h) (fun h => by cases h)
+
+private theorem isNullCell_false_iff (c : Cell) : isNullCell c = false ↔ c ≠ .null := by
+  cases c with
+  | scalar a =>
+    cases a <;>
+      first | exact Iff.intro (fun h => by cases h) (fun h => absurd rfl h)
+            | exact Iff.intro (fun _ h => by cases h) (fun _ => rfl)
+  | array _ | record _ | map _ => exact Iff.intro (fun _ h => by cases h) (fun _ => rfl)
+
+private def staticStatusEq (a b : Expr) : PredStatus :=
+  match a with
+  | .lit x =>
+    if isNullCell x then .alwaysUnknown
+    else match b with
+      | .lit y =>
+        if isNullCell y then .alwaysUnknown
+        else if x == y then .alwaysTrue
+        else .alwaysFalse
+      | _ => .maybe
+  | _ =>
+    match b with
+    | .lit y => if isNullCell y then .alwaysUnknown else .maybe
+    | _ => .maybe
+
+private def staticStatusGt (a b : Expr) : PredStatus :=
+  match a with
+  | .lit x =>
+    if isNullCell x then .alwaysUnknown
+    else match b with
+      | .lit y =>
+        if isNullCell y then .alwaysUnknown
+        else PredStatus.ofTruth (x.sqlGt y)
+      | _ => .maybe
+  | _ =>
+    match b with
+    | .lit y => if isNullCell y then .alwaysUnknown else .maybe
+    | _ => if a == b then .alwaysUnsat else .maybe
+
 /-- Sound static truth-value classification of a SQL 3-valued predicate. -/
 def Pred.staticStatus : Pred → PredStatus
   | .const true => .alwaysTrue
   | .const false => .alwaysFalse
   | .unknown => .alwaysUnknown
-  | .isNull (.lit c) => if c == .null then .alwaysTrue else .alwaysFalse
+  | .isNull (.lit c) => if isNullCell c then .alwaysTrue else .alwaysFalse
   | .isNull _ => .maybe
   | .notDistinct a b =>
     if a == b then .alwaysTrue
-    else match a, b with
-      | .lit x, .lit y => if x == y then .alwaysTrue else .alwaysFalse
-      | _, _ => .maybe
-  | .eq a b =>
-    match a, b with
-    | .lit (.scalar .null), _ | _, .lit (.scalar .null) => .alwaysUnknown
-    | .lit x, .lit y => if x == y then .alwaysTrue else .alwaysFalse
-    | _, _ => .maybe
-  | .gt a b =>
-    match a, b with
-    | .lit (.scalar .null), _ | _, .lit (.scalar .null) => .alwaysUnknown
-    | .lit x, .lit y => PredStatus.ofTruth (x.sqlGt y)
-    | _, _ => if a == b then .alwaysUnsat else .maybe
+    else match a with
+      | .lit x =>
+        match b with
+        | .lit y => if x == y then .alwaysTrue else .alwaysFalse
+        | _ => .maybe
+      | _ => .maybe
+  | .eq a b => staticStatusEq a b
+  | .gt a b => staticStatusGt a b
   | .neg p => p.staticStatus.neg
   | .and p q => p.staticStatus.and q.staticStatus
   | .or p q => p.staticStatus.or q.staticStatus
@@ -154,68 +250,114 @@ private theorem eq_lit_status_sound (x y : Cell) (hx : x ≠ .null) (hy : y ≠ 
     (if x == y then PredStatus.alwaysTrue else PredStatus.alwaysFalse).holds (.eq (.lit x) (.lit y)) := by
   by_cases hxy : x == y
   · have heq : x = y := eq_of_beq hxy
-    simp [hxy, heq, hy, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
-  · have hne : x ≠ y := fun h => hxy (by simp [h])
-    simp [hxy, hne, hx, hy, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
+    simp only [hxy, ↓reduceIte]
+    intro r
+    simp only [Pred.eval, Expr.eval, Cell.sqlEq, heq, hy, or_self, ↓reduceIte, decide_true]
+  · have hne : x ≠ y := fun h => hxy (by rw [h]; exact beq_self_eq_true y)
+    simp only [hxy, ↓reduceIte]
+    intro r
+    simp only [Pred.eval, Expr.eval, Cell.sqlEq, hx, hy, or_self, ↓reduceIte, hne, decide_false]
 
 private theorem gt_lit_status_sound (x y : Cell) :
     (PredStatus.ofTruth (x.sqlGt y)).holds (.gt (.lit x) (.lit y)) := by
   cases hg : x.sqlGt y with
-  | none => intro r; simpa [PredStatus.ofTruth, Pred.eval, Expr.eval] using hg
-  | some b => cases b <;> (intro r; simpa [PredStatus.ofTruth, Pred.eval, Expr.eval] using hg)
+  | none => intro r; simp only [PredStatus.ofTruth, PredStatus.holds, Pred.eval, Expr.eval, hg]
+  | some b =>
+    cases b <;> (intro r; simp only [PredStatus.ofTruth, PredStatus.holds, Pred.eval, Expr.eval, hg])
 
-private theorem staticStatus_eq_null_right (a : Expr) :
-    (Pred.eq a (.lit .null)).staticStatus = .alwaysUnknown := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
+private theorem staticStatusEq_sound (a b : Expr) :
+    (staticStatusEq a b).holds (.eq a b) := by
+  cases a with
+  | lit x =>
+    cases hx : isNullCell x with
+    | true =>
+      have hx' : x = .null := (isNullCell_iff x).1 hx
+      simp only [staticStatusEq, hx, ↓reduceIte]
+      intro r
+      simp only [Pred.eval, Expr.eval, Cell.sqlEq, hx', true_or, ↓reduceIte]
+    | false =>
+      have hx' : x ≠ .null := (isNullCell_false_iff x).1 hx
+      cases b with
+      | lit y =>
+        cases hy : isNullCell y with
+        | true =>
+          have hy' : y = .null := (isNullCell_iff y).1 hy
+          simp only [staticStatusEq, hx, hy, Bool.false_eq_true, ↓reduceIte]
+          intro r
+          simp only [Pred.eval, Expr.eval, Cell.sqlEq, hy', or_true, ↓reduceIte]
+        | false =>
+          have hy' : y ≠ .null := (isNullCell_false_iff y).1 hy
+          simp only [staticStatusEq, hx, hy, Bool.false_eq_true, ↓reduceIte]
+          exact eq_lit_status_sound x y hx' hy'
+      | col _ | abs _ | add _ _ | mul _ _ =>
+        simp only [staticStatusEq, hx, Bool.false_eq_true, ↓reduceIte]; trivial
+  | col _ | abs _ | add _ _ | mul _ _ =>
+    cases b with
+    | lit y =>
+      cases hy : isNullCell y with
+      | true =>
+        have hy' : y = .null := (isNullCell_iff y).1 hy
+        simp only [staticStatusEq, hy, ↓reduceIte]
+        intro r
+        simp only [Pred.eval, Expr.eval, Cell.sqlEq, hy', or_true, ↓reduceIte]
+      | false =>
+        simp only [staticStatusEq, hy, Bool.false_eq_true, ↓reduceIte]; trivial
+    | col _ | abs _ | add _ _ | mul _ _ =>
+      simp only [staticStatusEq]; trivial
 
-private theorem staticStatus_eq_lit_nonnull {x y : Cell} (hx : x ≠ .null) (hy : y ≠ .null) :
-    (Pred.eq (.lit x) (.lit y)).staticStatus =
-      if x == y then .alwaysTrue else .alwaysFalse := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
-
-private theorem staticStatus_eq_nonlit_right {x : Cell} {b : Expr}
-    (hx : x ≠ .null) (hb : ∀ y, b ≠ .lit y) :
-    (Pred.eq (.lit x) b).staticStatus = .maybe := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
-
-private theorem staticStatus_eq_nonlit_left {a : Expr} {y : Cell}
-    (ha : ∀ x, a ≠ .lit x) (hy : y ≠ .null) :
-    (Pred.eq a (.lit y)).staticStatus = .maybe := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
-
-private theorem staticStatus_gt_null_right (a : Expr) :
-    (Pred.gt a (.lit .null)).staticStatus = .alwaysUnknown := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
-
-private theorem staticStatus_gt_lit_nonnull {x y : Cell} (hx : x ≠ .null) (hy : y ≠ .null) :
-    (Pred.gt (.lit x) (.lit y)).staticStatus = PredStatus.ofTruth (x.sqlGt y) := by
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
-
-private theorem staticStatus_gt_nonlit_right {x : Cell} {b : Expr}
-    (hx : x ≠ .null) (hb : ∀ y, b ≠ .lit y) :
-    (Pred.gt (.lit x) b).staticStatus = .maybe := by
-  have hne : (Expr.lit x == b) = false := by
-    cases h : (Expr.lit x == b)
+private theorem staticStatusGt_self_unsat (a b : Expr) (h : (a == b) = true) :
+    (PredStatus.alwaysUnsat).holds (.gt a b) := by
+  have heq : a = b := eq_of_beq h
+  rw [heq]
+  intro r
+  simp only [test, Pred.eval, Truth.accept]
+  cases hgt : Cell.sqlGt _ _ with
+  | none => rfl
+  | some bv =>
+    cases bv
     · rfl
-    · exact absurd (eq_of_beq h).symm (hb x)
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
+    · exact absurd hgt (Cell.sqlGt_irrefl _)
 
-private theorem staticStatus_gt_nonlit_left {a : Expr} {y : Cell}
-    (ha : ∀ x, a ≠ .lit x) (hy : y ≠ .null) :
-    (Pred.gt a (.lit y)).staticStatus = .maybe := by
-  have hne : (a == Expr.lit y) = false := by
-    cases h : (a == Expr.lit y)
-    · rfl
-    · exact absurd (eq_of_beq h) (ha y)
-  unfold Pred.staticStatus
-  split <;> simp_all [Cell.null]
+private theorem staticStatusGt_sound (a b : Expr) :
+    (staticStatusGt a b).holds (.gt a b) := by
+  cases a with
+  | lit x =>
+    cases hx : isNullCell x with
+    | true =>
+      have hx' : x = .null := (isNullCell_iff x).1 hx
+      simp only [staticStatusGt, hx, ↓reduceIte]
+      intro r
+      simp only [Pred.eval, Expr.eval, hx', Cell.null, Cell.sqlGt, cell_compare_null_left]; rfl
+    | false =>
+      cases b with
+      | lit y =>
+        cases hy : isNullCell y with
+        | true =>
+          have hy' : y = .null := (isNullCell_iff y).1 hy
+          simp only [staticStatusGt, hx, hy, Bool.false_eq_true, ↓reduceIte]
+          intro r
+          simp only [Pred.eval, Expr.eval, hy', Cell.null, Cell.sqlGt, cell_compare_null_right]; rfl
+        | false =>
+          simp only [staticStatusGt, hx, hy, Bool.false_eq_true, ↓reduceIte]
+          exact gt_lit_status_sound x y
+      | col _ | abs _ | add _ _ | mul _ _ =>
+        simp only [staticStatusGt, hx, Bool.false_eq_true, ↓reduceIte]; trivial
+  | col _ | abs _ | add _ _ | mul _ _ =>
+    cases b with
+    | lit y =>
+      cases hy : isNullCell y with
+      | true =>
+        have hy' : y = .null := (isNullCell_iff y).1 hy
+        simp only [staticStatusGt, hy, ↓reduceIte]
+        intro r
+        simp only [Pred.eval, Expr.eval, hy', Cell.null, Cell.sqlGt, cell_compare_null_right]; rfl
+      | false =>
+        simp only [staticStatusGt, hy, Bool.false_eq_true, ↓reduceIte]; trivial
+    | col _ | abs _ | add _ _ | mul _ _ =>
+      dsimp only [staticStatusGt]
+      split
+      · rename_i heq; exact staticStatusGt_self_unsat _ _ heq
+      · trivial
 
 theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
   induction p with
@@ -224,17 +366,25 @@ theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
   | isNull a =>
     cases a with
     | lit c =>
-      by_cases hc : c == .null
-      · have heq : c = .null := eq_of_beq hc
-        simp [staticStatus, hc, heq, PredStatus.holds, Pred.eval, Expr.eval]
-      · have hne : c ≠ .null := fun h => hc (by simp [h])
-        simp [staticStatus, hc, hne, PredStatus.holds, Pred.eval, Expr.eval]
+      cases hc : isNullCell c with
+      | true =>
+        have heq : c = .null := (isNullCell_iff c).1 hc
+        rw [show (Pred.isNull (.lit c)).staticStatus = .alwaysTrue by simp only [staticStatus, hc, ↓reduceIte]]
+        intro r
+        simp only [Pred.eval, Expr.eval, heq, decide_true]
+      | false =>
+        have hne : c ≠ .null := (isNullCell_false_iff c).1 hc
+        rw [show (Pred.isNull (.lit c)).staticStatus = .alwaysFalse by simp only [staticStatus, hc, Bool.false_eq_true, ↓reduceIte]]
+        intro r
+        simp only [Pred.eval, Expr.eval, hne, decide_false]
     | col _ | abs _ | add _ _ | mul _ _ => trivial
   | notDistinct a b =>
     by_cases hab : a == b
     · have h : a = b := eq_of_beq hab
       subst h
-      simp [staticStatus, PredStatus.holds, Pred.eval]
+      rw [show (Pred.notDistinct a a).staticStatus = .alwaysTrue by simp only [staticStatus, hab, ↓reduceIte]]
+      intro r
+      simp only [Pred.eval, decide_true]
     · simp only [staticStatus, hab, ↓reduceIte]
       cases a with
       | lit x =>
@@ -242,74 +392,34 @@ theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
         | lit y =>
           by_cases hxy : x == y
           · have heq : x = y := eq_of_beq hxy
-            simp [hxy, heq, PredStatus.holds, Pred.eval, Expr.eval]
-          · have hne : x ≠ y := fun h => hxy (by simp [h])
-            simp [hxy, hne, PredStatus.holds, Pred.eval, Expr.eval]
+            simp only [hxy, ↓reduceIte]
+            intro r
+            simp only [Pred.eval, Expr.eval, heq, decide_true]
+          · simp only [hxy, Bool.false_eq_true, ↓reduceIte]
+            intro r
+            have hne : x ≠ y := fun h => hxy (by rw [h]; exact beq_self_eq_true y)
+            simp only [Pred.eval, Expr.eval, hne, decide_false]
         | _ => trivial
       | _ => trivial
-  | eq a b =>
-    cases a with
-    | lit x =>
-      by_cases hx : x = .null
-      · subst hx; simp [staticStatus, Cell.null, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
-      · cases b with
-        | lit y =>
-          by_cases hy : y = .null
-          · subst hy; simp [staticStatus_eq_null_right, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
-          · rw [staticStatus_eq_lit_nonnull hx hy]
-            exact eq_lit_status_sound x y hx hy
-        | col _ | abs _ | add _ _ | mul _ _ =>
-          rw [staticStatus_eq_nonlit_right hx (by intro _ h; cases h)]; trivial
-    | col _ | abs _ | add _ _ | mul _ _ =>
-      cases b with
-      | lit y =>
-        by_cases hy : y = .null
-        · subst hy; simp [staticStatus_eq_null_right, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
-        · rw [staticStatus_eq_nonlit_left (by intro _ h; cases h) hy]; trivial
-      | col _ | abs _ | add _ _ | mul _ _ => trivial
-  | gt a b =>
-    cases a with
-    | lit x =>
-      by_cases hx : x = .null
-      · subst hx; simp [staticStatus, Cell.null, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_left]
-      · cases b with
-        | lit y =>
-          by_cases hy : y = .null
-          · subst hy
-            rw [staticStatus_gt_null_right]
-            intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.null, cell_compare_null_right]
-          · rw [staticStatus_gt_lit_nonnull hx hy]
-            exact gt_lit_status_sound x y
-        | col _ | abs _ | add _ _ | mul _ _ =>
-          rw [staticStatus_gt_nonlit_right hx (by intro _ h; cases h)]; trivial
-    | col _ | abs _ | add _ _ | mul _ _ =>
-      cases b with
-      | lit y =>
-        by_cases hy : y = .null
-        · subst hy
-          rw [staticStatus_gt_null_right]
-          intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.null, cell_compare_null_right]
-        · rw [staticStatus_gt_nonlit_left (by intro _ h; cases h) hy]; trivial
-      | col _ | abs _ | add _ _ | mul _ _ =>
-        dsimp only [staticStatus]
-        split
-        · rename_i heq
-          have h : _ = _ := eq_of_beq heq
-          rw [h]
-          intro r
-          simp only [test, Pred.eval, Truth.accept]
-          cases hgt : Cell.sqlGt _ _ with
-          | none => rfl
-          | some bv =>
-            cases bv
-            · rfl
-            · exact absurd hgt (Cell.sqlGt_irrefl _)
-        · trivial
+  | eq a b => exact staticStatusEq_sound a b
+  | gt a b => exact staticStatusGt_sound a b
   | neg p ih =>
-    cases hs : p.staticStatus <;> rw [hs] at ih <;> simp [staticStatus, hs, PredStatus.neg, PredStatus.holds]
-    · intro r; simp [Pred.eval, Truth.neg, ih r]
-    · intro r; simp [Pred.eval, Truth.neg, ih r]
-    · intro r; simp [Pred.eval, Truth.neg, ih r]
+    dsimp only [staticStatus]
+    cases hs : p.staticStatus with
+    | alwaysTrue =>
+      rw [hs] at ih; intro r
+      show Truth.neg (p.eval r) = some false
+      rw [ih r]; rfl
+    | alwaysFalse =>
+      rw [hs] at ih; intro r
+      show Truth.neg (p.eval r) = some true
+      rw [ih r]; rfl
+    | alwaysUnknown =>
+      rw [hs] at ih; intro r
+      show Truth.neg (p.eval r) = none
+      rw [ih r]; rfl
+    | alwaysUnsat => trivial
+    | maybe => trivial
   | and p q ihp ihq => exact PredStatus.and_sound ihp ihq
   | or p q ihp ihq => exact PredStatus.or_sound ihp ihq
 

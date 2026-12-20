@@ -16,18 +16,57 @@ def composeLimit (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (f₂ : Option Na
   | some 0 => (0, some 0)
   | f => (o₁ + o₂, f)
 
+private def normLimit (o : Nat) (f : Option Nat) : Nat × Option Nat :=
+  match f with
+  | some 0 => (0, some 0)
+  | _ => (o, f)
+
+private theorem composeLimit_eq_norm (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (f₂ : Option Nat) :
+    composeLimit o₁ f₁ o₂ f₂ = normLimit (o₁ + o₂) (composeFetch f₁ o₂ f₂) := by
+  unfold composeLimit normLimit
+  cases composeFetch f₁ o₂ f₂ with
+  | none => rfl
+  | some n => cases n <;> rfl
+
+private theorem composeFetch_zero_left (o₂ : Nat) (f₂ : Option Nat) :
+    composeFetch (some 0) o₂ f₂ = some 0 := by
+  cases f₂ with
+  | none => simp only [composeFetch, Nat.zero_sub]
+  | some n₂ => simp only [composeFetch, Nat.zero_sub, Nat.zero_min]
+
+private theorem composeFetch_zero_right (f₁ : Option Nat) (o₂ : Nat) :
+    composeFetch f₁ o₂ (some 0) = some 0 := by
+  cases f₁ with
+  | none => rfl
+  | some n₁ => simp only [composeFetch, Nat.min_zero]
+
+private theorem composeFetch_assoc (f₁ : Option Nat) (o₂ : Nat) (f₂ : Option Nat)
+    (o₃ : Nat) (f₃ : Option Nat) :
+    composeFetch (composeFetch f₁ o₂ f₂) o₃ f₃ =
+      composeFetch f₁ (o₂ + o₃) (composeFetch f₂ o₃ f₃) := by
+  have hsub (a b c : Nat) : a - b - c = a - (b + c) := Nat.sub_sub a b c
+  have hmin_sub (a b c : Nat) : min a b - c = min (a - c) (b - c) := by
+    by_cases h : a ≤ b
+    · rw [Nat.min_eq_left h, Nat.min_eq_left (Nat.sub_le_sub_right h c)]
+    · have h' : b ≤ a := Nat.le_of_not_le h
+      rw [Nat.min_eq_right h', Nat.min_eq_right (Nat.sub_le_sub_right h' c)]
+  cases f₁ <;> cases f₂ <;> cases f₃ <;>
+    simp only [composeFetch, hmin_sub, hsub, Nat.min_assoc]
+
 theorem composeLimit_zero_fetch_left (o₁ o₂ : Nat) (f₂ : Option Nat) :
     composeLimit o₁ (some 0) o₂ f₂ = (0, some 0) := by
-  cases f₂ <;> simp [composeLimit, composeFetch]
+  rw [composeLimit_eq_norm, composeFetch_zero_left]; rfl
 
 theorem composeLimit_zero_fetch_right (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) :
     composeLimit o₁ f₁ o₂ (some 0) = (0, some 0) := by
-  cases f₁ <;> simp [composeLimit, composeFetch]
+  rw [composeLimit_eq_norm, composeFetch_zero_right]; rfl
 
 theorem composeLimit_offset_exceeds (o₁ n₁ o₂ : Nat) (f₂ : Option Nat) (h : n₁ ≤ o₂) :
     composeLimit o₁ (some n₁) o₂ f₂ = (0, some 0) := by
   have hsub : n₁ - o₂ = 0 := Nat.sub_eq_zero_of_le h
-  cases f₂ <;> simp [composeLimit, composeFetch, hsub]
+  cases f₂ with
+  | none => simp only [composeLimit, composeFetch, hsub]
+  | some n₂ => simp only [composeLimit, composeFetch, hsub, Nat.zero_min]
 
 theorem composeLimit_unbounded_left (o₁ o₂ : Nat) (f₂ : Option Nat) (h : f₂ ≠ some 0) :
     composeLimit o₁ none o₂ f₂ = (o₁ + o₂, f₂) := by
@@ -43,87 +82,72 @@ theorem composeLimit_assoc (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (f₂ :
     let p := composeLimit o₁ f₁ o₂ f₂
     let q := composeLimit o₂ f₂ o₃ f₃
     composeLimit p.1 p.2 o₃ f₃ = composeLimit o₁ f₁ q.1 q.2 := by
-  cases f₁ <;> cases f₂ <;> cases f₃ <;>
-    simp only [composeLimit, composeFetch]
-  · simp [Nat.add_assoc]
-  · next n₃ =>
-    cases n₃ <;> simp [composeFetch, Nat.add_assoc]
-  · next n₂ =>
-    cases n₂ with
-    | zero => simp [composeFetch]
-    | succ k₂ =>
-      cases h : k₂ + 1 - o₃ with
-      | zero => simp [composeFetch, h]
-      | succ m => simp [composeFetch, h, Nat.add_assoc]
-  · next n₂ n₃ =>
-    cases n₂ with
-    | zero => simp [composeFetch]
-    | succ k₂ =>
-      cases h : min (k₂ + 1 - o₃) n₃ with
-      | zero => simp [composeFetch, h]
-      | succ m => simp [composeFetch, h, Nat.add_assoc]
-  · next n₁ =>
-    cases h₁ : n₁ - o₂ with
+  dsimp only
+  simp only [composeLimit_eq_norm]
+  cases h₁ : composeFetch f₁ o₂ f₂ with
+  | some n₁ =>
+    cases n₁ with
     | zero =>
-      have h₂ : n₁ - (o₂ + o₃) = 0 := by omega
-      simp [composeFetch, h₁, h₂]
-    | succ m₁ =>
-      have h₂ : m₁ + 1 - o₃ = n₁ - (o₂ + o₃) := by omega
-      cases h₃ : n₁ - (o₂ + o₃) with
-      | zero => simp [composeFetch, h₂, h₃]
-      | succ m₂ => simp [composeFetch, h₂, h₃, Nat.add_assoc]
-  · next n₁ n₃ =>
-    cases h₁ : n₁ - o₂ with
-    | zero =>
-      cases n₃ with
-      | zero => simp [composeFetch]
-      | succ k₃ =>
-        have h₂ : min (n₁ - (o₂ + o₃)) (k₃ + 1) = 0 := by omega
-        simp [composeFetch, h₂]
-    | succ m₁ =>
-      cases n₃ with
-      | zero => simp [composeFetch]
-      | succ k₃ =>
-        have h₂ : min (m₁ + 1 - o₃) (k₃ + 1) = min (n₁ - (o₂ + o₃)) (k₃ + 1) := by omega
-        cases h₃ : min (n₁ - (o₂ + o₃)) (k₃ + 1) with
-        | zero => simp [composeFetch, h₂, h₃]
-        | succ m₂ => simp [composeFetch, h₂, h₃, Nat.add_assoc]
-  · next n₁ n₂ =>
-    cases h₁ : min (n₁ - o₂) n₂ with
-    | zero =>
-      cases h₂ : n₂ - o₃ with
-      | zero => simp [composeFetch]
-      | succ m₂ =>
-        have h₃ : min (n₁ - (o₂ + o₃)) (m₂ + 1) = 0 := by omega
-        simp [composeFetch, h₃]
-    | succ m₁ =>
-      cases h₂ : n₂ - o₃ with
+      change normLimit (0 + o₃) (composeFetch (some 0) o₃ f₃) = _
+      rw [composeFetch_zero_left]
+      cases h₂ : composeFetch f₂ o₃ f₃ with
+      | some n₂ =>
+        cases n₂ with
+        | zero => change (0, some 0) = normLimit (o₁ + 0) (composeFetch f₁ 0 (some 0)); rw [composeFetch_zero_right]; rfl
+        | succ k₂ =>
+          have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+          rw [h₁, h₂, composeFetch_zero_left] at h
+          change (0, some 0) = normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) (some (k₂ + 1)))
+          rw [← h]; rfl
+      | none =>
+        have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+        rw [h₁, h₂, composeFetch_zero_left] at h
+        change (0, some 0) = normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) none)
+        rw [← h]; rfl
+    | succ k₁ =>
+      cases h₂ : composeFetch f₂ o₃ f₃ with
+      | some n₂ =>
+        cases n₂ with
+        | zero =>
+          have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+          rw [h₁, h₂, composeFetch_zero_right] at h
+          change normLimit (o₁ + o₂ + o₃) (composeFetch (some (k₁ + 1)) o₃ f₃) =
+            normLimit (o₁ + 0) (composeFetch f₁ 0 (some 0))
+          rw [h, composeFetch_zero_right]; rfl
+        | succ k₂ =>
+          have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+          rw [h₁, h₂] at h
+          change normLimit (o₁ + o₂ + o₃) (composeFetch (some (k₁ + 1)) o₃ f₃) =
+            normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) (some (k₂ + 1)))
+          rw [h, Nat.add_assoc]
+      | none =>
+        have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+        rw [h₁, h₂] at h
+        change normLimit (o₁ + o₂ + o₃) (composeFetch (some (k₁ + 1)) o₃ f₃) =
+          normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) none)
+        rw [h, Nat.add_assoc]
+  | none =>
+    cases h₂ : composeFetch f₂ o₃ f₃ with
+    | some n₂ =>
+      cases n₂ with
       | zero =>
-        have h₃ : m₁ + 1 - o₃ = 0 := by omega
-        simp [composeFetch, h₃]
-      | succ m₂ =>
-        have h₃ : m₁ + 1 - o₃ = min (n₁ - (o₂ + o₃)) (m₂ + 1) := by omega
-        cases h₄ : min (n₁ - (o₂ + o₃)) (m₂ + 1) with
-        | zero => simp [composeFetch, h₃, h₄]
-        | succ m₃ => simp [composeFetch, h₃, h₄, Nat.add_assoc]
-  · next n₁ n₂ n₃ =>
-    cases h₁ : min (n₁ - o₂) n₂ with
-    | zero =>
-      cases h₂ : min (n₂ - o₃) n₃ with
-      | zero => simp [composeFetch]
-      | succ m₂ =>
-        have h₃ : min (n₁ - (o₂ + o₃)) (m₂ + 1) = 0 := by omega
-        simp [composeFetch, h₃]
-    | succ m₁ =>
-      cases h₂ : min (n₂ - o₃) n₃ with
-      | zero =>
-        have h₃ : min (m₁ + 1 - o₃) n₃ = 0 := by omega
-        simp [composeFetch, h₃]
-      | succ m₂ =>
-        have h₃ : min (m₁ + 1 - o₃) n₃ = min (n₁ - (o₂ + o₃)) (m₂ + 1) := by omega
-        cases h₄ : min (n₁ - (o₂ + o₃)) (m₂ + 1) with
-        | zero => simp [composeFetch, h₃, h₄]
-        | succ m₃ => simp [composeFetch, h₃, h₄, Nat.add_assoc]
+        have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+        rw [h₁, h₂, composeFetch_zero_right] at h
+        change normLimit (o₁ + o₂ + o₃) (composeFetch none o₃ f₃) =
+          normLimit (o₁ + 0) (composeFetch f₁ 0 (some 0))
+        rw [h, composeFetch_zero_right]; rfl
+      | succ k₂ =>
+        have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+        rw [h₁, h₂] at h
+        change normLimit (o₁ + o₂ + o₃) (composeFetch none o₃ f₃) =
+          normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) (some (k₂ + 1)))
+        rw [h, Nat.add_assoc]
+    | none =>
+      have h := composeFetch_assoc f₁ o₂ f₂ o₃ f₃
+      rw [h₁, h₂] at h
+      change normLimit (o₁ + o₂ + o₃) (composeFetch none o₃ f₃) =
+        normLimit (o₁ + (o₂ + o₃)) (composeFetch f₁ (o₂ + o₃) none)
+      rw [h, Nat.add_assoc]
 
 theorem limitRows_drop_limitRows (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (f₂ : Option Nat)
     (t : Table) :
@@ -136,15 +160,15 @@ theorem limitRows_drop_limitRows (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (
     | none =>
       cases f₂ with
       | none =>
-        simp [limitRows, composeFetch, List.drop_drop, Nat.add_comm]
+        simp only [limitRows, composeFetch, List.drop_drop, Nat.add_comm]
       | some n₂ =>
-        simp [limitRows, composeFetch, List.drop_drop, Nat.add_comm]
+        simp only [limitRows, composeFetch, List.drop_drop, Nat.add_comm]
     | some n₁ =>
       cases f₂ with
       | none =>
-        simp [limitRows, composeFetch, List.drop_take, List.drop_drop, Nat.add_comm]
+        simp only [limitRows, composeFetch, List.drop_take, List.drop_drop, Nat.add_comm]
       | some n₂ =>
-        simp [limitRows, composeFetch, List.drop_take, List.drop_drop, List.take_take,
+        simp only [limitRows, composeFetch, List.drop_take, List.drop_drop, List.take_take,
           Nat.add_comm, Nat.min_comm]
   rw [hstep]
   unfold composeLimit
@@ -152,7 +176,7 @@ theorem limitRows_drop_limitRows (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (
   | none => rfl
   | some n =>
     cases n with
-    | zero => simp [limitRows]
+    | zero => simp only [limitRows, List.take_zero]
     | succ k => rfl
 
 private def limitFallback (o₂ : Nat) (f₂ : Option Nat) (i : Nat) : Replacement :=
@@ -311,8 +335,21 @@ private theorem limitFallback_valid (g : Graph) (hg : valid g = true)
     (o₂ : Nat) (f₂ : Option Nat) (i : Nat) (hi : i < g.length) :
     let a := limitFallback o₂ f₂ i
     valid (a.nodes ++ g) = true ∧ a.output < (a.nodes ++ g).length := by
+  have keepSort (o : Nat) (f : Option Nat) :
+      valid ((Replacement.keep (.sort [] o f i)).nodes ++ g) = true ∧
+        (Replacement.keep (.sort [] o f i)).output <
+          ((Replacement.keep (.sort [] o f i)).nodes ++ g).length := by
+    simp only [Replacement.keep, List.cons_append, List.nil_append, valid, Node.refs,
+      List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq,
+      List.length_cons]
+    exact ⟨⟨hi, hg⟩, Nat.zero_lt_succ _⟩
   unfold limitFallback
-  split <;> simp [Replacement.keep, valid, hg, hi, Node.refs]
+  cases f₂ with
+  | none => exact keepSort o₂ none
+  | some n₂ =>
+    cases n₂ with
+    | zero => exact keepSort 0 (some 0)
+    | succ m => exact keepSort o₂ (some (m + 1))
 
 private theorem composeUnorderedLimit_valid (g : Graph) (hg : valid g = true)
     (o₂ : Nat) (f₂ : Option Nat) (i : Nat) (hi : i < g.length) :

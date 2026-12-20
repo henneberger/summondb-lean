@@ -1,6 +1,5 @@
 import SummonDB.Semantics.Predicates
 import SummonDB.Semantics.Evaluation
-import Mathlib.Data.Rat.Lemmas
 
 namespace SummonDB.Storage
 
@@ -31,21 +30,23 @@ private theorem ratCompare_swap (a b : ℚ) :
   rcases lt_trichotomy a b with h | rfl | h
   · have h1 : ¬ b < a := not_lt_of_gt h
     have h2 : b ≠ a := ne_of_gt h
-    simp [h, h1, h2, Ordering.swap]
-  · simp [Ordering.swap]
+    simp only [h, h1, h2, ↓reduceIte, Ordering.swap]
+  · simp only [lt_irrefl, ↓reduceIte, Ordering.swap]
   · have h1 : ¬ a < b := not_lt_of_gt h
     have h2 : a ≠ b := ne_of_gt h
-    simp [h, h1, h2, Ordering.swap]
+    simp only [h, h1, h2, ↓reduceIte, Ordering.swap]
 
 private theorem ratCompare_isLE_iff (a b : ℚ) :
     (if a < b then Ordering.lt else if a = b then .eq else .gt).isLE = true ↔ a ≤ b := by
   rcases lt_trichotomy a b with h | rfl | h
-  · simp [h, le_of_lt h, Ordering.isLE]
-  · simp [Ordering.isLE]
+  · simp only [h, ↓reduceIte, Ordering.isLE]
+    exact Iff.intro (fun _ => le_of_lt h) (fun _ => trivial)
+  · simp only [lt_irrefl, ↓reduceIte, Ordering.isLE, le_refl, iff_true]
   · have h1 : ¬ a < b := not_lt_of_gt h
     have h2 : a ≠ b := ne_of_gt h
     have h3 : ¬ a ≤ b := not_le_of_gt h
-    simp [h1, h2, h3, Ordering.isLE]
+    simp only [h1, h2, ↓reduceIte, Ordering.isLE]
+    exact Iff.intro (fun hf => by cases hf) (fun hle => absurd hle h3)
 
 private theorem ord_swap_eq {α : Type} [Ord α] [Std.OrientedOrd α] (a b : α) :
     compare b a = (compare a b).swap :=
@@ -60,27 +61,76 @@ private theorem ord_antisymm {α : Type} [Ord α] [Std.OrientedOrd α] [Std.Lawf
   cases h : compare a b with
   | lt =>
     rw [h] at hswap
-    simp [hswap, Ordering.swap, Ordering.isLE] at hba
+    rw [hswap] at hba
+    cases hba
   | eq =>
     exact Std.LawfulEqOrd.eq_of_compare h
   | gt =>
-    simp [h, Ordering.isLE] at hab
+    rw [h] at hab
+    cases hab
 
-theorem cell_compare?_swap (x y : Cell) :
-    y.compare? x = (x.compare? y).map Ordering.swap := by
+private inductive ComparablePair : Cell → Cell → Ordering → Prop
+  | num (a b : ℚ) : ComparablePair (.scalar (.num a)) (.scalar (.num b)) (if a < b then .lt else if a = b then .eq else .gt)
+  | bool (a b : Bool) : ComparablePair (.scalar (.bool a)) (.scalar (.bool b)) (compare a b)
+  | text (a b : String) : ComparablePair (.scalar (.text a)) (.scalar (.text b)) (compare a b)
+  | binary (a b : List UInt8) : ComparablePair (.scalar (.binary a)) (.scalar (.binary b)) (compare a b)
+  | date (a b : Int) : ComparablePair (.scalar (.date a)) (.scalar (.date b)) (compare a b)
+  | timestamp (a b : Int) : ComparablePair (.scalar (.timestamp a)) (.scalar (.timestamp b)) (compare a b)
+  | interval (a b : Int) : ComparablePair (.scalar (.interval a)) (.scalar (.interval b)) (compare a b)
+
+private theorem comparablePair_of_compare? {x y : Cell} {o : Ordering}
+    (h : x.compare? y = some o) : ComparablePair x y o := by
   cases x with
   | scalar ax =>
     cases y with
     | scalar ay =>
-      cases ax <;> cases ay <;> simp [Cell.compare?]
-      · exact ratCompare_swap _ _
-      all_goals exact ord_swap_eq _ _
-    | array _ | record _ | map _ =>
-      cases ax <;> rfl
-  | array _ | record _ | map _ =>
-    cases y with
-    | scalar ay => cases ay <;> rfl
-    | array _ | record _ | map _ => rfl
+      cases ax with
+      | num a => cases ay with | num b => cases h; exact .num a b | _ => cases h
+      | bool a => cases ay with | bool b => cases h; exact .bool a b | _ => cases h
+      | text a => cases ay with | text b => cases h; exact .text a b | _ => cases h
+      | binary a => cases ay with | binary b => cases h; exact .binary a b | _ => cases h
+      | date a => cases ay with | date b => cases h; exact .date a b | _ => cases h
+      | timestamp a => cases ay with | timestamp b => cases h; exact .timestamp a b | _ => cases h
+      | interval a => cases ay with | interval b => cases h; exact .interval a b | _ => cases h
+      | null => cases ay <;> cases h
+    | array _ | record _ | map _ => cases ax <;> cases h
+  | array _ | record _ | map _ => cases y <;> cases h
+
+private theorem cellLe_extract {x y : Cell} (h : cellLe x y = true) :
+    ∃ o, ComparablePair x y o ∧ o.isLE = true := by
+  unfold cellLe at h
+  cases hc : x.compare? y with
+  | none => rw [hc] at h; cases h
+  | some o =>
+    rw [hc] at h
+    exact ⟨o, comparablePair_of_compare? hc, h⟩
+
+theorem cell_compare?_swap (x y : Cell) :
+    y.compare? x = (x.compare? y).map Ordering.swap := by
+  cases hx : x.compare? y with
+  | some o =>
+    cases comparablePair_of_compare? hx with
+    | num a b => exact congrArg some (ratCompare_swap a b)
+    | bool a b => exact congrArg some (ord_swap_eq a b)
+    | text a b => exact congrArg some (ord_swap_eq a b)
+    | binary a b => exact congrArg some (ord_swap_eq a b)
+    | date a b => exact congrArg some (ord_swap_eq a b)
+    | timestamp a b => exact congrArg some (ord_swap_eq a b)
+    | interval a b => exact congrArg some (ord_swap_eq a b)
+  | none =>
+    cases hy : y.compare? x with
+    | none => rfl
+    | some o =>
+      have : x.compare? y = some o.swap := by
+        cases comparablePair_of_compare? hy with
+        | num a b => exact congrArg some (ratCompare_swap a b)
+        | bool a b => exact congrArg some (ord_swap_eq a b)
+        | text a b => exact congrArg some (ord_swap_eq a b)
+        | binary a b => exact congrArg some (ord_swap_eq a b)
+        | date a b => exact congrArg some (ord_swap_eq a b)
+        | timestamp a b => exact congrArg some (ord_swap_eq a b)
+        | interval a b => exact congrArg some (ord_swap_eq a b)
+      rw [hx] at this; cases this
 
 @[simp] theorem cellLe_null_left (y : Cell) : cellLe .null y = false := by
   cases y with
@@ -103,104 +153,127 @@ theorem cell_compare?_swap (x y : Cell) :
   | array _ | record _ | map _ => rfl
 
 theorem ne_null_of_cellLe_left {x y : Cell} (h : cellLe x y = true) : x ≠ .null := by
-  rintro rfl; simp at h
+  rintro rfl
+  rw [cellLe_null_left] at h
+  cases h
 
 theorem ne_null_of_cellLe_right {x y : Cell} (h : cellLe x y = true) : y ≠ .null := by
-  rintro rfl; simp at h
+  rintro rfl
+  rw [cellLe_null_right] at h
+  cases h
+
+private theorem ratCompare_self_isLE (a : ℚ) :
+    (if a < a then Ordering.lt else if a = a then .eq else .gt).isLE = true := by
+  rw [if_neg (lt_irrefl a), if_pos rfl]; rfl
 
 theorem cellLe_refl_of_compare? {x y : Cell} {o : Ordering} (h : x.compare? y = some o) :
     cellLe x x = true := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases ax <;> cases ay <;> simp [Cell.compare?] at h <;>
-        simp [cellLe, Cell.compare?, Ordering.isLE, Std.ReflOrd.compare_self]
-    | array _ | record _ | map _ => cases ax <;> simp [Cell.compare?] at h
-  | array _ | record _ | map _ => cases y <;> simp [Cell.compare?] at h
+  cases comparablePair_of_compare? h with
+  | num a _ => exact ratCompare_self_isLE a
+  | bool a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
+  | text a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
+  | binary a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
+  | date a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
+  | timestamp a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
+  | interval a _ => change (compare a a).isLE = true; rw [Std.ReflOrd.compare_self]; rfl
 
 theorem cellLe_trans {x y z : Cell} (hxy : cellLe x y = true) (hyz : cellLe y z = true) :
     cellLe x z = true := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;>
-          simp only [cellLe, Cell.compare?] at hxy hyz ⊢
-        all_goals try exact False.elim (Bool.false_ne_true hxy)
-        all_goals try exact False.elim (Bool.false_ne_true hyz)
-        · exact (ratCompare_isLE_iff _ _).2
-            (_root_.le_trans ((ratCompare_isLE_iff _ _).1 hxy) ((ratCompare_isLE_iff _ _).1 hyz))
-        all_goals exact Std.TransOrd.isLE_trans hxy hyz
-      | array _ | record _ | map _ =>
-        cases ay <;> simp [cellLe, Cell.compare?] at hyz
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hxy
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hxy
+  rcases cellLe_extract hxy with ⟨_, pxy, hle1⟩
+  rcases cellLe_extract hyz with ⟨_, pyz, hle2⟩
+  cases pxy with
+  | num a b =>
+    cases pyz with
+    | num _ c =>
+      exact (ratCompare_isLE_iff a c).2
+        (_root_.le_trans ((ratCompare_isLE_iff a b).1 hle1) ((ratCompare_isLE_iff b c).1 hle2))
+  | bool a b => cases pyz with | bool _ c => exact Std.TransOrd.isLE_trans hle1 hle2
+  | text a b => cases pyz with | text _ c => exact Std.TransOrd.isLE_trans hle1 hle2
+  | binary a b => cases pyz with | binary _ c => exact Std.TransOrd.isLE_trans hle1 hle2
+  | date a b => cases pyz with | date _ c => exact Std.TransOrd.isLE_trans hle1 hle2
+  | timestamp a b => cases pyz with | timestamp _ c => exact Std.TransOrd.isLE_trans hle1 hle2
+  | interval a b => cases pyz with | interval _ c => exact Std.TransOrd.isLE_trans hle1 hle2
 
 theorem cellLe_antisymm {x y : Cell} (hxy : cellLe x y = true) (hyx : cellLe y x = true) :
     x = y := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases ax <;> cases ay <;>
-        simp only [cellLe, Cell.compare?] at hxy hyx
-      all_goals try exact False.elim (Bool.false_ne_true hxy)
-      · congr 2
-        exact _root_.le_antisymm ((ratCompare_isLE_iff _ _).1 hxy) ((ratCompare_isLE_iff _ _).1 hyx)
-      all_goals (congr 2; exact ord_antisymm hxy hyx)
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hxy
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hxy
+  rcases cellLe_extract hxy with ⟨_, pxy, hle1⟩
+  rcases cellLe_extract hyx with ⟨_, pyx, hle2⟩
+  cases pxy with
+  | num a b =>
+    cases pyx with
+    | num _ _ =>
+      congr 2
+      exact _root_.le_antisymm ((ratCompare_isLE_iff a b).1 hle1) ((ratCompare_isLE_iff b a).1 hle2)
+  | bool a b => cases pyx with | bool _ _ => congr 2; exact ord_antisymm hle1 hle2
+  | text a b => cases pyx with | text _ _ => congr 2; exact ord_antisymm hle1 hle2
+  | binary a b => cases pyx with | binary _ _ => congr 2; exact ord_antisymm hle1 hle2
+  | date a b => cases pyx with | date _ _ => congr 2; exact ord_antisymm hle1 hle2
+  | timestamp a b => cases pyx with | timestamp _ _ => congr 2; exact ord_antisymm hle1 hle2
+  | interval a b => cases pyx with | interval _ _ => congr 2; exact ord_antisymm hle1 hle2
 
 private theorem compare?_isSome_symm {x y : Cell} (h : (x.compare? y).isSome = true) :
     (y.compare? x).isSome = true := by
   rw [cell_compare?_swap]
-  cases hx : x.compare? y <;> simp [hx] at h ⊢
+  cases hx : x.compare? y with
+  | none => rw [hx] at h; cases h
+  | some _ => rfl
 
 private theorem compare?_isSome_trans {x y z : Cell}
     (hxy : (x.compare? y).isSome = true) (hyz : (y.compare? z).isSome = true) :
     (x.compare? z).isSome = true := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;> simp [Cell.compare?] at hxy hyz ⊢
-      | array _ | record _ | map _ => cases ay <;> simp [Cell.compare?] at hyz
-    | array _ | record _ | map _ => cases ax <;> simp [Cell.compare?] at hxy
-  | array _ | record _ | map _ => cases y <;> simp [Cell.compare?] at hxy
+  cases hx : x.compare? y with
+  | none => rw [hx] at hxy; cases hxy
+  | some o1 =>
+    cases hy : y.compare? z with
+    | none => rw [hy] at hyz; cases hyz
+    | some o2 =>
+      cases comparablePair_of_compare? hx with
+      | num _ _ => cases comparablePair_of_compare? hy with | num _ _ => rfl
+      | bool _ _ => cases comparablePair_of_compare? hy with | bool _ _ => rfl
+      | text _ _ => cases comparablePair_of_compare? hy with | text _ _ => rfl
+      | binary _ _ => cases comparablePair_of_compare? hy with | binary _ _ => rfl
+      | date _ _ => cases comparablePair_of_compare? hy with | date _ _ => rfl
+      | timestamp _ _ => cases comparablePair_of_compare? hy with | timestamp _ _ => rfl
+      | interval _ _ => cases comparablePair_of_compare? hy with | interval _ _ => rfl
 
 private theorem compare?_isSome_of_cellLe {x y : Cell} (h : cellLe x y = true) :
     (x.compare? y).isSome = true := by
   unfold cellLe at h
-  cases hc : x.compare? y <;> simp [hc] at h ⊢
+  cases hc : x.compare? y with
+  | none => rw [hc] at h; cases h
+  | some _ => rfl
 
 private theorem compare?_isSome_of_cellGt {x y : Cell} (h : cellGt x y = true) :
     (x.compare? y).isSome = true := by
   unfold cellGt at h
-  cases hc : x.compare? y <;> simp [hc] at h ⊢
+  cases hc : x.compare? y with
+  | none => rw [hc] at h; cases h
+  | some _ => rfl
 
 private theorem cellLe_of_compare?_isSome_of_not_cellGt {x y : Cell}
     (h : (x.compare? y).isSome = true) (hng : cellGt x y = false) :
     cellLe x y = true := by
   unfold cellLe cellGt at *
   cases hc : x.compare? y with
-  | none => simp [hc] at h
-  | some o => cases o <;> simp [hc, Ordering.isLE] at hng ⊢
+  | none => rw [hc] at h; cases h
+  | some o =>
+    rw [hc] at hng
+    cases o with
+    | lt => rfl
+    | eq => rfl
+    | gt => cases hng
 
 private theorem cellGt_eq_false_of_cellLe {x y : Cell} (h : cellLe x y = true) :
     cellGt x y = false := by
   unfold cellLe cellGt at *
   cases hc : x.compare? y with
-  | none => simp [hc] at h
-  | some o => cases o <;> simp [hc, Ordering.isLE] at h ⊢
+  | none => rw [hc] at h; cases h
+  | some o =>
+    rw [hc] at h
+    cases o with
+    | lt => rfl
+    | eq => rfl
+    | gt => cases h
 
 theorem not_cellGt_of_cellLe_of_not_cellGt {x y z : Cell}
     (hxy : cellLe x y = true) (hyz : cellGt y z = false) :
@@ -208,13 +281,13 @@ theorem not_cellGt_of_cellLe_of_not_cellGt {x y z : Cell}
   cases hc : y.compare? z with
   | none =>
     cases hxz : x.compare? z with
-    | none => simp [cellGt, hxz]
+    | none => unfold cellGt; rw [hxz]; rfl
     | some _ =>
-      have hxz' : (x.compare? z).isSome = true := by simp [hxz]
+      have hxz' : (x.compare? z).isSome = true := by rw [hxz]; rfl
       have hyz' := compare?_isSome_trans (compare?_isSome_symm (compare?_isSome_of_cellLe hxy)) hxz'
-      simp [hc] at hyz'
+      rw [hc] at hyz'; cases hyz'
   | some _ =>
-    have hyz_le := cellLe_of_compare?_isSome_of_not_cellGt (by simp [hc]) hyz
+    have hyz_le := cellLe_of_compare?_isSome_of_not_cellGt (by rw [hc]; rfl) hyz
     exact cellGt_eq_false_of_cellLe (cellLe_trans hxy hyz_le)
 
 theorem cellGt_of_cellLe_of_cellGt {x y z : Cell}
@@ -228,7 +301,7 @@ theorem cellGt_of_cellLe_of_cellGt {x y z : Cell}
   | false =>
     have hxz_le := cellLe_of_compare?_isSome_of_not_cellGt hxz_some hgt
     have := cellGt_eq_false_of_cellLe (cellLe_trans hyx hxz_le)
-    simp [hyz] at this
+    rw [hyz] at this; cases this
 
 theorem not_cellGt_of_not_cellGt_of_cellLe {x y z : Cell}
     (hzy : cellGt z y = false) (hyx : cellLe y x = true) :
@@ -236,13 +309,13 @@ theorem not_cellGt_of_not_cellGt_of_cellLe {x y z : Cell}
   cases hc : z.compare? y with
   | none =>
     cases hzx : z.compare? x with
-    | none => simp [cellGt, hzx]
+    | none => unfold cellGt; rw [hzx]; rfl
     | some _ =>
-      have hzx' : (z.compare? x).isSome = true := by simp [hzx]
+      have hzx' : (z.compare? x).isSome = true := by rw [hzx]; rfl
       have hzy' := compare?_isSome_trans hzx' (compare?_isSome_symm (compare?_isSome_of_cellLe hyx))
-      simp [hc] at hzy'
+      rw [hc] at hzy'; cases hzy'
   | some _ =>
-    have hzy_le := cellLe_of_compare?_isSome_of_not_cellGt (by simp [hc]) hzy
+    have hzy_le := cellLe_of_compare?_isSome_of_not_cellGt (by rw [hc]; rfl) hzy
     exact cellGt_eq_false_of_cellLe (cellLe_trans hzy_le hyx)
 
 theorem cellGt_of_cellGt_of_cellLe {x y z : Cell}
@@ -256,33 +329,35 @@ theorem cellGt_of_cellGt_of_cellLe {x y z : Cell}
   | false =>
     have hzx_le := cellLe_of_compare?_isSome_of_not_cellGt hzx_some hgt
     have := cellGt_eq_false_of_cellLe (cellLe_trans hzx_le hxy)
-    simp [hzy] at this
+    rw [hzy] at this; cases this
 
 theorem cellLe_of_compare?_gt {x y : Cell} (h : x.compare? y = some .gt) :
     cellLe y x = true := by
   have hswap := cell_compare?_swap x y
   rw [h] at hswap
-  simp [cellLe, hswap, Ordering.swap, Ordering.isLE]
+  unfold cellLe; rw [hswap]; rfl
 
 theorem cellLe_of_compare?_lt {x y : Cell} (h : x.compare? y = some .lt) :
     cellLe x y = true := by
-  simp [cellLe, h, Ordering.isLE]
+  unfold cellLe; rw [h]; rfl
 
 theorem cellLe_of_compare?_eq {x y : Cell} (h : x.compare? y = some .eq) :
     cellLe x y = true := by
-  simp [cellLe, h, Ordering.isLE]
+  unfold cellLe; rw [h]; rfl
 
 theorem cellLe_symm_of_compare?_eq {x y : Cell} (h : x.compare? y = some .eq) :
     cellLe y x = true := by
   have hswap := cell_compare?_swap x y
   rw [h] at hswap
-  simp [cellLe, hswap, Ordering.swap, Ordering.isLE]
+  unfold cellLe; rw [hswap]; rfl
 
 /-! ## Bridge between `cellGt` and `SummonDB.Pred.eval` / `test` -/
 
 theorem accept_eq_true_iff (t : Truth) :
     Truth.accept t = true ↔ t = some true := by
-  rcases t with _ | (_ | _) <;> decide
+  rcases t with _ | (_ | _) <;>
+    first | exact Iff.intro (fun _ => rfl) (fun _ => rfl)
+          | exact Iff.intro (fun h => by cases h) (fun h => by cases h)
 
 theorem accept_or (p q : Truth) :
     Truth.accept (Truth.or p q) = (Truth.accept p || Truth.accept q) := by
@@ -290,7 +365,7 @@ theorem accept_or (p q : Truth) :
 
 theorem test_or (a b : Pred) (r : Row) :
     test (.or a b) r = (test a r || test b r) := by
-  simp [test, Pred.eval, accept_or]
+  exact accept_or (a.eval r) (b.eval r)
 
 theorem test_gt (r : Row) (a b : Expr) :
     test (.gt a b) r = cellGt (a.eval r) (b.eval r) := by
@@ -306,6 +381,7 @@ theorem eval_gt_eq_some_true_iff (r : Row) (a b : Expr) :
 theorem test_neg_of_test_true {p : Pred} {r : Row} (h : test p r = true) :
     test (.neg p) r = false := by
   have hev : p.eval r = some true := (accept_eq_true_iff _).1 h
-  simp [test, Pred.eval, hev, Truth.neg, Truth.accept]
+  unfold test Pred.eval
+  rw [hev]; rfl
 
 end SummonDB.Storage

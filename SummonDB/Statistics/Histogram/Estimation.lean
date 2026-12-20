@@ -10,7 +10,7 @@ private theorem ratFloorNat_frac_le {num den : ℚ} {n : Nat}
     (hnum : 0 ≤ num) (hden : 0 < den) (hle : num ≤ den) :
     ratFloorNat ((num / den) * (n : ℚ)) ≤ n := by
   have hfrac_nonneg : (0 : ℚ) ≤ num / den := div_nonneg hnum (le_of_lt hden)
-  have hfrac_le_one : num / den ≤ 1 := (div_le_iff₀ hden).mpr (by linarith)
+  have hfrac_le_one : num / den ≤ 1 := (div_le_iff₀ hden).mpr (by rw [one_mul]; exact hle)
   have hr_le : (num / den) * (n : ℚ) ≤ (n : ℚ) := by
     calc
       (num / den) * (n : ℚ) ≤ 1 * (n : ℚ) :=
@@ -62,7 +62,7 @@ theorem HistogramBucket.estimateGt_le_count (b : HistogramBucket) (c : ℚ) :
       have hlt : c < b.upper := not_le.mp h2
       have hle : b.lower ≤ c := not_lt.mp h1
       exact ratFloorNat_frac_le (sub_nonneg.mpr (le_of_lt hlt))
-        (sub_pos.mpr (lt_of_le_of_lt hle hlt)) (by linarith)
+        (sub_pos.mpr (lt_of_le_of_lt hle hlt)) (sub_le_sub_left hle _)
 
 theorem HistogramBucket.estimateLt_le_count (b : HistogramBucket) (c : ℚ) :
     b.estimateLt c ≤ b.count := by
@@ -75,7 +75,7 @@ theorem HistogramBucket.estimateLt_le_count (b : HistogramBucket) (c : ℚ) :
       have hlt : b.lower < c := not_le.mp h2
       have hle : c ≤ b.upper := not_lt.mp h1
       exact ratFloorNat_frac_le (sub_nonneg.mpr (le_of_lt hlt))
-        (sub_pos.mpr (lt_of_lt_of_le hlt hle)) (by linarith)
+        (sub_pos.mpr (lt_of_lt_of_le hlt hle)) (sub_le_sub_right hle _)
 
 theorem Histogram.estimateGt_in_interval {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) (c : ℚ) :
@@ -136,7 +136,7 @@ theorem HistogramBucket.estimateGt_anti {b : HistogramBucket} (hlu : b.lower ≤
       simp only [h1, h1u, h2, h2l, ↓reduceIte]
       exact ratFloorNat_frac_mono (sub_nonneg.mpr (le_of_lt (not_le.mp h2)))
         (sub_pos.mpr (lt_of_le_of_lt (not_lt.mp h1) (lt_of_le_of_lt hle (not_le.mp h2))))
-        (by linarith)
+        (sub_le_sub_left hle _)
 
 theorem Histogram.estimateGt_anti {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) {c1 c2 : ℚ} (hle : c1 ≤ c2) :
@@ -165,7 +165,7 @@ theorem HistogramBucket.estimateLt_mono {b : HistogramBucket} (hlu : b.lower ≤
       simp only [h1, h1u, h2, h2l, ↓reduceIte]
       exact ratFloorNat_frac_mono (sub_nonneg.mpr (le_of_lt (not_le.mp h1)))
         (sub_pos.mpr (lt_of_lt_of_le (not_le.mp h1) (le_trans hle (not_lt.mp h2))))
-        (by linarith)
+        (sub_le_sub_right hle _)
 
 theorem Histogram.estimateLt_mono {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) {c1 c2 : ℚ} (hle : c1 ≤ c2) :

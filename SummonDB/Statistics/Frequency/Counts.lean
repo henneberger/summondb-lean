@@ -1,7 +1,5 @@
-import Mathlib.Algebra.Order.Field.Rat
 import Mathlib.Data.List.Dedup
 import Mathlib.Data.List.Perm.Basic
-import Mathlib.Tactic.Linarith
 import SummonDB.Semantics.Aggregates
 import SummonDB.Semantics.Joins
 import SummonDB.Semantics.Predicates
@@ -107,7 +105,15 @@ theorem mem_keys_insertFreq (x y : α) (fs : List (α × Nat)) :
     · subst h
       simp [insertFreq]
     · simp only [insertFreq, h, ↓reduceIte, List.map_cons, List.mem_cons, ih]
-      tauto
+      exact Iff.intro
+        (fun hm => match hm with
+          | .inl hk => .inr (.inl hk)
+          | .inr (.inl hx) => .inl hx
+          | .inr (.inr hr) => .inr (.inr hr))
+        (fun hm => match hm with
+          | .inl hx => .inr (.inl hx)
+          | .inr (.inl hk) => .inl hk
+          | .inr (.inr hr) => .inr (.inr hr))
 
 theorem mem_keys_buildFreqTable (xs : List α) (y : α) :
     y ∈ (buildFreqTable xs).map Prod.fst ↔ y ∈ xs := by
@@ -294,12 +300,25 @@ theorem sumSqFreq_le_sq_freqSum (fs : List (α × Nat)) :
     sumSqFreq fs ≤ freqSum fs * freqSum fs :=
   le_trans (sumSqFreq_le_freqSum_mul_maxFreq fs) (Nat.mul_le_mul_left _ (maxFreq_le_freqSum fs))
 
+private theorem nat_add_sq (a b : Nat) : (a + b) * (a + b) = a * a + 2 * (a * b) + b * b := by
+  rw [Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.mul_comm b a, Nat.two_mul]
+  omega
+
+private theorem two_mul_le_sq_add_sq (a b : Nat) : 2 * (a * b) ≤ a * a + b * b := by
+  rcases Nat.le_total a b with h | h
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    rw [nat_add_sq a d, Nat.mul_add]
+    omega
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    rw [nat_add_sq b d, Nat.add_mul, Nat.mul_comm d b]
+    omega
+
 /-- Cauchy-Schwarz / Jensen skew lower bound: `(∑ fᵢ)² ≤ NDV * (∑ fᵢ²)`.
 Self-join inner-equijoin cardinality is always at least the uniform estimate `N² / NDV`. -/
 theorem sq_freqSum_le_length_mul_sumSqFreq (fs : List (α × Nat)) :
     freqSum fs * freqSum fs ≤ fs.length * sumSqFreq fs := by
   induction fs with
-  | nil => simp [freqSum, sumSqFreq]
+  | nil => simp only [freqSum, sumSqFreq, List.map_nil, List.sum_nil, List.length_nil, Nat.mul_zero, le_refl]
   | cons p rest ih =>
     simp only [freqSum, sumSqFreq, List.length_cons, List.map_cons, List.sum_cons] at *
     set c := p.2
@@ -309,18 +328,25 @@ theorem sq_freqSum_le_length_mul_sumSqFreq (fs : List (α × Nat)) :
     rcases Nat.eq_zero_or_pos m with hm | hm
     · have hrest : rest = [] := List.eq_nil_of_length_eq_zero hm
       subst hrest
-      simp [S, Q, m]
+      simp only [List.map_nil, List.sum_nil, List.length_nil, S, Q, m, Nat.add_zero, Nat.zero_add,
+        Nat.one_mul, le_refl]
     · have hmul : m * ((c + S) * (c + S)) ≤ m * ((m + 1) * (c * c + Q)) := by
         have hih : S * S ≤ m * Q := ih
-        have hsq : (0 : Int) ≤ ((m : Int) * (c : Int) - (S : Int)) * ((m : Int) * (c : Int) - (S : Int)) :=
-          mul_self_nonneg _
-        have hihZ : (S : Int) * (S : Int) ≤ (m : Int) * (Q : Int) := by exact_mod_cast hih
-        have hmZ : (0 : Int) ≤ (m : Int) := by exact_mod_cast Nat.zero_le m
-        have hgoalZ :
-            (m : Int) * (((c : Int) + (S : Int)) * ((c : Int) + (S : Int))) ≤
-            (m : Int) * (((m : Int) + 1) * ((c : Int) * (c : Int) + (Q : Int))) := by
-          nlinarith
-        exact_mod_cast hgoalZ
+        have ham : 2 * (m * c * S) ≤ (m * c) * (m * c) + S * S := two_mul_le_sq_add_sq (m * c) S
+        have hm_ih : m * (S * S) ≤ m * (m * Q) := Nat.mul_le_mul_left m hih
+        have hlhs : m * ((c + S) * (c + S)) =
+            m * (c * c) + 2 * (m * c * S) + m * (S * S) := by
+          rw [nat_add_sq c S, Nat.mul_add, Nat.mul_add]
+          have h2 : m * (2 * (c * S)) = 2 * (m * c * S) := by
+            rw [Nat.mul_left_comm m 2 (c * S), ← Nat.mul_assoc m c S]
+          omega
+        have hrhs : m * ((m + 1) * (c * c + Q)) =
+            m * (c * c) + (m * c) * (m * c) + m * Q + m * (m * Q) := by
+          have hmc : (m * c) * (m * c) = m * (m * (c * c)) := by
+            rw [Nat.mul_assoc m c (m * c), Nat.mul_left_comm c m c]
+          rw [hmc, Nat.add_mul, Nat.one_mul, Nat.mul_add, Nat.mul_add, Nat.mul_add]
+          omega
+        omega
       exact Nat.le_of_mul_le_mul_left hmul hm
 
 theorem skewFactorBp_ge_uniform {fs : List (α × Nat)} (hs : 0 < freqSum fs) :

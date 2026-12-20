@@ -67,25 +67,69 @@ private theorem truth_or_and_neg_bool (b : Bool) (y : Truth) :
     Truth.or (some b) (Truth.and (Truth.neg (some b)) y) = Truth.or (some b) y := by
   cases b <;> rcases y with _ | (_ | _) <;> rfl
 
+private def isNullLit : Expr → Bool
+  | .lit (.scalar .null) => true
+  | _ => false
+
+private theorem isNullLit_spec {e : Expr} (h : isNullLit e = true) :
+    e = .lit (.scalar .null) := by
+  unfold isNullLit at h
+  split at h <;> simp_all
+
+private def numLit? : Expr → Option ℚ
+  | .lit (.scalar (.num c)) => some c
+  | _ => none
+
+private theorem numLit?_spec {e : Expr} {c : ℚ} (h : numLit? e = some c) :
+    e = .lit (.scalar (.num c)) := by
+  unfold numLit? at h
+  split at h <;> simp_all
+
+private def normalizeNotDistinct (a b : Expr) : Pred :=
+  if a == b then .const true
+  else if isNullLit b then .isNull a
+  else if isNullLit a then .isNull b
+  else .notDistinct a b
+
+private def normalizeEq (a b : Expr) : Pred :=
+  if isNullLit b || isNullLit a then .unknown else .eq a b
+
+private def lit? : Expr → Option Cell
+  | .lit v => some v
+  | _ => none
+
+private theorem lit?_spec {e : Expr} {v : Cell} (h : lit? e = some v) :
+    e = .lit v := by
+  unfold lit? at h
+  split at h <;> simp_all
+
+private def normalizeGt (a b : Expr) : Pred :=
+  match lit? b with
+  | some v => if !v.isOrderedScalar then .unknown else .gt a (.lit v)
+  | none => match lit? a with
+    | some v => if !v.isOrderedScalar then .unknown else .gt (.lit v) b
+    | none => .gt a b
+
+private def normalizeIsNullBin (e x y : Expr) : Pred :=
+  match numLit? y with
+  | some _ => if x.isNumericOrNull then .isNull x else .isNull e
+  | none => match numLit? x with
+    | some _ => if y.isNumericOrNull then .isNull y else .isNull e
+    | none => .isNull e
+
+private def normalizeIsNull (e : Expr) : Pred :=
+  match e with
+  | .abs x => if x.isNumericOrNull then .isNull x else .isNull e
+  | .add x y => normalizeIsNullBin e x y
+  | .mul x y => normalizeIsNullBin e x y
+  | _ => .isNull e
+
 /-- NULL-safe atomic predicate reductions that preserve exact 3-valued `Truth`. -/
 def Pred.normalizeNullAtom : Pred → Pred
-  | .notDistinct a b =>
-      if a == b then .const true
-      else match a, b with
-        | x, .lit (.scalar .null) | .lit (.scalar .null), x => .isNull x
-        | _, _ => .notDistinct a b
-  | .eq _ (.lit (.scalar .null)) | .eq (.lit (.scalar .null)) _ => .unknown
-  | .gt a (.lit v) => if !v.isOrderedScalar then .unknown else .gt a (.lit v)
-  | .gt (.lit v) b => if !v.isOrderedScalar then .unknown else .gt (.lit v) b
-  | .isNull (.abs x) => if x.isNumericOrNull then .isNull x else .isNull (.abs x)
-  | .isNull (.add x (.lit (.scalar (.num c)))) =>
-      if x.isNumericOrNull then .isNull x else .isNull (.add x (.lit (.num c)))
-  | .isNull (.add (.lit (.scalar (.num c))) x) =>
-      if x.isNumericOrNull then .isNull x else .isNull (.add (.lit (.num c)) x)
-  | .isNull (.mul x (.lit (.scalar (.num c)))) =>
-      if x.isNumericOrNull then .isNull x else .isNull (.mul x (.lit (.num c)))
-  | .isNull (.mul (.lit (.scalar (.num c))) x) =>
-      if x.isNumericOrNull then .isNull x else .isNull (.mul (.lit (.num c)) x)
+  | .notDistinct a b => normalizeNotDistinct a b
+  | .eq a b => normalizeEq a b
+  | .gt a b => normalizeGt a b
+  | .isNull e => normalizeIsNull e
   | p => p
 
 private theorem isNull_arith_eval (f : ℚ → ℚ → ℚ) (r : Row) (x : Expr) (c : ℚ)
@@ -95,63 +139,106 @@ private theorem isNull_arith_eval (f : ℚ → ℚ → ℚ) (r : Row) (x : Expr)
   · simp [Pred.eval, hnull, Cell.arith, Cell.null, Cell.number?]
   · simp [Pred.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
 
+private theorem normalizeNotDistinct_eval (r : Row) (a b : Expr) :
+    (normalizeNotDistinct a b).eval r = (Pred.notDistinct a b).eval r := by
+  unfold normalizeNotDistinct
+  by_cases hab : (a == b) = true
+  · rw [if_pos hab]
+    have heq : a = b := eq_of_beq hab
+    subst heq
+    simp [Pred.eval]
+  · rw [if_neg hab]
+    by_cases hb : isNullLit b = true
+    · rw [if_pos hb, isNullLit_spec hb]
+      simp [Pred.eval, Expr.eval, Cell.null]
+    · rw [if_neg hb]
+      by_cases ha : isNullLit a = true
+      · rw [if_pos ha, isNullLit_spec ha]
+        simp [Pred.eval, Expr.eval, Cell.null, eq_comm]
+      · rw [if_neg ha]
+
+private theorem normalizeEq_eval (r : Row) (a b : Expr) :
+    (normalizeEq a b).eval r = (Pred.eq a b).eval r := by
+  unfold normalizeEq
+  by_cases h : (isNullLit b || isNullLit a) = true
+  · rw [if_pos h]
+    simp only [Bool.or_eq_true] at h
+    rcases h with hb | ha
+    · rw [isNullLit_spec hb]; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
+    · rw [isNullLit_spec ha]; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
+  · rw [if_neg h]
+
+private theorem normalizeGt_eval (r : Row) (a b : Expr) :
+    (normalizeGt a b).eval r = (Pred.gt a b).eval r := by
+  unfold normalizeGt
+  cases hb : lit? b with
+  | some v =>
+    rw [lit?_spec hb]
+    dsimp only
+    by_cases hv : (!v.isOrderedScalar) = true
+    · rw [if_pos hv]
+      simp only [Bool.not_eq_true'] at hv
+      simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?_none_right _ hv]
+    · rw [if_neg hv]
+  | none =>
+    cases ha : lit? a with
+    | some v =>
+      rw [lit?_spec ha]
+      dsimp only
+      by_cases hv : (!v.isOrderedScalar) = true
+      · rw [if_pos hv]
+        simp only [Bool.not_eq_true'] at hv
+        simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.compare?_none_left hv]
+      · rw [if_neg hv]
+    | none => rfl
+
+private theorem normalizeIsNullBin_eval (f : ℚ → ℚ → ℚ) (hcomm : ∀ a b, f a b = f b a)
+    (r : Row) (e x y : Expr)
+    (he : e.eval r = Cell.arith f (x.eval r) (y.eval r)) :
+    (normalizeIsNullBin e x y).eval r = (Pred.isNull e).eval r := by
+  unfold normalizeIsNullBin
+  cases hy : numLit? y with
+  | some c =>
+    rw [numLit?_spec hy] at he
+    by_cases hx : x.isNumericOrNull = true
+    · rw [if_pos hx]
+      simpa [Pred.eval, Expr.eval, he] using isNull_arith_eval f r x c hx
+    · rw [if_neg hx]
+  | none =>
+    cases hx : numLit? x with
+    | some c =>
+      rw [numLit?_spec hx] at he
+      by_cases hy' : y.isNumericOrNull = true
+      · rw [if_pos hy']
+        simpa [Pred.eval, Expr.eval, he, Cell.arith_comm f hcomm] using
+          isNull_arith_eval f r y c hy'
+      · rw [if_neg hy']
+    | none => rfl
+
+private theorem normalizeIsNull_eval (r : Row) (e : Expr) :
+    (normalizeIsNull e).eval r = (Pred.isNull e).eval r := by
+  cases e with
+  | abs x =>
+    dsimp only [normalizeIsNull]
+    by_cases hx : x.isNumericOrNull = true
+    · rw [if_pos hx]
+      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
+      · simp [Pred.eval, Expr.eval, hnull, Cell.absolute, Cell.null, Cell.number?]
+      · simp only [Pred.eval, Expr.eval, hnum, Cell.absolute, Cell.num, Cell.number?, Cell.null]
+        split <;> simp
+    · rw [if_neg hx]
+  | add x y => exact normalizeIsNullBin_eval (· + ·) add_comm r _ x y rfl
+  | mul x y => exact normalizeIsNullBin_eval (· * ·) mul_comm r _ x y rfl
+  | _ => rfl
+
 theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
     p.normalizeNullAtom.eval r = p.eval r := by
-  unfold normalizeNullAtom
-  split
-  · next a b =>
-    split
-    · next hab =>
-      have heq : a = b := eq_of_beq hab
-      subst heq
-      simp [eval]
-    · split
-      · next x => simp [eval, Expr.eval, Cell.null]
-      · next x => simp [eval, Expr.eval, Cell.null, eq_comm]
-      · rfl
-  · simp [eval, Expr.eval, Cell.sqlEq, Cell.null]
-  · simp [eval, Expr.eval, Cell.sqlEq, Cell.null]
-  · next a v =>
-    split
-    · next hv =>
-      simp only [Bool.not_eq_true'] at hv
-      simp [eval, Expr.eval, Cell.sqlGt, Cell.compare?_none_right _ hv]
-    · rfl
-  · next v b =>
-    split
-    · next hv =>
-      simp only [Bool.not_eq_true'] at hv
-      simp [eval, Expr.eval, Cell.sqlGt, Cell.compare?_none_left hv]
-    · rfl
-  · next x =>
-    split
-    · next hx =>
-      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
-      · simp [eval, Expr.eval, hnull, Cell.absolute, Cell.null, Cell.number?]
-      · simp only [eval, Expr.eval, hnum, Cell.absolute, Cell.num, Cell.number?, Cell.null]
-        split <;> simp
-    · rfl
-  · next x c =>
-    split
-    · next hx => simpa [eval, Expr.eval] using isNull_arith_eval (· + ·) r x c hx
-    · rfl
-  · next c x _ =>
-    split
-    · next hx =>
-      simpa [eval, Expr.eval, Cell.arith_comm (· + ·) add_comm] using
-        isNull_arith_eval (· + ·) r x c hx
-    · rfl
-  · next x c =>
-    split
-    · next hx => simpa [eval, Expr.eval] using isNull_arith_eval (· * ·) r x c hx
-    · rfl
-  · next c x _ =>
-    split
-    · next hx =>
-      simpa [eval, Expr.eval, Cell.arith_comm (· * ·) mul_comm] using
-        isNull_arith_eval (· * ·) r x c hx
-    · rfl
-  · rfl
+  cases p with
+  | notDistinct a b => exact normalizeNotDistinct_eval r a b
+  | eq a b => exact normalizeEq_eval r a b
+  | gt a b => exact normalizeGt_eval r a b
+  | isNull e => exact normalizeIsNull_eval r e
+  | _ => rfl
 
 private def asAnd? : Pred → Option (Pred × Pred)
   | .and a b => some (a, b)
