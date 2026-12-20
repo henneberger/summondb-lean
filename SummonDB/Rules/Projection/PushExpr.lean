@@ -346,6 +346,7 @@ private theorem pushableRight?_facts {wl wr : Nat} {es computed restore : List E
   unfold pushableRight? at h
   split at h
   · rename_i hall
+    dsimp only at h
     split at h
     · cases h
     · simp only [Option.some.injEq] at h
@@ -359,6 +360,7 @@ private theorem pushableComputed?_split {wl : Nat} {es computed restore : List E
   unfold pushableComputed? at h
   split at h
   · rename_i hall
+    dsimp only at h
     split at h
     · cases h
     · simp only [Option.some.injEq] at h
@@ -374,7 +376,6 @@ private theorem colsBelow_of_all_right {wl wr : Nat} :
   | e :: es, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨he, hrest⟩ := h
-    simp only [Bool.and_eq_true] at he
     simp only [List.all_cons, List.map_cons, Bool.and_eq_true]
     exact ⟨exprColsBelow_shiftDownExpr wl wr e he.1 he.2, colsBelow_of_all_right es hrest⟩
 
@@ -479,7 +480,7 @@ theorem project_joinRows_inner_pushRight (p : Pred) (l r : Table) (wl wr : Nat)
   rw [hfilter]
   apply List.map_congr_left
   intro b hb
-  exact (hrow b hb).2
+  exact (hrow b (List.mem_filter.mp hb).1).2
 
 private theorem extend_nil (a : Row) (n : Nat) :
     extend a (some n) [] = [a ++ List.replicate n Cell.null] := rfl
@@ -686,13 +687,13 @@ theorem calc_joinRows_left_pushLeft (w : Nat) (q p : Pred) (l r : Table) (wl : N
       have hb' : test (shiftRightPred wl computed.length q)
             ((a ++ project computed a) ++ List.replicate w Cell.null) = false := by
         rw [hq]; exact hb
-      simp [hH, extend_nil, hb, hb']
+      simp [hH, extend_nil, ← List.append_assoc, hb, hb']
     | true =>
       have hb' : test (shiftRightPred wl computed.length q)
             ((a ++ project computed a) ++ List.replicate w Cell.null) = true := by
         rw [hq]; exact hb
-      simp [hH, extend_nil, hb, hb']
-      exact congrArg (fun x => [x]) (hper (List.replicate w Cell.null))
+      simp [hH, extend_nil, ← List.append_assoc, hb, hb']
+      exact hper (List.replicate w Cell.null)
   | cons b bs =>
     simp only [hH, extend_cons, List.filter_map, List.map_map, Function.comp_def]
     have hfilter : (b :: bs).filter (fun b' =>
@@ -719,12 +720,12 @@ theorem calc_joinRows_semi_pushLeft (q p : Pred) (l r : Table) (wl : Nat)
   simp only [joinRows, limitRows, List.filter_filter, List.filter_map, List.map_map,
     Function.comp_def]
   have hfilter : (l.filter fun a =>
-        (!(r.filter fun b => test (shiftRightPred wl computed.length p)
-          ((project (DAG.identityExprs wl ++ computed) a) ++ b)).isEmpty) &&
         test (shiftRightPred wl computed.length q)
-          (project (DAG.identityExprs wl ++ computed) a)) =
+          (project (DAG.identityExprs wl ++ computed) a) &&
+        (!(r.filter fun b => test (shiftRightPred wl computed.length p)
+          ((project (DAG.identityExprs wl ++ computed) a) ++ b)).isEmpty)) =
       (l.filter fun a =>
-        (!(r.filter fun b => test p (a ++ b)).isEmpty) && test q a) := by
+        test q a && (!(r.filter fun b => test p (a ++ b)).isEmpty)) := by
     apply List.filter_congr
     intro a ha
     have haLen : a.length = wl := hl a ha
@@ -776,12 +777,12 @@ theorem calc_joinRows_anti_pushLeft (q p : Pred) (l r : Table) (wl : Nat)
   simp only [joinRows, limitRows, List.filter_filter, List.filter_map, List.map_map,
     Function.comp_def]
   have hfilter : (l.filter fun a =>
-        ((r.filter fun b => test (shiftRightPred wl computed.length p)
-          ((project (DAG.identityExprs wl ++ computed) a) ++ b)).isEmpty) &&
         test (shiftRightPred wl computed.length q)
-          (project (DAG.identityExprs wl ++ computed) a)) =
+          (project (DAG.identityExprs wl ++ computed) a) &&
+        ((r.filter fun b => test (shiftRightPred wl computed.length p)
+          ((project (DAG.identityExprs wl ++ computed) a) ++ b)).isEmpty)) =
       (l.filter fun a =>
-        ((r.filter fun b => test p (a ++ b)).isEmpty) && test q a) := by
+        test q a && ((r.filter fun b => test p (a ++ b)).isEmpty)) := by
     apply List.filter_congr
     intro a ha
     have haLen : a.length = wl := hl a ha
@@ -849,24 +850,25 @@ theorem calc_joinRows_inner_pushRight (q p : Pred) (l r : Table) (wl wr : Nat)
       exact project_identityExprs_append b computed
     constructor
     · rw [hproj, ← List.append_assoc]
-      exact ⟨capPred_test_ab wl wr a b (project computed b) haLen hbLen p,
-        capPred_test_ab wl wr a b (project computed b) haLen hbLen q⟩
+      rw [capPred_test_ab wl wr a b (project computed b) haLen hbLen p,
+        capPred_test_ab wl wr a b (project computed b) haLen hbLen q]
     · rw [hproj]
       exact project_rightShift_restore wl wr a b haLen hbLen es computed restore hall hsplit
   simp only [List.map_map, Function.comp_def]
   rw [List.filter_map, List.filter_map]
   simp only [List.map_map, Function.comp_def]
   have hfilter : r.filter (fun b =>
-        test (capPred (wl + wr) p) (a ++ project (DAG.identityExprs wr ++ computed) b) &&
-        test (capPred (wl + wr) q) (a ++ project (DAG.identityExprs wr ++ computed) b)) =
-      r.filter (fun b => test p (a ++ b) && test q (a ++ b)) := by
+        test (capPred (wl + wr) q) (a ++ project (DAG.identityExprs wr ++ computed) b) &&
+        test (capPred (wl + wr) p) (a ++ project (DAG.identityExprs wr ++ computed) b)) =
+      r.filter (fun b => test q (a ++ b) && test p (a ++ b)) := by
     apply List.filter_congr
     intro b hb
-    exact (hrow b hb).1
+    have h1 := (hrow b hb).1
+    simpa [Bool.and_comm] using h1
   rw [hfilter]
   apply List.map_congr_left
   intro b hb
-  exact (hrow b hb).2
+  exact (hrow b (List.mem_filter.mp hb).1).2
 
 /-- Per-row predicate fact for a right-pushed row. -/
 private theorem rightRow_test (wl wr : Nat) (p : Pred) (a b d : Row)
@@ -978,11 +980,11 @@ theorem calc_joinRows_right_pushRight (w : Nat) (q p : Pred) (l r : Table) (wl w
     rw [hmap]
     simp only [List.filter_map, List.filter_filter, List.map_map, Function.comp_def]
     have hfilter : r.filter (fun b =>
-          !(l.any fun a => test (capPred (wl + wr) p) (a ++ (b ++ project computed b))) &&
-          test (capPred (wl + wr) q) (List.replicate w Cell.null ++ (b ++ project computed b))) =
+          test (capPred (wl + wr) q) (List.replicate w Cell.null ++ (b ++ project computed b)) &&
+          !(l.any fun a => test (capPred (wl + wr) p) (a ++ (b ++ project computed b)))) =
         r.filter fun b =>
-          !(l.any fun a => test p (a ++ b)) &&
-          test q (List.replicate w Cell.null ++ b) := by
+          test q (List.replicate w Cell.null ++ b) &&
+          !(l.any fun a => test p (a ++ b)) := by
       apply List.filter_congr
       intro b hb
       have hbR : b.length = wr := hr b hb
