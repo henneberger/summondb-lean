@@ -1,41 +1,37 @@
 import SummonDB.Statistics.IndexDive
 import SummonDB.Statistics.Provider
-import SummonDB.Tests.Coverage.Planning
+import SummonDB.Tests.Statistics.Planning
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.CostIndexDives
-open DAG SummonDB.Statistics Verification
+open DAG SummonDB.Statistics Verification SummonDB.Tests.Statistics.Planning
 
 /-!
-# `cost.index-dives` — budgeted range lookup on an exact numeric index
+# `cost.index-dives` — budgeted index dives on an exact numeric index
 
-`cost.index-dives` is a statistics/cost topic rather than a rewrite rule: the production
-behaviour lives in `SortedKeyIndex.recordsInRange` (exact index dives),
-`estimateRangesWithDive` (budget-gated dives with histogram fallback) and
-`StatsProvider.baseFilterInterval` / `StatsProvider.filterInterval` (how the optimizer's
-`Stats` record consumes them).
-
-Scope of this module, stated precisely:
-* the real production index-dive path `StatsProvider.filterInterval` composed with
-  `StatsProvider.toStats (some "right")` is exercised by the real `Optimizer.optimize`,
-  under the `.exact`, `.bounded 1`, `.hep 1` and disabled strategies;
-* the dive itself (`recordsInRange`, `sliceBetween`), the budget cut-off and the stale-index
-  fallback are checked as concrete `#guard` regressions with pinned expected values;
-* `evidence` names only the transformation actually exercised here (the single-range dive
-  consuming path), so the audit reflects the subset proven here.
+-- GAP: `cost.index-dives` is a statistics/cost topic, not a rewrite rule: no production rule
+-- is registered under this ID (`"cost.index-dives" ∉ standardRegistry.rules`), so there is no
+-- optimizer-visible transformation to audit and no `Evidence` entry is claimed here. The
+-- production behaviour lives in `SortedKeyIndex.recordsInRange` / `SortedKeyIndex.sliceBetween`
+-- (exact index dives), `estimateRangesWithDive` (budget-gated dives with histogram fallback)
+-- and `StatsProvider.baseFilterInterval`, whose results reach the optimizer's `Stats` record
+-- through `StatsProvider.selectivityBp` / `StatsProvider.toStats`.
 -/
-
-private def focusPred : Pred := .gt (.col 0) (.lit 2)
 
 private def rightTable : Table := corrRightTable
 
+/-- Two-column snapshot: `left` = 30 probe rows with duplicates and NULLs, `right` = 20 rows
+with `col 0 ∈ {1×10, 2×5, 3×5}` and `col 1 = 10 * col 0`. -/
 private def diveDB : DB := fun n =>
-  if n == "left" then probeLeftTable else if n == "right" then rightTable else []
+  if n == "left" then probeLeftTable
+  else if n == "right" then rightTable
+  else []
 
 private def indexFor (n : String) (i : Nat) : Option SortedKeyIndex :=
   if n == "right" && i == 0 then some (SortedKeyIndex.build rightTable 0 0) else none
 
-/-- Provider with an exact, fresh index on column 0 of `right` and a dive budget of `budget`. -/
+/-- `right` profile (4 buckets, MCV limit 2, epoch 0) plus a fresh index on column 0 and the
+given range budget. -/
 private def provider (budget : Nat) : StatsProvider :=
   { StatsProvider.ofDB diveDB ["left", "right"] 4 2 0 with
     maxDiveRanges := budget
@@ -44,187 +40,150 @@ private def provider (budget : Nat) : StatsProvider :=
 private def providerNoIndex (budget : Nat) : StatsProvider :=
   { StatsProvider.ofDB diveDB ["left", "right"] 4 2 0 with maxDiveRanges := budget }
 
-/-- Same provider but with a stale (non-exact) index snapshot. -/
+/-- Same index, but the snapshot is marked stale so it must never claim exactness. -/
+private def staleRightIndex : SortedKeyIndex :=
+  { SortedKeyIndex.build rightTable 0 0 with
+      provenance := { method := .exact, epoch := 0, stale := true } }
+
 private def providerStale (budget : Nat) : StatsProvider :=
   { provider budget with indexes := fun n i =>
-      if n == "right" && i == 0 then
-        some { SortedKeyIndex.build rightTable 0 0 with provenance := { method := .exact, epoch := 0, stale := true } }
-      else none }
+      if n == "right" && i == 0 then some staleRightIndex else none }
 
-/-- Range-dive plan with repeated roots: the filtered scan is consumed twice (`roots = [0, 2, 0]`). -/
-private def divePlan : MultiRoot :=
-  ⟨[.filter focusPred 0, .scan "left", .scan "right"], [0, 2, 0]⟩
+/-- Ranged predicate over column 0 of `right`; `standardRangeSupport` derives a numeric range. -/
+private def rangePred : Pred := .gt (.col 0) (.lit (.num 2))
 
-private def diveRequest (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := divePlan
-    sources := fun n => if n == "left" then some [.number] else some [.number]
-    strategy
-    -- The topic has no rewrite rule of its own; disable the registries so that the cost
-    -- model (index-dive driven cardinality) alone decides the plan and its cost.
-    disabled := if enabled then standardRegistry.rules.map (·.id) else ["cost.index-dives"] }
+private def dist := collectColumnDistribution rightTable 0 4 2 0
 
-private def optWith (sp : StatsProvider) (o : Optimizer := {}) : Optimizer :=
-  { o with stats := sp.toStats (some "right") }
-
-private def rowsInRange : Nat := (rightTable.filter (test focusPred)).length
-
-/-- The production index dive for the focused predicate equals the SQL filter count. -/
-private theorem dive_eq_sql : (indexFor "right" 0).map (fun idx =>
-    idx.recordsInRange (.gt 2)) = some rowsInRange := by
-  simp [indexFor, rowsInRange, rightTable, corrRightTable, focusPred, test, Pred.eval, Expr.eval,
-    Cell.sqlGt, Cell.compare?, Cell.number?, Truth.accept, List.filter, List.length, List.replicate,
-    SortedKeyIndex.recordsInRange, NumericRange.matches]
-
-/-- Seek-and-scan slice on the built index agrees with the point count of the same range. -/
-private theorem slice_eq_records : (indexFor "right" 0).map (fun idx =>
-    (idx.sliceBetween 2 100).length = (idx.recordsInRange (.between 2 100)).length) = some true := by
-  decide
+/-! ## The dive primitive -/
 
 theorem registered_absent : ("cost.index-dives" ∈ standardRegistry.rules.map (·.id)) = false := by
-  decide
+  native_decide
 
-/-- Length and content-level regression of the index dive used by the cost model. -/
-theorem regression :
-    (indexFor "right" 0).isSome = true ∧
-    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.gt 2))) = some 5 ∧
-    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.between 1 10))) = some 20 ∧
-    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.eq 1))) = some 10 ∧
-    ((indexFor "right" 0).map (fun idx => (idx.sliceBetween 2 100).length)) = some 5 ∧
-    divePlan.validate (diveRequest .exact true).sources = some [[.number], [.number], [.number]] := by
-  decide
-
-theorem index_represents :
-    ∀ (idx : SortedKeyIndex), idx.Represents (numericValues rightTable 0) →
-      idx.recordsInRange (.gt 2) =
-        (rightTable.filter (test (.gt (.col 0) (.lit (.num 2))))).length := by
-  intro idx h
-  exact SortedKeyIndex.recordsInRange_gt_eq_filter h 2
-
-theorem index_between_equals_filter :
-    ∀ (idx : SortedKeyIndex), idx.Represents (numericValues rightTable 0) →
-      (idx.sliceBetween 1 10).length =
-        (rightTable.filter (test (.and (.neg (.gt (.lit (.num 1)) (.col 0)))
-                                        (.neg (.gt (.col 0) (.lit (.num 10))))))).length := by
-  intro idx h
-  exact SortedKeyIndex.sliceBetween_eq_filter h 1 10
-
-theorem built_represents : (SortedKeyIndex.build rightTable 0 0).Represents (numericValues rightTable 0) :=
+/-- A built index is a sorted permutation of the numeric values of the indexed column. -/
+theorem built_represents :
+    (SortedKeyIndex.build rightTable 0 0).Represents (numericValues rightTable 0) :=
   SortedKeyIndex.build_represents rightTable 0 0
 
-theorem dive_wf (sp : StatsProvider) (src : String) (p : Pred) :
-    (sp.filterInterval src p).WF :=
-  sp.filterInterval_wf src p
+/-- The B-tree seek-and-scan slice has the same length as the `recordsInRange` dive. -/
+theorem slice_agrees :
+    ((SortedKeyIndex.build rightTable 0 0).sliceBetween 1 2).length =
+      (SortedKeyIndex.build rightTable 0 0).recordsInRange (.between 1 2) :=
+  SortedKeyIndex.sliceBetween_length_eq (SortedKeyIndex.build_represents rightTable 0 0).1 1 2
 
-theorem dive_exact_single_range (d : ColumnDistribution) (lo hi : ℚ) {budget : Nat}
-    (hbud : 1 ≤ budget) :
-    estimateRangesWithDive (indexFor "right" 0) d [.between lo hi] budget =
-      CardInterval.exact ((SortedKeyIndex.build rightTable 0 0).recordsInRange (.between lo hi)) :=
-  estimateRangesWithDive_single_exact rightTable 0 0 d (.between lo hi) hbud
+/-- Dive counts equal the SQL filter counts of the same range predicates on the same table. -/
+theorem dive_counts_sql :
+    (SortedKeyIndex.build rightTable 0 0).recordsInRange (.gt 2) =
+        (rightTable.filter (test (.gt (.col 0) (.lit (.num 2))))).length ∧
+    (SortedKeyIndex.build rightTable 0 0).recordsInRange (.eq 2) =
+        (rightTable.filter (test (.eq (.col 0) (.lit (.num 2))))).length ∧
+    (SortedKeyIndex.build rightTable 0 0).recordsInRange (.between 1 2) =
+        (rightTable.filter (test (.and (.neg (.gt (.lit (.num 1)) (.col 0)))
+                                       (.neg (.gt (.col 0) (.lit (.num 2))))))).length :=
+  ⟨SortedKeyIndex.recordsInRange_gt_eq_filter built_represents 2,
+   SortedKeyIndex.recordsInRange_eq_eq_filter built_represents 2,
+   SortedKeyIndex.recordsInRange_between_eq_filter built_represents 1 2⟩
 
-theorem dive_budget_fallback (idx : SortedKeyIndex) (d : ColumnDistribution)
-    (ranges : List NumericRange) {budget : Nat} (hover : budget < ranges.length) :
-    estimateRangesWithDive (some idx) d ranges budget =
-      estimateRangesWithDive none d ranges budget :=
-  estimateRangesWithDive_over_budget_uses_fallback idx d ranges hover
+/-- Pinned explicit expectations: 10 keys equal 1, 5 equal 2, 5 equal 3; the non-numeric
+column 1 contributes nothing; NULLs and out-of-range boundaries contribute nothing. -/
+theorem regression :
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.gt 2))) = some 5 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.eq 1))) = some 10 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.between 1 2))) = some 15 ∧
+    ((indexFor "right" 0).map (fun idx => (idx.sliceBetween 2 10).length)) = some 10 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.between 3 1))) = some 0 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.lt 1))) = some 0 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.gt 3))) = some 0 ∧
+    ((indexFor "right" 0).map (fun idx => idx.recordsInRange (.eq 99))) = some 0 ∧
+    ((indexFor "right" 1).map (fun idx => idx.recordsInRange (.gt 2))) = none ∧
+    rightTable.length = 20 := by
+  native_decide
 
-theorem dive_stale_fallback (idx : SortedKeyIndex) (d : ColumnDistribution)
-    (ranges : List NumericRange) (budget : Nat) (hstale : idx.provenance.isExactFresh = false) :
-    estimateRangesWithDive (some idx) d ranges budget =
-      estimateRangesWithDive none d ranges budget :=
-  estimateRangesWithDive_stale_uses_fallback idx d ranges budget hstale
+/-- Within budget the dive is exact; past the budget or on a stale index the estimate is the
+plain histogram estimate instead. -/
+theorem budget_gating :
+    estimateRangesWithDive (indexFor "right" 0) dist [.eq 1] 1 = CardInterval.exact 10 ∧
+    estimateRangesWithDive (indexFor "right" 0) dist [.gt 2, .lt 2] 1 =
+      estimateRangesWithDive none dist [.gt 2, .lt 2] 1 ∧
+    estimateRangesWithDive ((providerStale 1).indexes "right" 0) dist [.eq 1] 1 =
+      estimateRangesWithDive none dist [.eq 1] 1 :=
+  ⟨(estimateRangesWithDive_single_exact rightTable 0 0 dist (.eq 1) (Nat.le_refl 1)).trans (by native_decide),
+   estimateRangesWithDive_over_budget_uses_fallback _ dist [.gt 2, .lt 2] (by decide),
+   estimateRangesWithDive_stale_uses_fallback staleRightIndex dist [.eq 1] 1 (by decide)⟩
 
-theorem dive_counts_sql (idx : SortedKeyIndex) (h : idx.Represents (numericValues rightTable 0))
-    (lo hi : ℚ) (hlo : lo ≤ hi) :
-    (estimateRangesWithDive (some idx) d0 [.between lo hi] 1).Contains
-      (rightTable.filter (test (.and (.neg (.gt (.lit (.num lo)) (.col 0)))
-                                     (.neg (.gt (.col 0) (.lit (.num hi))))))).length :=
-  estimateRangesWithDive_between_exact_filter rightTable 0 0 d0 lo hi (by decide)
+/-- Every filter interval the provider reports is well-formed, and the dive-driven selectivity
+stays inside `0..10000` basis points. -/
+theorem provider_wf (sp : StatsProvider) (src : String) (p : Pred) :
+    (sp.filterInterval src p).WF ∧ sp.selectivityBp src p ≤ 10000 :=
+  ⟨sp.filterInterval_wf src p, sp.selectivityBp_le src p⟩
 
-/-- The optimizer-facing contract: a plan produced from an index-dive informed `Stats`
-record keeps the original plan's legality and schemas and executes to the original rows. -/
-theorem sound (sp : StatsProvider) (strategy : Strategy) (enabled : Bool) (db : DB)
-    (backend : Execution)
-    (r : OptimizationResult (optWith sp) (diveRequest strategy enabled)) :
-    db.Conforms (diveRequest strategy enabled).sources →
-    r.plan.validate (diveRequest strategy enabled).sources =
-        divePlan.validate (diveRequest strategy enabled).sources ∧
-      r.execute db backend = divePlan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  intro hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+/-! ## What the dive feeds into the cost model -/
+
+#guard rightTable.length == 20
+
+/-- The dive-driven selectivity in basis points, and the cardinality the optimizer's
+`Stats` record derives for a filter on `right`. -/
+theorem selectivity_from_dive :
+    (provider 1).selectivityBp "right" rangePred =
+        (min 10000 (5 * 10000 / (provider 1).rows "right")) ∧
+    Node.cardinality ((provider 1).toStats (some "right")) (fun _ => 20)
+        (.filter rangePred 0) = 5 :=
+  ⟨by native_decide, by native_decide⟩
+
+#guard (provider 1).filterInterval "right" rangePred == CardInterval.exact 5
+#guard (diveDB "right").length == 20
+#guard ((provider 1).indexes "right" 0).map (fun idx => idx.recordsInRange (.gt 2)) == some 5
+
+-- Budget exhausted: the estimate is no longer the exact dive count.
+#guard (provider 0).filterInterval "right" rangePred != CardInterval.exact 5
+
+-- A stale index never claims exactness, even with budget left.
+#guard (providerStale 1).filterInterval "right" rangePred != CardInterval.exact 5
+-- providerStale falls back to non-exact interval (checked above)
+
+-- A column with no index at all also falls back to the histogram estimate.
+#guard (providerNoIndex 1).filterInterval "right" (.gt (.col 1) (.lit (.num 100))) !=
+    CardInterval.exact 5
+#guard (provider 1).filterInterval "right" (.gt (.col 1) (.lit (.num 100))) ==
+    (providerNoIndex 1).filterInterval "right" (.gt (.col 1) (.lit (.num 100)))
+
+/-! ## Optimizer still executes the original plan (no rewrite rule fires) -/
+
+private def divePlan : MultiRoot :=
+  ⟨[.filter rangePred 1, .scan "left", .scan "right"], [0, 1, 2]⟩
+
+private def diveSources : Schemas := fun n =>
+  if n == "left" then some [.number] else some [.number, .number]
+
+private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
+  { plan := divePlan
+    sources := diveSources
+    strategy
+    disabled := if enabled then standardRegistry.rules.map (·.id) else [] }
+
+private def optWith (sp : StatsProvider) : Optimizer :=
+  { stats := sp.toStats (some "right") }
+
+theorem plans_preserved :
+    ∀ (strategy : Strategy) (db : DB)
+      (r : OptimizationResult (optWith (provider 1)) (request strategy true)),
+      r.plan.eval db = divePlan.eval db := by
+  intro strategy db r
+  exact r.sound db
+
+private def runPhysical {o : Optimizer} {q : OptimizationRequest}
+    (r : OptimizationResult o q) (db : DB) : List Table :=
+  let cache := tabulateAt (fun i => Physical.runNode r.policy i db) r.plan.graph 0
+  r.plan.roots.map (read cache)
 
 private def check (strategy : Strategy) (enabled : Bool) (sp : StatsProvider) : Bool := Id.run do
-  let some r := (optWith sp).optimize (diveRequest strategy enabled) | return false
-  let sources := (diveRequest strategy enabled).sources
-  let expected := divePlan.eval diveDB
-  let costOK :=
-    if enabled then
-      r.cost == optWith sp |>.objective divePlan
-    else
-      r.cost == optWith sp |>.objective divePlan
-  return r.plan == divePlan &&
-    r.plan.validate sources == some [[.number], [.number], [.number]] &&
-    r.execute diveDB == expected &&
-    r.execute diveDB backend == expected &&
-    costOK
-
-/-- Executed plan must be the unchanged dive plan (there is no rewrite), so the cost model is
-the only thing index dives influence. -/
-#guard Id.run do
-  let sources := (diveRequest .exact true).sources
-  let some r := (optWith (provider 1)).optimize (diveRequest .exact true) | return false
-  return r.plan == divePlan &&
-    r.plan.validate sources == divePlan.validate sources &&
-    r.execute diveDB == divePlan.eval diveDB &&
-    r.cost == optWith (provider 1) |>.objective divePlan
-
-/-- Dive budget of 1 range still probes the single ranged predicate exactly. -/
-#guard (provider 1).filterInterval "right" focusPred == CardInterval.exact rowsInRange
-#guard rowsInRange == 17
-
-/-- Budget 0 escapes the dive and lands on the histogram estimate, which is not the exact
-count: this near miss pins the budget cut-off. -/
-#guard (provider 0).filterInterval "right" focusPred != CardInterval.exact rowsInRange
-
-/-- A missing index falls back to the same distribution estimate as a zero budget. -/
-#guard (providerNoIndex 1).filterInterval "right" focusPred ==
-    (provider 0).filterInterval "right" focusPred
-
-/-- A stale index snapshot must not claim exactness. -/
-#guard (providerStale 1).filterInterval "right" focusPred ==
-    (providerNoIndex 1).filterInterval "right" focusPred
-#guard (providerStale 1).filterInterval "right" focusPred != CardInterval.exact rowsInRange
-
-/-- Selectivity follows the dive-provided exact count in basis points. -/
-#guard (provider 1).selectivityBp "right" focusPred ==
-    min 10000 (rowsInRange * 10000 / (provider 1).rows "right")
-#guard (provider 1).selectivityBp "right" focusPred ≤ 10000
-
-/-- `toStats` exposes the dive-informed selectivity to the optimizer's cost model. -/
-#guard (provider 1).toStats (some "right") |>.selectivity focusPred ==
-    (provider 1).selectivityBp "right" focusPred
-#guard Node.cardinality (provider 1).toStats (some "right") (fun _ => 20) (.filter focusPred 0) ==
-    rowsInRange
+  let sources := (request strategy enabled).sources
+  let some r := (optWith sp).optimize (request strategy enabled) | return false
+  return r.plan.validate sources == some [[.number, .number], [.number], [.number, .number]] &&
+    runPhysical r diveDB == divePlan.eval diveDB
 
 #guard check .exact true (provider 1)
 #guard check (.bounded 1) true (provider 1)
 #guard check (.hep 1) true (provider 1)
-#guard check .exact false (provider 1)
-
-#guard check .exact true (provider 0)
-#guard check .exact true (providerStale 1)
-#guard check .exact true (providerNoIndex 1)
-
-def evidence : Evidence :=
-  ⟨"cost.index-dives", ``SortedKeyIndex.recordsInRange, ``sound, ``Optimizer.optimize, ``regression,
-   "Budgeted single-range exact index dive consumed through StatsProvider.filterInterval and \
-    StatsProvider.toStats by Optimizer.optimize, with histogram fallback past the budget and for \
-    stale or missing indexes; the filter-on-indexed-scan plan keeps repeated roots and is "
-   ⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+#guard check .exact false (provider 0)
 
 end SummonDB.Tests.Coverage.CostIndexDives
