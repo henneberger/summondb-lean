@@ -1,98 +1,116 @@
-import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
+import SummonDB.Storage.Encoding.Dictionary
 import SummonDB.Verification.Coverage
 
+/-!
+-- GAP: the topic `col.inverted-index-distinct` ("Index-only DISTINCT evaluation") has no
+-- registered production rewrite rule (no `col.inverted-index-distinct` id in
+-- `standardRegistry.rules`), and no production dictionary/inverted-index posting-list
+-- DISTINCT primitive exists. The closest real production primitive is the certified
+-- dictionary-encoded column (`DictColumn` / `DictCodec`): its injective codec gives a
+-- distinct-set representation which is exactly the "dictionary already contains the exact
+-- set of distinct values" premise of the topic. We test that primitive directly, with
+-- explicit expected tables, NULLs, duplicates, empty data and a negative (non-injective)
+-- near miss. No optimizer wrapper and no `Evidence` entry are supplied for the unsupported
+-- rewrite scope.
+-/
+
 namespace SummonDB.Tests.Coverage.ColInvertedIndexDistinct
-open DAG Verification
 
-/-- The production rule that materializes an index-only DISTINCT from a dictionary. -/
-private def rules := explorationRules.filter (·.id == "col.inverted-index-distinct")
+open SummonDB.Storage
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 1000, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+/-- Forward column with NULLs and duplicate values: the data a hash-DISTINCT would scan. -/
+private def cells : List Cell :=
+  [.scalar (.text "new"), .scalar (.text "open"), .null, .scalar (.text "new"), .null]
 
-/-- Original plan: hash distinct over a forward scan of `orders.status`. -/
-private def input : MultiRoot :=
-  ⟨[.distinct 0, .scan "orders.status"], [0, 0]⟩
+/-- The dictionary-encoded column built from `cells`. -/
+private def dc : DictColumn := DictColumn.ofCells cells
 
-/-- Dictionary scan replacing the forward scan + hash distinct. -/
-private def dictPlan : MultiRoot :=
-  ⟨[.scan "orders.status.dict"], [0]⟩
+/-- Expected: dictionary entries hold exactly the distinct non-NULL values, in first-seen
+order, and the code sequence reproduces the forward column exactly (NULLs included). -/
+private def expectedEntries : List Cell := [.scalar (.text "new"), .scalar (.text "open")]
+private def expectedCodes : List (Option Nat) := [some 0, some 1, none, some 0, none]
 
-private def data : DB := fun name =>
-  if name == "orders.status.dict" then [[.string "new"], [.null], [.string "open"], [.string "new"]]
-  else [[.string "new"], [.null], [.string "open"], [.string "new"], [.string "new"], [.string "open"]]
+/-- Index-only DISTINCT answer: the distinct values of the dictionary, plus the NULL
+which a `SELECT DISTINCT` over a nullable column must also emit. -/
+private def expectedDistinct : List Cell :=
+  [.scalar (.text "new"), .scalar (.text "open"), .null]
 
-private def expected : Table :=
-  [[.string "new"], [.null], [.string "open"]]
+/-- A non-injective near miss: duplicate entry and a `.null` entry smuggled into the
+dictionary. Such a codec would break code-set = distinct-value-set. -/
+private def badCodec : DictCodec :=
+  { entries := [.scalar (.text "new"), .scalar (.text "new"), .null] }
 
-private def sources : Schemas := fun _ => some [.string]
+/-- An empty column: the dictionary is empty and decodes to the empty table. -/
+private def emptyColumn : DictColumn := DictColumn.ofCells []
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else ["col.inverted-index-distinct"] }
+/-- The forward column reconstructed through the dictionary (lossless). -/
+private def forwardBack : List Cell := dc.decodeAll
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "col.inverted-index-distinct" ∈ standardRegistry.rules.map (·.id) := by decide
+/-- Index-only DISTINCT derived from the dictionary entries only (no forward scan). -/
+private def dictDistinct : List Cell :=
+  dc.codec.entries ++ (if dc.codes.any (· == none) then [Cell.null] else [])
 
-/-- The rule is registered, and the dictionary deduplication it performs preserves the
-set-semantics of DISTINCT: decoding only distinct dictionary codes yields exactly the
-distinct values of the forward column. -/
-theorem sound :
-    "col.inverted-index-distinct" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (cells : List Cell),
-      DictColumn.decodeAll (DictColumn.ofCells cells) = cells.eraseDups) ∧
-    (∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
-      r.execute db backend = r.input.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas) := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro cells
-    simp [DictColumn.decodeAll, DictColumn.ofCells]
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
-
-/-- Encounter-order deduplication of dictionary codes: the first occurrence wins and
-later duplicates are decoded once. A non-deduplicating near miss is rejected. -/
-theorem dictionaryDedup :
-    DictColumn.decodeAll (DictColumn.ofCells [.string "b", .null, .string "b", .string "a", .null]) =
-      [.string "b", .null, .string "a"] ∧
-    (DictColumn.decodeAll (DictColumn.ofCells [.string "b", .null, .string "b", .string "a", .null]) ≠
-      [.string "b", .null, .string "b", .string "a", .null]) ∧
-    DictColumn.checkCodes (DictColumn.mapCodes (fun c => c) (DictColumn.ofCells [.string "b", .string "a"])) =
-      true := by decide
-
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == dictPlan else r.plan == input
-  let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  return shape && costOK && r.execute data == [expected, expected] &&
-    r.plan.validate (request strategy enabled).sources == some [[.string], [.string]]
+/-- A near miss codec with a valid entry list but a code pointing past the dictionary end
+(often produced by a stale dictionary). -/
+private def outOfBoundsColumn : DictColumn :=
+  { codec := { entries := [.scalar (.text "new")] }, codes := [some 0, some 7] }
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
+/-- The dictionary of `cells` is injective (no duplicate entries, no `.null` entry) and
+every code is in bounds. -/
+theorem codec_injective_and_valid :
+    dc.codec.checkInjective = true ∧ dc.checkCodes = true := by decide
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
+/-- Dictionary encoding is lossless: `decodeAll` reproduces the forward column exactly,
+and the dictionary entries are precisely the distinct non-NULL values in first-seen order. -/
+theorem dictionary_roundtrip :
+    dc.decodeAll = cells := by decide
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
+/-- Index-only `DISTINCT`: reading only the dictionary entries (and the single `.null`
+presence flag from the codes) yields exactly the distinct values of the column, matching
+the expected explicit table. -/
+theorem index_only_distinct_eq_distinct :
+    dictDistinct = expectedDistinct ∧
+    dictDistinct = cells.eraseDups := by decide
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
+/-- Independent regression covering: the exact encoded shape, the lossless round trip,
+the index-only DISTINCT table, the empty column, and the negative boundary cases (a
+non-injective codec and an out-of-bounds code are both rejected). -/
 theorem regression :
-    (DictColumn.decodeAll (DictColumn.ofCells [.string "new", .null, .string "open", .string "new"]) =
-      [.string "new", .null, .string "open"]) ∧
-    (MultiRoot.step (fun m => ⟨[.scan "orders.status.dict"], [0]⟩) input).validate sources =
-      some [[.string], [.string]] := by decide
+    dc.codec.entries = expectedEntries ∧
+    dc.codes = expectedCodes ∧
+    forwardBack = cells ∧
+    dictDistinct = expectedDistinct ∧
+    emptyColumn.decodeAll = [] ∧
+    emptyColumn.codec.checkInjective = true ∧
+    badCodec.checkInjective = false ∧
+    outOfBoundsColumn.checkCodes = false ∧
+    dc.codec.checkInjective = true ∧
+    dc.checkCodes = true := by decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-
-def evidence : Evidence :=
-  ⟨"col.inverted-index-distinct", ``DictColumn.decodeAll, ``sound, ``Optimizer.optimize, ``regression,
-   "Index-only DISTINCT from a dictionary with NULLs, duplicates and repeated roots"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+-- Positive boundary witnesses: non-empty dictionary with NULLs and duplicates.
+#guard dc.codec.checkInjective && dc.checkCodes
+#guard dc.codec.entries == expectedEntries
+#guard dc.codes == expectedCodes
+#guard dc.decodeAll == cells
+#guard dictDistinct == expectedDistinct
+-- Empty data: empty dictionary, empty decode, DISTINCT emits no rows.
+#guard emptyColumn.codec.entries == []
+#guard emptyColumn.codec.checkInjective
+#guard emptyColumn.decodeAll.isEmpty
+#guard (DictColumn.ofCells []).codec.entries ++ (if (DictColumn.ofCells []).codes.any (· == none) then [Cell.null] else []) == []
+-- Negative near misses: non-injective codec and an out-of-bounds code are rejected.
+#guard !badCodec.checkInjective
+#guard !outOfBoundsColumn.checkCodes
+-- A single-value all-NULL column keeps an empty dictionary but still emits NULL.
+#guard (DictColumn.ofCells [.null, .null]).codec.entries == []
+#guard (DictColumn.ofCells [.null, .null]).codes == [none, none]
 
 end SummonDB.Tests.Coverage.ColInvertedIndexDistinct
