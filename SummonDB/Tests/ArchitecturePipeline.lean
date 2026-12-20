@@ -64,7 +64,9 @@ private def witnesses : List (String × Graph) :=
    ("filter.trivial", [.filter (.const true) 0, .scan "items"]),
    ("materialize.share", [.union true 0 1, .scan "items", .scan "items"]),
    ("filter.swap", [.filter (.const true) 0, .filter (.const false) 0, .scan "items"]),
-   ("filter.push", q)]
+   ("filter.push", q),
+   ("setop.factor-union", [.union true 0 1, .project [double] 1, .project [double] 1,
+     .scan "items", .scan "right"])]
 
 private def exercises (r : DAG.Rule) : Bool := Id.run do
   let some (_, g) := witnesses.find? (·.1 == r.id) | return false
