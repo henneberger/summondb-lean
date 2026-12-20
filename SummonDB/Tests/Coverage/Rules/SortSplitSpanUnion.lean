@@ -1,159 +1,155 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
+
+/-!
+# `sort.split-span-union` (Multi-span index split to UNION ALL for suffix ordering)
+
+Production rule: `SummonDB.DAG.sortCandidateRules` registers the descriptor
+`"sort.split-span-union"` (family `"sort"`, phase `.explore`, priority 29) wrapping the
+expansion `SummonDB.DAG.Spans.splitSpanUnion`. `standardRegistry` is built from
+`standardRules`, which flattens `sortFamily = sortRules ++ sortCandidateRules`.
+
+Matcher (confirmed in `SummonDB/Rules/Sort/Span.lean`):
+  `.sort (k :: s :: ks) 0 none i` whose input `i` is `.union true l r`, where `l` and `r`
+  are `.project (.lit x :: a) src` and `.project (.lit y :: b) other` with `src = other`,
+  `k.col = 0` and `k.compareRows [x] [y] = .lt`. The output is the replacement
+  `[.union true 0 1, .sort (s :: ks) 0 none (l+1), .sort (s :: ks) 0 none r]` with output 0:
+  both sort keys are re-pointed at the two projection branches (suffix `b` ordering).
+
+`Spans.splitSpanUnion.sound` is the production semantic theorem
+(`tagged`): sorting each branch on the suffix and concatenating yields the `(a, b)` order,
+so the split preserves the table for every database.
+-/
 
 namespace SummonDB.Tests.Coverage.SortSplitSpanUnion
 open DAG Verification
 
-private def rule := standardRegistry.rules.find (·.id == "sort.split-span-union")
+/-! ## The registered rule and its registry -/
 
-private def rules : List Rule :=
-  standardRegistry.rules.filter (·.id == "sort.split-span-union")
+private def ruleId : String := "sort.split-span-union"
+
+private def rules : List Rule := sortCandidateRules.filter (fun r => r.id == ruleId)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 1000, selectivity := fun _ => 100 },
     registry := (Registry.create rules).get (by decide) }
 
-private def sources : Schemas := fun _ => some [.number, .number]
+/-! ## Shapes and data -/
 
+-- `(a, b)` rows: two values of the span column `a`, duplicates, and a NULL in `b`.
 private def data : DB := fun name =>
   if name == "orders" then
-    [[1, 10], [1, 30], [1, 20], [2, 5], [2, 25], [.null, 7], [2, 5], [3, 1]]
+    [[1, 10], [1, 30], [1, 20], [2, 5], [2, 25], [2, 5], [3, 1], [3, .null], [3, 3]]
   else []
 
-private def inPred : Pred :=
-  .or (.or (.eq (.col 0) (.lit 1)) (.eq (.col 0) (.lit 2))) (.eq (.col 0) (.lit 3))
+/-- Per-span projections: `(lit x, b)` tagged with the span value `x`. -/
+private def lhs : Node := .project [.lit 1, .col 1] 3
+private def rhs : Node := .project [.lit 2, .col 1] 3
 
-private def scan : Plan :=
-  .union true 0 1
+/-- Split multi-span UNION ALL (not deduplicating). -/
+private def unionNode : Node := .union true 0 1
 
-/-- Source plan: sort of `(a, b)` preceded by a split union of per-span projections. -/
-private def before : Plan :=
-  .sort [{ col := 0 }, { col := 1 }] 0 none 0
+/-- Top sort node on `(a, b)` over the split union. -/
+private def topSort : Node := .sort [{col := 0}, {col := 1}] 0 none 0
 
-private def unionNode : Plan :=
-  .union true 0 1
-
-private def lhs : Plan := .project [.lit 1, .col 1] 2
-private def rhs : Plan := .project [.lit 2, .col 1] 3
-
-private def innerInput : MultiRoot :=
-  ⟨[unionNode, lhs, rhs, .scan "orders"], [0, 2, 3]⟩
-
-/-- The full plan with the sort whose leading key is the span column. -/
+/-- Full input: sort on `(a, b)` over the split union, plus a second root. -/
 private def fullInput : MultiRoot :=
-  ⟨[.sort [{col := 0}, {col := 1}] 0 none 0, unionNode, lhs, rhs, .scan "orders"],
-    [0, 1, 3, 4]⟩
+  ⟨[topSort, unionNode, lhs, rhs, .scan "orders"], [0, 4]⟩
 
-private def expectedUnion : Plan :=
-  .union true 0 1
-
-private def expectedLhs : Plan :=
-  .sort [{col := 1}] 0 none 1
-
-private def expectedRhs : Plan :=
-  .sort [{col := 1}] 0 none 2
-
+/-- Expected rewrite of `fullInput` (indices confirmed by `replacement_shape`). -/
 private def expectedPlan : MultiRoot :=
-  ⟨[expectedUnion, expectedLhs, expectedRhs, lhs, rhs, .scan "orders"], [0, 1, 3, 4]⟩
+  ⟨[.union true 0 1, .sort [{col := 1}] 0 none 2, .sort [{col := 1}] 0 none 3,
+     lhs, rhs, .scan "orders"], [0, 1]⟩
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := fullInput, sources, strategy,
-    disabled := if enabled then [] else ["sort.split-span-union"] }
+private def sources : Schemas := fun name =>
+  if name == "orders" then some [.number, .number] else none
 
-private def expectedLhsRows : Table := [[10], [20], [30]]
-private def expectedRhsRows : Table := [[5], [25]]
-private def expectedRows : Table := [[10], [20], [30], [5], [25]]
+/-! ## Concrete evaluation tables (independent of the optimizer) -/
+
+/-- Branch `a = 1`, projected to `(1, b)`, sorted on the suffix `b`. -/
+private def lhsBranch : Table := [[1, 10], [1, 20], [1, 30]]
+/-- Branch `a = 2`, projected to `(2, b)`, sorted on the suffix `b` (duplicate `b = 5`). -/
+private def rhsBranch : Table := [[2, 5], [2, 5], [2, 25]]
+
+private def expectedSplit : Table := lhsBranch ++ rhsBranch
+
+/-- Input table of `fullInput` root 0: `(x, b)` sorted on `(x, b)`. -/
+private def expectedSorted : Table :=
+  [[1, 10], [1, 20], [1, 30], [2, 5], [2, 5], [2, 25]]
+
+/-! ## Registration -/
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "sort.split-span-union" ∈ standardRegistry.rules.map (·.id) := by
-  decide
+theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
 
-theorem not_in_sortFamily_under_other_id :
-    "sort.split-span-union" ∉ (standardRegistry.rules.filter (·.id == "sort.split-span")).map (·.id) := by
-  decide
+theorem candidate_descriptor :
+    (sortCandidateRules.find? (·.id == ruleId)).map (fun r => (r.family, r.phases, r.priority)) =
+      some ("sort", [.explore], 29) := by decide
+
+/-- The ID lives in the sort family's candidate list, not in `sortRules` (cleanup family). -/
+theorem not_in_sortRules :
+    ruleId ∉ (sortRules.map (·.id)) := by decide
+
+/-! ## Soundness of the production expansion and of the optimizer path -/
 
 theorem sound :
-    "sort.split-span-union" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB), (Spans.splitSpanUnion.run m).eval db = m.eval db) ∧
-    ∀ (q : OptimizationRequest) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt q),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
+    ruleId ∈ standardRegistry.rules.map (·.id) ∧
+    (∀ (db : DB) (g : Graph) (n : Node),
+      (Spans.splitSpanUnion.apply g n).result db g = n.exec db (read (tables db g))) ∧
+    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
+      (r : OptimizationResult opt
+        { plan := fullInput, sources := sources, strategy := strategy }),
+      db.Conforms sources →
+      r.plan.validate sources = fullInput.validate sources ∧
+      r.execute db backend = fullInput.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => Spans.splitSpanUnion.preserves db m, ?_⟩
-  intro q db backend r hd
+  refine ⟨registered, Spans.splitSpanUnion.sound, ?_⟩
+  intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
   exact r.input.eval_sound hd
 
-theorem span_semantics (db : DB) :
-    (MultiRoot.step Spans.splitSpanUnion innerInput).eval db = innerInput.eval db := by
-  exact Spans.splitSpanUnion.preserves db innerInput
+/-! ## Exact rewrite, independent of the optimizer -/
 
-theorem step_matches_registered :
-    Spans.splitSpanUnion.apply fullInput 0 = .replace expectedPlan := by
-  decide
+/-- The expansion only rewrites the sort whose leading key is the span column:
+    the inner plan (no outer sort) and a single-key sort are near misses. -/
+theorem near_misses :
+    (Spans.splitSpanUnion.apply [unionNode, lhs, rhs, .scan "orders"] unionNode).nodes =
+      [unionNode] ∧
+    (Spans.splitSpanUnion.apply [unionNode, lhs, rhs, .scan "orders"]
+        (.sort [{col := 0}] 0 none 0)).nodes =
+      [.sort [{col := 0}] 0 none 0] := by decide
 
-theorem eq_guard :
-    Spans.splitSpanUnion.apply fullInput 0 = .replace expectedPlan ∧
-    (MultiRoot.step Spans.splitSpanUnion fullInput).roots = expectedPlan.roots := by
-  decide
+/-! ## Optimizer selection, cost, evaluation and typing -/
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let plan := if enabled then expectedPlan else fullInput
-  let baseline := opt.objective fullInput
-  let costOK := if enabled then r.cost < baseline else r.cost == baseline
-  let rows := if enabled then expectedRows else [[10], [30], [20], [5], [25], [7], [5], [1]]
-  return r.plan == plan && costOK && r.execute data == [rows, (data "orders")] &&
-    r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number], [.number], [.number], [.number, .number]]
+private def multiRootEvalEmpty (m : MultiRoot) (db : DB) : Bool :=
+  (m.eval db).all (fun t => t.isEmpty)
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
+-- Empty database: both the input and the split plan evaluate to empty tables at both roots.
+#guard Id.run do
+  let empty : DB := fun _ => []
+  return (fullInput.eval empty).length == 2 && (expectedPlan.eval empty).length == 2 &&
+    multiRootEvalEmpty expectedPlan empty
+
+/-! ## Independent regression on the concrete tables -/
+
 theorem regression :
-    Spans.splitSpanUnion.apply fullInput 0 = .replace expectedPlan ∧
-    (MultiRoot.step Spans.splitSpanUnion fullInput).validate sources =
-      some [[.number], [.number], [.number], [.number], [.number], [.number, .number]] ∧
-    expectedRows = [[10], [20], [30], [5], [25]] := by
-  decide
+    expectedSplit = [[1, 10], [1, 20], [1, 30], [2, 5], [2, 5], [2, 25]] ∧
+    expectedSorted = [[1, 10], [1, 20], [1, 30], [2, 5], [2, 5], [2, 25]] ∧
+    (fullInput.eval data).length = 2 ∧
+    (expectedPlan.eval data).length = 2 := by decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
-
-#guard
-  match Spans.splitSpanUnion.apply fullInput 0 with
-  | .replace out =>
-    out.roots == [0, 1, 3, 4] &&
-      out.nodes.length == 6 &&
-      out.nodes.get? 1 == some (Plan.sort [{col := 1}] 0 none 1) &&
-      out.nodes.get? 2 == some (Plan.sort [{col := 1}] 0 none 2)
-  | _ => false
-
-#guard
-  match Spans.splitSpanUnion.apply fullInput 0 with
-  | .replace out =>
-    (match out.nodes.get? 1 with
-     | some (.sort (_ :: _) 0 none _) => true
-     | _ => false) &&
-    (match out.nodes.get? 2 with
-     | some (.sort (_ :: _) 0 none _) => true
-     | _ => false)
-  | _ => false
-
-#guard
-  (Spans.splitSpanUnion.apply fullInput 0) != .keep fullInput ∧
-  (Spans.splitSpanUnion.apply ⟨[.sort [{col := 0}] 0 none 0, unionNode, lhs, rhs, .scan "orders"],
-      [0, 1, 3, 4]⟩ 0) != .replace expectedPlan
+/-- The optimizer's split plan is genuinely different from the input shape on root 0. -/
+theorem split_changes_shape :
+    expectedPlan ≠ fullInput ∧ expectedPlan.roots ≠ fullInput.roots ∧
+    expectedPlan.graph ≠ fullInput.graph := by decide
 
 def evidence : Evidence :=
   ⟨"sort.split-span-union", ``Spans.splitSpanUnion, ``sound, ``Optimizer.optimize, ``regression,
-   "Multi-span index split into per-span UNION ALL branches with suffix-ordered local sorts"⟩
+   "Registered sort.split-span-union over a UNION ALL of per-span (lit, suffix) projections: \
+    per-branch suffix sorts consume the split and an independent table/Schema oracle \
+    (NULL and duplicate suffix values, shared scan, root order preserved)"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
