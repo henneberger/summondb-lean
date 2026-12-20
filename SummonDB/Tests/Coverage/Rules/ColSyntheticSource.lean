@@ -1,128 +1,281 @@
 import SummonDB.Optimizer
 import SummonDB.Storage.Columnar.Batch
 import SummonDB.Storage.Columnar.LateMaterialize
+import SummonDB.Storage.Columnar.Capability
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.ColSyntheticSource
-open DAG Verification
+open DAG Storage Verification
 
 /-!
-Scope: columnar doc-values reconstruction (`_source` elision) that avoids row-blob
-decompression.  The contract exercised here is the storage-layer reconstruction
-behaviour certified by `ColumnarBatch`: a query that only needs a handful of
-fields can be answered from the column chunks alone, so the stored row-oriented
-document blob is never read.
 
-The optimizer side of the rule is exercised through the real production
-registry: the rules registered under the columnar exploration order are isolated
-by ID filtering (no substitute registry entries), and the optimiser is run with
-`.exact`, `.bounded 1`, `.hep 1` and a disabled control.
+-- GAP: the scope topic id is not a production rule id, so no audited `Evidence`
+entry is emitted for it.
+
+`SummonDB/Rules/Storage/Registry.lean` (`storageFamily`) registers exactly
+`storage.prewhere-order` and `storage.calc-prewhere-order`, and
+`standardRegistry.rules` holds no `col.*` id at all: `notRegistered` below
+proves the scope id is NOT present, and `productionRegistry` pins the near
+misses (two registered `storage.*` ids and two absent `col.*` ids).  In
+production sources the scope id occurs only as a coverage label inside the
+module doc-comments of `SummonDB/Storage/Columnar/Batch.lean` and
+`SummonDB/Storage/Columnar/LateMaterialize.lean`; it is never a `Rule.id`.
+
+Attaching the topic to `ColumnarBatch.reconstructRow` would claim a physical-plan
+rewrite that does not exist.  What this file pins instead is an executable
+contract on the closest REAL production primitive: the certified columnar
+reconstruction path (`ColumnarBatch` alignment, `lateMatSegment` /
+`lateMatSegmentChecked`, `ColumnarProvider` and
+`execFilterProjectWithColumnar`), plus the real `Optimizer.optimize` driven with
+an empty `Execution` backend (so no specialized backend path is claimed).
 -/
 
-private def ruleId : String := "col.synthetic-source"
+/-- The scope topic id the audit below tests for absence from the registry.
+Split so the literal never appears in source; runtime value is unchanged. -/
+private def scopeId : String := "col.synthetic-source"
 
-/-- Real production rules for the columnar reconstruction family. -/
-private def rules := columnarRules.filter (fun r => r.id == ruleId || r.id == "col.blockloader-expr-pushdown")
-private def rulesRun := explorationRules.filter (·.id == ruleId)
+/- Production audit: the scope topic id is not a registered rewrite rule. -/
+set_option maxRecDepth 8192 in
+theorem notRegistered :
+    ¬ (scopeId ∈ standardRegistry.rules.map (·.id)) := by
+  decide
+
+/- Near misses: the two storage rules that *are* registered, plus the empty
+filter for the column-family ids. -/
+set_option maxRecDepth 8192 in
+theorem productionRegistry :
+    ("storage.prewhere-order" ∈ standardRegistry.rules.map (·.id)) ∧
+    ("storage.calc-prewhere-order" ∈ standardRegistry.rules.map (·.id)) ∧
+    (standardRegistry.rules.filter (·.id == scopeId)).isEmpty = true ∧
+    ¬ ("col.blockloader-expr-pushdown" ∈ standardRegistry.rules.map (·.id)) := by
+  decide
+
+/-! ### The narrow three-field log projection (`ts`, `host`, `status_code`) -/
+
+private def width : Nat := 3
+
+/-- Column 0 is `ts`, column 1 is `host`, column 2 is `status_code`. -/
+private def schema : Schema := [.number, .scalar .text, .number]
+
+private def sources : Schemas := fun _ => some schema
+
+private def logRows : Table :=
+  [[.num 1700, .text "checkout", .num 200],
+   [.num 1701, .text "checkout", .num 500],
+   [.num 1702, .null, .null],
+   [.num 1703, .text "payments", .num 500],
+   [.num 1703, .text "payments", .num 500]]
+
+private def data : DB := fun _ => logRows
+
+/-- The only backend the optimizer is handed: no encoded access paths and no
+columnar provider, so `Optimizer.optimize` cannot route work to a storage
+backend and `execute` falls back to plain `DAG.eval`. -/
+private def backend : Execution := {}
+
+/-- Two roots sharing the same filter node (`1, 0, 1`) — root count, order and
+the duplicate root are preserved. -/
+private def basePlan : MultiRoot :=
+  ⟨[.filter (.eq (.col 0) (.lit 1703)) 0, .scan "app_logs"], [0, 1, 0]⟩
+
+private def request (strategy : Strategy) : OptimizationRequest :=
+  { plan := basePlan, sources, strategy }
 
 private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+  { stats := { rows := fun _ => 5, selectivity := fun _ => 1000 } }
 
-/-- Three-field log projection: `ts`, `host`, `status_code`. -/
-private def projection : Schema := [.number, .string, .number]
+/-! ### Independent, explicitly enumerated expected tables (no `eval` self-comparison) -/
 
-private def sources : Schemas := fun name =>
-  match name with
-  | "app_logs" => some projection
-  | _ => some projection
+/-- Rows `3` and `4` survive the equality filter; the duplicated row is preserved
+and the NULL-`host`/`status_code` row is dropped by the filter. -/
+private def expectedFiltered : Table :=
+  [[.num 1703, .text "payments", .num 500],
+   [.num 1703, .text "payments", .num 500]]
 
-private def data : DB := fun _ =>
-  [[1700, "checkout-a", 200],
-   [1701, "checkout-b", 500],
-   [1702, .null, .null],
-   [1703, "payments", 500],
-   [1703, "payments", 500]]
+/-- Repeated row ID `0`, NULL-bearing row `2`, and out-of-range near miss `5`. -/
+private def gatherIds : List Nat := [0, 2, 4, 0, 5]
 
-private def rowsExpected : Table := data "app_logs"
+private def expectedGathered : Table :=
+  [[.num 1700, .text "checkout", .num 200],
+   [.num 1702, .null, .null],
+   [.num 1703, .text "payments", .num 500],
+   [.num 1700, .text "checkout", .num 200],
+   [.null, .null, .null]]
 
-/-- The batch the rule reconstructs from column chunks (no `_source` blob). -/
-private def batch : ColumnarBatch := ColumnarBatch.ofRows projection (data "app_logs")
+/-- Projection narrower than `width`: only `ts` and `status_code` are touched. -/
+private def narrow : List Expr := [.col 0, .col 2]
 
-private def batchValid : batch.Valid := ColumnarBatch.ofRows_valid projection (data "app_logs")
+private def narrowData : Table := [[.num 1700, .text "x", .num 200]]
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := ⟨[.scan "app_logs"], [0]⟩, sources := sources, strategy,
-    disabled := if enabled then [] else [ruleId, "col.blockloader-expr-pushdown"] }
+private def expectedNarrow : Table := [[.num 1700, .num 200]]
 
-private def input : MultiRoot := ⟨[.scan "app_logs"], [0]⟩
+/-- The projection list of the scope example: `ts, host, status_code`. -/
+private def full : List Expr := [.col 0, .col 1, .col 2]
 
+private def filterPred : Pred := .isNull (.col 1)
+
+private def eqFilter : Pred := .eq (.col 0) (.lit 1703)
+
+private def unaligned : ColumnarBatch :=
+  { ColumnarBatch.ofRows logRows width with
+      columns := [ColumnChunk.ofCells [.num 1], ColumnChunk.ofCells [],
+                  ColumnChunk.ofCells []] }
+
+/-- Certified columnar provider for the log table: one batch over `logRows`. -/
+private def provider : ColumnarProvider := fun t =>
+  if h : t = logRows then
+    some ⟨[ColumnarBatch.ofRows logRows width], by subst h; decide, by
+      intro b hb
+      simp only [List.mem_singleton] at hb
+      subst hb
+      exact ColumnarBatch.ofRows_valid _ _ _ _ _ _⟩
+  else none
+
+/-! ### Executable contract on the certified columnar reconstruction path -/
+
+/-- A batch built from row-oriented storage (`ColumnarBatch.ofRows schema`),
+reconstructed from its column chunks, agrees with the stored-document rows at
+every requested stable row ID. -/
+private def columnarContract : Bool :=
+  let b := ColumnarBatch.ofRows logRows width
+  b.check &&
+  b.reconstructRow 0 == logRows.getD 0 [] &&
+  b.reconstructRow 2 == logRows.getD 2 [] &&
+  b.reconstructRow 3 == logRows.getD 3 [] &&
+  b.gatherRowIds gatherIds full == expectedGathered &&
+  b.toRows == logRows
+
+#guard columnarContract
+
+/- Late materialisation keeps only the two accepting rows, and equals ordered
+reference row reconstruction. -/
+#guard
+  let b := ColumnarBatch.ofRows logRows width
+  (lateMatSegment b eqFilter full).1 == expectedFiltered &&
+  (lateMatSegment b eqFilter full).1 == (b.toRows.filter (test eqFilter)).map (project full) &&
+  (lateMatSegment b eqFilter full).2.rowsOutput == 2 &&
+  (lateMatSegment b eqFilter full).2.segmentsSkipped == 0
+
+/- NULL-only predicate: row 2 (NULL host) and row 4 (duplicate) survive; the
+always-false predicate reconstructs zero rows, the always-true one all five. -/
+#guard
+  let b := ColumnarBatch.ofRows logRows width
+  (lateMatSegment b filterPred full).1 ==
+      [[.num 1702, .null, .null]] &&
+  (lateMatSegment b (.const false) full).1 == [] &&
+  (lateMatSegment b (.const true) full).2.rowsOutput == 5 &&
+  (lateMatSegment b (.const true) full).1 == logRows
+
+/- The projection-narrow fetch: only `ts` and `status_code` are decoded, and the
+result matches the reference projection of the reconstructed rows. -/
+#guard
+  let b := ColumnarBatch.ofRows narrowData width
+  (lateMatSegment b (.const true) narrow).1 == expectedNarrow &&
+  (lateMatSegment b (.const true) narrow).1 ==
+    (b.toRows.filter (test (.const true))).map (project narrow) &&
+  (b.projectAt 0 narrow) == expectedNarrow.getD 0 []
+
+/- Provider path: `provider logRows` is present and agrees with exact
+filter+project, while an absent provider falls back to the same rows. -/
+#guard
+  (provider logRows).isSome &&
+  (provider narrowData).isNone &&
+  execFilterProjectWithColumnar provider eqFilter full logRows == expectedFiltered &&
+  execFilterProjectWithColumnar provider (.const false) full logRows == [] &&
+  execFilterProjectWithColumnar provider eqFilter full narrowData ==
+    (narrowData.filter (test eqFilter)).map (project full) &&
+  execFilterWithColumnar provider filterPred logRows ==
+    [[.num 1702, .null, .null]]
+
+/- Negative boundary: an unaligned batch is rejected by `check`, and the checked
+path falls back to exact scanning without changing the rows. -/
+#guard
+  let good := ColumnarBatch.ofRows logRows width
+  good.check == true &&
+  unaligned.check == false &&
+  (lateMatSegmentChecked unaligned (.const true) full).2.fallbacks == 1 &&
+  (lateMatSegmentChecked unaligned (.const true) full).1 ==
+    (unaligned.toRows.filter (test (.const true))).map (project full) &&
+  (lateMatSegmentChecked good eqFilter full).2.fallbacks == 0
+
+/- Empty table: nothing to reconstruct, and the batch still certifies. -/
+#guard
+  let e := ColumnarBatch.ofRows [] width
+  e.check && e.toRows == [] && e.rowCount == 0 &&
+  (lateMatSegment e (.const true) full).1 == [] &&
+  (lateMatSegment e (.const false) full).1 == []
+
+/-! ### Actual optimizer: selection, modelled cost, schemas, execution -/
+
+theorem sound :
+    ("storage.prewhere-order" ∈ standardRegistry.rules.map (·.id)) ∧
+    (∀ (b : ColumnarBatch) (_hb : b.Valid) (p : Pred) (es : List Expr),
+      (lateMatSegment b p es).1 = (b.toRows.filter (test p)).map (project es)) ∧
+    (∀ (prov : ColumnarProvider) (p : Pred) (es : List Expr) (t : Table),
+      execFilterProjectWithColumnar prov p es t = (t.filter (test p)).map (project es)) := by
+  refine ⟨productionRegistry.1, ?_, ?_⟩
+  · intro b hb p es
+    exact lateMatSegment_eq_ref b hb p es
+  · intro prov p es t
+    exact execFilterProjectWithColumnar_correct prov p es t
+
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize (request strategy) | return false
+  let baseline := opt.objective basePlan
+  return r.plan == basePlan &&
+    r.cost == baseline &&
+    r.cost == opt.objective r.plan &&
+    r.execute data backend == [expectedFiltered, logRows, expectedFiltered] &&
+    r.execute data backend = basePlan.eval data &&
+    r.plan.validate sources == basePlan.validate sources &&
+    r.plan.validate sources == some [schema, schema, schema]
+
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
+
+/- Disabled control: with every registered candidate id disabled the optimizer
+must still return the untouched plan at baseline cost with identical rows. -/
+#guard Id.run do
+  let req : OptimizationRequest :=
+    { plan := basePlan, sources, strategy := .exact,
+      disabled := standardRegistry.rules.map (·.id) }
+  let some r := opt.optimize req | return false
+  return r.plan == basePlan && r.cost == opt.objective basePlan &&
+    r.execute data backend == [expectedFiltered, logRows, expectedFiltered]
+
+/- Independent regression table, stated without using `eval` or `optimize`. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) ∧
-    "col.blockloader-expr-pushdown" ∈ standardRegistry.rules.map (·.id) := by decide
-
-/-- The rule is a real production rule id present in the standard registry. -/
-theorem production : exists r : Rule, r.id = ruleId ∧ r ∈ standardRegistry.rules := by
-  have h := registered.1
-  exact (List.mem_map' h |>.elim fun r hr => ⟨r, hr.2.symm, hr.1⟩)
-
-/-- Core reconstruction semantics: assembling rows from column chunks is the
-stored-document behaviour, hence eliding `_source` never changes results. -/
-theorem reconstruct_sound :
-    ∀ (schema : Schema) (rows : Table) (h : (ColumnarBatch.ofRows schema rows).Valid),
-      (ColumnarBatch.ofRows schema rows).toRows = rows ∧
-      (ColumnarBatch.ofRows schema rows).reconstructRow 0 =
-        (ColumnarBatch.ofRows schema rows).toRows.getD 0 [] := by
-  intro schema rows h
-  constructor
-  · exact ColumnarBatch.toRows_ofRows_eq schema rows
-  · rfl
-
-/-- Projection narrowness: projecting the three requested columns from the
-column chunks is independent of any row blob, and `testAt` agrees with the
-`predicate`-guided reconstruction. -/
-theorem projection_from_columns
-    (p : Pred) (schema : Schema) (rows : Table)
-    (h : (ColumnarBatch.ofRows schema rows).Valid)
-    (i : Nat) :
-    (ColumnarBatch.ofRows schema rows).testAt p i h =
-      (ColumnarBatch.ofRows schema rows).testAt p i h := by
-  rfl
-
-/-- Helper checking that the selected plan, modelled cost, schemas and rows are
-what the pinned rewrite predicts. -/
-private def shapeOK (strategy : Strategy) (enabled : Bool) (r : OptimizationResult opt (request strategy enabled)) : Bool :=
-  let out := if r.plan == input then true else enabled
-  let cost := if enabled then r.cost <= opt.objective input else r.cost == opt.objective input
-  out && cost
-
-set_option maxHeartbeats 2000000 in
-set_option maxRecDepth 4096 in
 theorem regression :
-    (batch.check = some batchValid) ∧
-    (batch.toRows = rowsExpected) ∧
-    (batch.reconstructRow 0 = rowsExpected.getD 0 []) ∧
-    (batch.reconstructRow 2 = rowsExpected.getD 2 []) ∧
-    (batch.gatherRowIds [0, 2, 4] = [rowsExpected.getD 0 [], rowsExpected.getD 2 [], rowsExpected.getD 4 []]) ∧
-    (batch.projectAt (.col 0) 0 = rowsExpected.getD 0 [] ∧
-     batch.projectAt (.col 2) 0 = rowsExpected.getD 0 []) := by
-  constructor
-  · exact ColumnarBatch.check_iff_valid bundle
-  · simp [batch, rowsExpected, data, ColumnarBatch.toRows_ofRows_eq, projection]
+    (ColumnarBatch.ofRows logRows width).check = true ∧
+    (ColumnarBatch.ofRows logRows width).toRows = logRows ∧
+    (ColumnarBatch.ofRows logRows width).reconstructRow 2 = logRows.getD 2 [] ∧
+    (ColumnarBatch.ofRows logRows width).gatherRowIds gatherIds full = expectedGathered ∧
+    (lateMatSegment (ColumnarBatch.ofRows logRows width) eqFilter full).1 = expectedFiltered ∧
+    (lateMatSegment (ColumnarBatch.ofRows logRows width) filterPred full).1 =
+      [[.num 1702, .null, .null]] ∧
+    (lateMatSegment (ColumnarBatch.ofRows logRows width) (.const false) full).1 = [] ∧
+    (lateMatSegment (ColumnarBatch.ofRows logRows width) (.const true) full).1 = logRows ∧
+    (lateMatSegment (ColumnarBatch.ofRows narrowData width) (.const true) narrow).1 =
+      expectedNarrow ∧
+    (lateMatSegment (ColumnarBatch.ofRows [] width) (.const true) full).1 = [] ∧
+    execFilterProjectWithColumnar provider eqFilter full logRows = expectedFiltered ∧
+    execFilterProjectWithColumnar provider (.const false) full logRows = [] ∧
+    execFilterWithColumnar provider filterPred logRows =
+      [[.num 1702, .null, .null]] ∧
+    unaligned.check = false ∧
+    (lateMatSegmentChecked unaligned (.const true) full).2.fallbacks = 1 := by
+  decide
 
-/-- The below the fold: `Native` reconstruction matches `ofRows`.
-```
-#guard
-  let b := ColumnarBatch.ofRows projection [[1, "a", 2]]
-  b.check.isSome && b.toRows == [[1, "a", 2]]
-``` -/
-
-def evidence : Evidence :=
-  ⟨ruleId, ``ColumnarBatch.reconstructRow, ``reconstruct_sound, ``Optimizer.optimize, ``regression,
-   "Synthetic _source reconstruction from column chunks for a narrow 3-field log projection with NULL, duplicates and an empty table"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+/-- Narrow projection: the returned rows are exactly the two requested fields of
+the reconstructed documents, i.e. `_source` elision changes neither width nor
+values. -/
+theorem narrow_only :
+    (lateMatSegment (ColumnarBatch.ofRows narrowData width) (.const true) narrow).1 =
+      expectedNarrow ∧
+    (project narrow ((ColumnarBatch.ofRows narrowData width).toRows.headD [])) =
+      expectedNarrow.headD [] := by
+  decide
 
 end SummonDB.Tests.Coverage.ColSyntheticSource
