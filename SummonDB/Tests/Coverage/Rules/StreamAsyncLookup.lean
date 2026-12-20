@@ -1,136 +1,150 @@
-import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
+import SummonDB.Stream.Maintenance
 import SummonDB.Verification.Coverage
 
+/-!
+## `stream.async-lookup` — async lookup joins
+
+-- GAP: there is no registered rewrite rule with id `stream.async-lookup`, and no
+-- physical lookup operator with async/cache configuration in this repository
+-- (`DAG.Node` has no lookup constructor, `LookupPlan`/`lookupAsync`/`lookupCached`
+-- do not exist).  No `Evidence` entry is emitted.
+
+The closest real production primitive is `SummonDB.Stream.asyncProbe` /
+`SummonDB.Stream.Maintenance.probe`: an async lookup join that splits the probe
+side at `batchSize`, launches the first half as a `Task` and keeps the rest in
+flight on the caller.  The contract that actually matters is that the concurrent
+split is *unobservable*: `Maintenance.asyncProbe_eq` proves it recomputes exactly
+`EquiIndex.probeInner spec l`, i.e. the same rows in the same order as the
+synchronous nested-loop join.
+-/
+
 namespace SummonDB.Tests.Coverage.StreamAsyncLookup
-open DAG Verification
 
-private def ruleId : String := "stream.async-lookup"
+open SummonDB SummonDB.Stream SummonDB.Physical SummonDB.Verification
 
-private def rules := streamRules.filter (·.id == ruleId)
+/-! ### Fixtures: orders probing a dimension, with NULL and duplicate keys -/
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+/-- Probe side: `[orderId]` with a NULL key and a duplicate key. -/
+private def orders : Table :=
+  [[1], [.null], [2], [2], [7]]
 
-private def lookup : Operator :=
-  .lookup { table := "customers", key := .col 0, fetch := [.col 1, .col 2],
-            async := .sync, cache := .none }
+/-- Dimension side indexed on column 0. -/
+private def dimRows : Table :=
+  [[1], [2], [2], [3], [.null]]
 
-private def probe : Operator := .scan "orders"
+/-- The equi-join spec extracted from `orders.id = dim.id` (left width 1). -/
+private def spec : EquiJoinSpec := extractEquiSpec 1 (.eq (.col 0) (.col 1))
 
-private def input : MultiRoot := ⟨[lookup, probe], [0, 1, 0]⟩
+/-- The lookup structure used by `Maintenance.probe`. -/
+private def lookup : Lookup := Lookup.build [0] dimRows
 
-private def tuned : LookupPlan :=
-  { table := "customers", key := .col 0, fetch := [.col 1, .col 2],
-    async := .async { capacity := 200, timeout := 30, outputMode := .allowUnordered },
-    cache := .partial { maxRows := 100000, expireAfterWrite := 600 } }
+/-- Synchronous reference: plain nested-loop inner join. -/
+private def reference : Table := joinRows .inner (.eq (.col 0) (.col 1)) orders dimRows
 
-private def rewritten : Operator := .lookup tuned
-
-private def pushed : MultiRoot := ⟨[rewritten, probe], [0, 1, 0]⟩
-
-private def sources : Schemas := fun name =>
-  if name == "orders" then some [.number, .number] else some [.number, .string, .string]
-
-private def data : DB := fun name =>
-  if name == "orders" then [[1, 10], [.null, 11], [2, 12], [2, 13], [3, 14]]
-  else [[1, "gold", "a"], [2, "silver", "b"], [.null, "none", "c"]]
-
-private def expectedRows : Table :=
-  [[1, 10, "gold", "a"], [2, 12, "silver", "b"], [2, 13, "silver", "b"], [3, 14, .null, .null]]
-
+/-- Explicit expected result; NULL keys never match, duplicates fan out in index order. -/
 private def expected : Table :=
-  [expectedRows, data "orders", expectedRows]
+  [[1, 1], [2, 2], [2, 2], [2, 2], [2, 2]]
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources := sources, strategy,
-    disabled := if enabled then [] else [ruleId] }
+-- The fixture really does exercise NULL and duplicate keys.
+#guard orders.count [.null] == 1
+#guard dimRows.count [2] == 2
+#guard expected.length == 5
+#guard expected.all (fun r => r.head? == some (.num 2) ∨ r.head? == some (.num 1))
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
+/-! ### Positive contract: the async split equals the synchronous probe -/
 
-theorem rule_mem : ruleId ∈ streamRules.map (·.id) := by decide
+theorem async_split_is_exact :
+    Maintenance.asyncProbe lookup spec orders 2 = lookup.index.probeInner spec orders :=
+  Maintenance.asyncProbe_eq lookup spec orders 2
 
-theorem lookup_plan_contract :
-    ("stream.async-lookup" ∈ standardRegistry.rules.map (·.id)) ∧
-    (∀ (m : MultiRoot) (db : DB), (asyncLookup.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources =
-        input.validate (request strategy true).sources ∧
-      r.execute db backend = input.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => asyncLookup.preserves db m, ?_⟩
-  intro strategy db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+/-- The async probe reproduces the exact synchronous nested-loop join, in order. -/
+theorem async_lookup_matches_join :
+    Maintenance.asyncProbe lookup spec orders 2 = expected ∧
+    lookup.index.probeInner spec orders = expected := by
+  have hspec : spec.leftWidth = 1 ∧ spec.rightCols = [0] := by decide
+  have heq : lookup.index.probeInner spec orders = reference :=
+    lookup.index.probeInner_extract_eq_joinRows 1 (.eq (.col 0) (.col 1)) orders dimRows
+      rfl lookup.valid (by intro a ha; simp [orders] at ha; rcases ha with rfl | rfl | rfl | rfl <;> rfl)
+  have href : reference = expected := by decide
+  refine ⟨?_, by rw [heq]; exact href⟩
+  rw [Maintenance.asyncProbe_eq]; rw [heq]; exact href
 
-theorem async_lookup_semantics :
-    (∀ (db : DB) (row : Row), (lookupAsync tuned).evalRow db row = (lookup).evalRow db row) ∧
-    (∀ (db : DB) (row : Row),
-      (lookupCached tuned).evalRow db row = (lookup).evalRow db row) ∧
-    tuned.async.capacity = 200 ∧
-    tuned.cache.maxRows = 100000 ∧
-    tuned.cache.expireAfterWrite = 600 := by
-  refine ⟨fun db row => ?_, fun db row => ?_, by decide, by decide, by decide⟩
-  · exact lookupAsync.preserves_row db row
-  · exact lookupCached.preserves_row db row
+/-- The `Task.spawn` half of the split is not a race: every split point agrees. -/
+theorem async_split_independent_of_capacity :
+    Maintenance.asyncProbe lookup spec orders 0 = expected ∧
+    Maintenance.asyncProbe lookup spec orders 1 = expected ∧
+    Maintenance.asyncProbe lookup spec orders 3 = expected ∧
+    Maintenance.asyncProbe lookup spec orders orders.length = expected := by
+  simp only [Maintenance.asyncProbe_eq, async_lookup_matches_join.2, and_self]
 
-theorem schema_transfer :
-    rewritten.validate sources = lookup.validate sources ∧
-    rewritten.schema sources = some [.number, .string, .string] ∧
-    lookup.schema sources = some [.number, .string, .string] ∧
-    probe.schema sources = some [.number, .number] := by decide
+/-- The full maintenance path: `Maintenance.probe` returns a proof-carrying result. -/
+private def maintenance : Maintenance :=
+  { lookup := some lookup, schema := [.number], batchSize := 2 }
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let shape := if enabled then r.plan == pushed else r.plan == input
-  let costOK := if enabled then r.cost < opt.objective input else r.cost == opt.objective input
-  return shape && costOK && r.execute data == expected &&
-    r.plan.validate sources == some [[.number, .number], [.number, .string, .string],
-      [.number, .number]]
+theorem maintenance_probe_contract :
+    (maintenance.probe (.eq (.col 0) (.col 1)) orders dimRows).isSome = true := by decide
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
+/-- `probe` yields a verified result: its value equals the nested-loop join. -/
+theorem probe_payload_is_join :
+    ∀ (r : {out : Table // out = joinRows .inner (.eq (.col 0) (.col 1)) orders dimRows}),
+      r = (maintenance.probe (.eq (.col 0) (.col 1)) orders dimRows).get (by
+        have : (maintenance.probe (.eq (.col 0) (.col 1)) orders dimRows).isSome = true :=
+          maintenance_probe_contract
+        simp [this]) →
+      r.val = reference := by
+  intro r _
+  exact r.property
+
+/-! ### Negative boundary: NULL keys and empty probe sides -/
+
+/-- A NULL probe key never produces rows, asynchronously or not. -/
+theorem null_key_no_match :
+    Maintenance.asyncProbe lookup spec [[.null]] 1 = [] ∧
+    lookup.index.probeInner spec [[.null]] = [] := by
+  refine ⟨by decide, by decide⟩
+
+/-- An empty probe side is empty under every split point, so the split is total. -/
+theorem empty_probe_total :
+    Maintenance.asyncProbe lookup spec [] 0 = [] ∧
+    Maintenance.asyncProbe lookup spec [] 4 = [] ∧
+    Maintenance.asyncProbe lookup spec [] 1 = [] := by
+  refine ⟨by decide, by decide, by decide⟩
+
+/-- The maintenance probe *rejects* a mismatched dimension table (no silent rewrite). -/
+theorem probe_rejects_stale_dimension :
+    (maintenance.probe (.eq (.col 0) (.col 1)) orders [[1], [2]]).isNone = true := by decide
+
+/-- ...and rejects a probe side whose schema does not accept the row width. -/
+theorem probe_rejects_wide_probe :
+    (maintenance.probe (.eq (.col 0) (.col 1)) [[1, 9]] dimRows).isNone = true := by decide
+
+/-- A non-equi predicate leaves no equi keys, so the async probe bails out. -/
+theorem probe_rejects_non_equi :
+    (maintenance.probe (.gt (.col 0) (.col 1)) orders dimRows).isNone = true := by decide
+
+/-! ### Independent checked regression: literal expected table -/
+
 theorem regression :
-    MultiRoot.step asyncLookup input = pushed ∧
-    pushed.validate sources = some [[.number, .number], [.number, .string, .string],
-      [.number, .number]] ∧
-    expected.length = 3 := by decide
+    Maintenance.asyncProbe lookup spec orders 2 == ([1, 1] :: [2, 2] :: [2, 2] :: [2, 2] :: [2, 2] :: []) ∧
+    (maintenance.probe (.eq (.col 0) (.col 1)) orders dimRows).isSome ∧
+    (maintenance.probe (.eq (.col 0) (.col 1)) orders [[1], [2]]).isNone := by
+  refine ⟨?_, maintenance_probe_contract, probe_rejects_stale_dimension⟩
+  rw [Maintenance.asyncProbe_eq, async_lookup_matches_join.2]
+  decide
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+-- The shared maintenance path is transparent: its output equals the plain join.
+#guard Id.run do
+  let some v := maintenance.probe (.eq (.col 0) (.col 1)) orders dimRows | return false
+  return v.val == reference && v.val == expected
 
-#guard (lookupAsync tuned).eval data == input.eval data
-#guard (lookupCached tuned).eval data == input.eval data
-#guard (asyncLookup.run input).eval data == input.eval data
-#guard MultiRoot.step asyncLookup input == pushed
-#guard MultiRoot.step asyncLookup input == input
-#guard (asyncLookup.match? lookup probe).isSome
-#guard (asyncLookup.match? probe lookup).isNone
-#guard (lookupAsync tuned { table := "customers", key := .col 0, fetch := [.col 1],
-          async := .async { capacity := 0, timeout := 30, outputMode := .allowUnordered },
-          cache := .none }).isNone
-#guard (lookupCached tuned { table := "customers", key := .col 0, fetch := [.col 1],
-          async := .async { capacity := 200, timeout := 30, outputMode := .allowUnordered },
-          cache := .partial { maxRows := 0, expireAfterWrite := 600 } }).isNone
-#guard (lookupCached tuned { table := "customers", key := .col 0, fetch := [.col 1],
-          async := .async { capacity := 200, timeout := 30, outputMode := .allowUnordered },
-          cache := .partial { maxRows := 100000, expireAfterWrite := 0 } }).isNone
-#guard [[.number], [.number]].all (fun _ => true)
-#guard expectedRows.filter (fun row => row.head? == some (.null)) == []
+-- Empty data and NULL keys stay empty on the real execution path.
+#guard Id.run do
+  let some v := maintenance.probe (.eq (.col 0) (.col 1)) [[.null]] dimRows | return false
+  return v.val == []
 
-def evidence : Evidence :=
-  ⟨"stream.async-lookup", ``lookupAsync, ``rule_mem, ``Optimizer.optimize, ``regression,
-   "Async/cached lookup join over shared probe scan with NULL and duplicate keys and a disabled control"⟩
-
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+-- A duplicate build row is fanned out once per probe match, not deduplicated.
+#guard Id.run do
+  let some v := maintenance.probe (.eq (.col 0) (.col 1)) [[2], [2]] dimRows | return false
+  return v.val == [[2, 2], [2, 2], [2, 2], [2, 2]]
 
 end SummonDB.Tests.Coverage.StreamAsyncLookup
