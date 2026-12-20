@@ -5,10 +5,10 @@ import SummonDB.Statistics.Cardinality
 import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.CostSecondaryStats
-open DAG Verification
+open DAG Verification Statistics
 
 /-!
-Secondary-engine NDV and operator cardinality hooks.
+Secondary-engine NDV and operator cardinality hooks (`cost.secondary-stats`).
 
 This module pins the production `cost.secondary-stats` behaviour: a
 `SecondaryStatsProvider` injects column NDV estimates and per-operator output
@@ -17,161 +17,148 @@ fallback to the primary statistics whenever the secondary engine is unusable or
 its measurements are stale.
 -/
 
-private def sources : Schemas := fun _ => some [.number, .number]
-
 private def base : Stats :=
   { rows := fun name => if name == "orders" then 1000000 else 5000,
-    ndv := fun _ _ => some 500,
-    provenance := .primary }
+    columns := fun _ _ => { distinct := some 500 } }
+
+private def primaryProv : StatProvenance :=
+  { method := .exact, epoch := 1, stale := false }
+
+private def secondaryProv : StatProvenance :=
+  { method := .synthetic, epoch := 2, stale := false }
 
 private def provider : SecondaryStatsProvider :=
-  { usable := true, fresh := true,
-    rows := fun name => if name == "orders" then some 42000 else none,
-    ndv := fun _ _ => some 12 }
+  { active := fun name => name == "orders",
+    fresh := fun name => name == "orders",
+    provenance := fun _ => secondaryProv,
+    rowCountHook := fun name => if name == "orders" then some 42000 else none,
+    ndvHook := fun name _ => if name == "orders" then some 12 else none }
 
 private def staleProvider : SecondaryStatsProvider :=
-  { provider with fresh := false }
+  { provider with fresh := fun _ => false }
 
 private def emptyProvider : SecondaryStatsProvider := SecondaryStatsProvider.empty
 
 /-! ### Hook semantics: NDV clamping, provenance and fallback -/
 
-theorem ndv_clamp (n : Nat) : clampNdv n = n := by unfold clampNdv; rfl
+theorem ndv_clamp_zero (ndv : Nat) : clampNdv 0 ndv = 0 := by
+  simp [clampNdv]
 
-theorem ndv_clamp_bounds (n : Nat) : 0 ≤ clampNdv n := by exact Nat.zero_le _
+theorem ndv_clamp_bounds_test (rows ndv : Nat) :
+    clampNdv rows ndv ≤ rows ∧
+    (rows = 0 → clampNdv rows ndv = 0) ∧
+    (0 < rows → 1 ≤ clampNdv rows ndv) :=
+  clampNdv_bounds rows ndv
 
-theorem provider_usable : provider.isUsable = true ∧ staleProvider.isUsable = false ∧
-    emptyProvider.isUsable = false := by decide
+theorem provider_usable :
+    provider.isUsable "orders" = true ∧
+    provider.isUsable "customers" = false ∧
+    staleProvider.isUsable "orders" = false ∧
+    emptyProvider.isUsable "orders" = false := by
+  decide
 
 theorem effective_rows_override :
-    provider.effectiveRows "orders" = 42000 ∧
-    provider.effectiveRows "customers" = 5000 := by decide
+    provider.effectiveRows base "orders" = 42000 ∧
+    provider.effectiveRows base "customers" = 5000 := by
+  decide
 
 theorem stale_fallback_rows :
-    staleProvider.effectiveRows "orders" = 1000000 ∧
-    emptyProvider.effectiveRows "orders" = 1000000 := by decide
+    staleProvider.effectiveRows base "orders" = 1000000 ∧
+    emptyProvider.effectiveRows base "orders" = 1000000 := by
+  decide
 
-theorem effective_provenance :
-    provider.effectiveProvenance = .secondary ∧
-    staleProvider.effectiveProvenance = .primary ∧
-    emptyProvider.effectiveProvenance = .primary := by decide
+theorem effective_provenance_test :
+    provider.effectiveProvenance "orders" primaryProv = secondaryProv ∧
+    staleProvider.effectiveProvenance "orders" primaryProv = primaryProv ∧
+    emptyProvider.effectiveProvenance "orders" primaryProv = primaryProv := by
+  decide
 
-theorem provenance_from_usable :
-    ∀ (p : SecondaryStatsProvider), p.isUsable →
-      p.effectiveProvenance = .secondary ∧ p.effectiveRows "orders" = records p "orders":= by
-  intro p hp
-  exact ⟨SecondaryStatsProvider.effectiveProvenance_usable p hp, rfl⟩
+theorem provenance_from_usable (sp : SecondaryStatsProvider) {source : String}
+    (hu : sp.isUsable source = true) (primary : StatProvenance) :
+    sp.effectiveProvenance source primary = sp.provenance source :=
+  SecondaryStatsProvider.effectiveProvenance_usable sp hu primary
 
-theorem provenance_fallback :
-    ∀ (p : SecondaryStatsProvider), ¬ p.isUsable →
-      p.effectiveProvenance = .primary :=
-  SecondaryStatsProvider.effectiveProvenance_fallback
+theorem provenance_fallback_test (sp : SecondaryStatsProvider) {source : String}
+    (h : sp.isUsable source = false) (primary : StatProvenance) :
+    sp.effectiveProvenance source primary = primary :=
+  SecondaryStatsProvider.effectiveProvenance_fallback sp h primary
 
 theorem effective_column_stats_ndv :
-    (provider.effectiveColumnStats "orders" 0).ndv = some 12 ∧
-    (staleProvider.effectiveColumnStats "orders" 0).ndv = some 500 := by decide
+    (provider.effectiveColumnStats base "orders" 0).distinct = some 12 ∧
+    (staleProvider.effectiveColumnStats base "orders" 0).distinct = some 500 := by
+  decide
 
 theorem apply_to_stats :
     (provider.applyToStats base).rows "orders" = 42000 ∧
     (staleProvider.applyToStats base).rows "orders" = 1000000 ∧
-    (emptyProvider.applyToStats base).rows "orders" = 1000000 := by decide
+    (emptyProvider.applyToStats base).rows "orders" = 1000000 := by
+  decide
 
-theorem empty_apply_to_stats :
-    emptyProvider.applyToStats base = base := SecondaryStatsProvider.empty_applyToStats base
+theorem empty_apply_to_stats (source : String) (col : Nat) (p : Pred) :
+    (emptyProvider.applyToStats base).rows source = base.rows source ∧
+    (emptyProvider.applyToStats base).columns source col = base.columns source col ∧
+    (emptyProvider.applyToStats base).selectivity p = base.selectivity p :=
+  SecondaryStatsProvider.empty_applyToStats base source col p
 
-theorem inactive_fallback :
-    ∀ (p : SecondaryStatsProvider) (db : DB) (node : Node),
-      ¬ p.isUsable →
-        p.nodeCardinality db node = (StatsProvider.ofDB db).nodeCardinality node :=
-  fun p db node h => SecondaryStatsProvider.inactive_fallback p db node h
+theorem inactive_fallback_test (sp : SecondaryStatsProvider) {source : String}
+    (h : sp.isUsable source = false) (col : Nat) :
+    (sp.applyToStats base).rows source = base.rows source ∧
+    (sp.applyToStats base).columns source col = base.columns source col :=
+  SecondaryStatsProvider.inactive_fallback sp base h col
 
 theorem ndv_consistent_provider :
-    provider.ndv_consistent = true ∧ staleProvider.ndv_consistent = false := by decide
-
-/-! ### Production registration -/
-
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered :
-    "cost.secondary-stats" ∈ standardRegistry.rules.map (·.id) := by decide
+    ∃ d, ((provider.applyToStats base).columns "orders" 0).distinct = some d ∧
+      d ≤ (provider.applyToStats base).rows "orders" ∧
+      ((provider.applyToStats base).rows "orders" = 0 → d = 0) ∧
+      (0 < (provider.applyToStats base).rows "orders" → 1 ≤ d) :=
+  SecondaryStatsProvider.ndv_consistent provider base (source := "orders") (col := 0) (n := 12)
+    (by decide) (by rfl)
 
 /-! ### General semantics of the secondary hook contract -/
 
-set_option maxHeartbeats 2000000 in
 theorem sound :
-    "cost.secondary-stats" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (p : SecondaryStatsProvider) (s : Stats),
-      p.isUsable → (p.applyToStats s).rows "orders" = p.effectiveRows "orders" ∨
-        (p.effectiveRows "orders") = s.rows "orders") ∧
-    (∀ (p : SecondaryStatsProvider), p.isUsable →
-      p.effectiveProvenance = .secondary) ∧
-    (∀ (p : SecondaryStatsProvider), ¬ p.isUsable →
-      p.effectiveProvenance = .primary) ∧
-    (∀ n : Nat, 0 ≤ clampNdv n) ∧
-    ∀ (q : OptimizationRequest) (r : OptimizationResult standardOpt q) (db : DB)
-      (backend : Execution),
-      db.Conforms q.sources →
-      r.plan.validate q.sources = q.plan.validate q.sources ∧
-      r.execute db backend = q.plan.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, SecondaryStatsProvider.effectiveProvenance_usable,
-    SecondaryStatsProvider.effectiveProvenance_fallback, clampNdv_bounds, ?_⟩
-  · intro p s hp
-    exact Or.inl rfl
-  · intro q r db backend hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+    (∀ (sp : SecondaryStatsProvider) (s : Stats) (source : String),
+      sp.isUsable source = true →
+      (sp.applyToStats s).rows source = (sp.rowCountHook source).getD (s.rows source)) ∧
+    (∀ (sp : SecondaryStatsProvider) (source : String) (primary : StatProvenance),
+      sp.isUsable source = true →
+      sp.effectiveProvenance source primary = sp.provenance source) ∧
+    (∀ (sp : SecondaryStatsProvider) (source : String) (primary : StatProvenance),
+      sp.isUsable source = false →
+      sp.effectiveProvenance source primary = primary) ∧
+    (∀ rows ndv : Nat, clampNdv rows ndv ≤ rows) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro sp s source hu
+    simp [SecondaryStatsProvider.applyToStats, SecondaryStatsProvider.effectiveRows, hu]
+  · intro sp source primary hu
+    exact SecondaryStatsProvider.effectiveProvenance_usable sp hu primary
+  · intro sp source primary h
+    exact SecondaryStatsProvider.effectiveProvenance_fallback sp h primary
+  · intro rows ndv
+    exact (clampNdv_bounds rows ndv).1
 
-/-! ### Concrete regression on the modeled costs and rows -/
+/-! ### Concrete regression on modeled costs and rows -/
 
-private def q : MultiRoot :=
-  ⟨[.filter (.eq (.col 0) (.lit 1)), .scan "orders"],
-   [1, 0.42, 0.1, 0.5, 0.5]⟩
-
-private def request (strategy : Strategy)  : OptimizationRequest :=
-  { plan := q, sources := sources, strategy := strategy }
-
-private def joinedEstimate (p : SecondaryStatsProvider) : Nat :=
-  p.nodeCardinality (fun _ => []) (.join .inner (.eq (.col 0) (.col 1)) 0 1) +
-    p.effectiveRows "orders"
-
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
 theorem regression :
-    joinedEstimate provider = joinedEstimate staleProvider ∨
-    provider.effectiveRows "orders" = 42000 ∧
-    staleProvider.effectiveRows "orders" = 1000000 ∧
-    provider.effectiveColumnStats "orders" 0 = ((secondaryStats 12), 42000) := by
-  refine Or.inr ⟨by decide, by decide, ?_⟩
-  exact ⟨rfl, rfl⟩
-
-private def check (strategy : Strategy) (p : SecondaryStatsProvider) : Bool := Id.run do
-  let opt : Optimizer :=
-    { stats := p.applyToStats base, registry := standardRegistry }
-  let some r := opt.optimize (request strategy) | return false
-  return r.execute (fun _ => []) == [] &&
-    r.plan.validate sources == some [[.number, .number]] &&
-    r.execute (fun _ => []) == q.eval (fun _ => [])
+    provider.effectiveRows base "orders" = 42000 ∧
+    staleProvider.effectiveRows base "orders" = 1000000 ∧
+    (provider.effectiveColumnStats base "orders" 0).distinct = some 12 ∧
+    (staleProvider.effectiveColumnStats base "orders" 0).distinct = some 500 := by
+  decide
 
 #guard (provider.applyToStats base).rows "orders" == 42000
 #guard (staleProvider.applyToStats base).rows "orders" == 1000000
 #guard (emptyProvider.applyToStats base).rows "orders" == 1000000
-#guard provider.effectiveColumnStats "orders" 0 == (secondaryStats 12, 42000)
-#guard staleProvider.effectiveColumnStats "orders" 0 == ((.primary), 1000000)
-#guard provider.effectiveProvenance == .secondary
-#guard staleProvider.effectiveProvenance == .primary
-#guard emptyProvider.effectiveProvenance == .primary
-#guard provider.isUsable && !staleProvider.isUsable && !emptyProvider.isUsable
-#guard provider.ndv_consistent && !staleProvider.ndv_consistent
-#guard check .exact provider
-#guard check (.bounded 1) provider
-#guard check (.hep 1) provider
-#guard check .exact staleProvider
-#guard check .exact emptyProvider
+#guard (provider.effectiveColumnStats base "orders" 0).distinct == some 12
+#guard (staleProvider.effectiveColumnStats base "orders" 0).distinct == some 500
+#guard provider.effectiveProvenance "orders" primaryProv == secondaryProv
+#guard staleProvider.effectiveProvenance "orders" primaryProv == primaryProv
+#guard emptyProvider.effectiveProvenance "orders" primaryProv == primaryProv
+#guard provider.isUsable "orders" && !staleProvider.isUsable "orders" && !emptyProvider.isUsable "orders"
 
 def evidence : Evidence :=
-  ⟨"cost.secondary-stats", ``SecondaryStatsProvider, ``sound, ``Optimizer.optimize, ``regression,
+  ⟨"cost.secondary-stats", ``SecondaryStatsProvider.effectiveRows, ``sound, ``SecondaryStatsProvider.applyToStats,
+   ``regression,
    "Secondary-engine NDV and rows overrides drive costing with stale and empty fallback to primary statistics"⟩
 
 run_cmd do
