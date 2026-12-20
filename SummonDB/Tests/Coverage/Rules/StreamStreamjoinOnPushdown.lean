@@ -58,6 +58,19 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard check (.hep 1) true
 #guard check .exact false
 
+-- The first key spans both inputs. The second belongs on the nested join.
+-- The shared cross product must remain unchanged for its independent root.
+private def nested : MultiRoot :=
+  ⟨[.join .inner (.and (.eq (.col 1) (.col 2)) (.eq (.col 0) (.col 1))) 0 5,
+    .join .inner (.const true) 0 2,
+    .project [.col 0] 0, .scan "a", .project [.col 0] 0, .scan "b",
+    .project [.col 0] 0, .scan "c"], [0,1,0]⟩
+
+private def pushed := Rules.Stream.onPushPass.run nested
+#guard pushed.graph.any fun | .join .inner (.eq (.col 0) (.col 1)) .. => true | _ => false
+#guard pushed.validate sources == some [[.number,.number,.number],[.number,.number],[.number,.number,.number]]
+#guard pushed.eval data == nested.eval data
+
 def evidence : Evidence :=
   ⟨"stream.streamjoin-on-pushdown", ``Rules.Stream.onPushRule, ``sound, ``Optimizer.optimize, ``regression,
    "Streaming inner join ON conjunct pushed onto the left input"⟩

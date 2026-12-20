@@ -413,39 +413,39 @@ theorem Registry.saturateReport_reason_fixedPoint_iff (rs : List Rule) (a : Alte
 
 /-! ## Per-Step Root Preservation and Measure-Bounded Termination -/
 
-/-- Every single HEP rule step preserves all ordered root outputs, root count, and schemas. -/
+/-- Every single HEP rule step preserves all root bags, root count, and schemas. -/
 theorem Rule.follow_headD_preserves_roots (r : Rule) (a : Alternative p) :
-    ((r.follow a).headD a).output.dag.Equivalent a.output.dag ∧
+    Refines (fun _ => True) .bag ((r.follow a).headD a).output.dag a.output.dag ∧
     ((r.follow a).headD a).output.dag.roots.length = a.output.dag.roots.length ∧
     ((r.follow a).headD a).output.schemas = a.output.schemas := by
   let b := (r.follow a).headD a
-  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+  refine ⟨b.preserves.trans a.preserves.symm,
     b.roots_length_eq.trans a.roots_length_eq.symm,
     b.schemaEq.trans a.schemaEq.symm⟩
 
-/-- Every full HEP round preserves all ordered root outputs, root count, and schemas. -/
+/-- Every full HEP round preserves all root bags, root count, and schemas. -/
 theorem Registry.round_preserves_roots (rs : List Rule) (a : Alternative p) :
-    (round rs a).output.dag.Equivalent a.output.dag ∧
+    Refines (fun _ => True) .bag (round rs a).output.dag a.output.dag ∧
     (round rs a).output.dag.roots.length = a.output.dag.roots.length ∧
     (round rs a).output.schemas = a.output.schemas := by
   let b := round rs a
-  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+  refine ⟨b.preserves.trans a.preserves.symm,
     b.roots_length_eq.trans a.roots_length_eq.symm,
     b.schemaEq.trans a.schemaEq.symm⟩
 
-/-- Fuelled HEP saturation preserves all ordered root outputs, root count, and schemas. -/
+/-- Fuelled HEP saturation preserves all root bags, root count, and schemas. -/
 theorem Registry.saturate_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
-    (saturate rs a fuel).output.dag.Equivalent a.output.dag ∧
+    Refines (fun _ => True) .bag (saturate rs a fuel).output.dag a.output.dag ∧
     (saturate rs a fuel).output.dag.roots.length = a.output.dag.roots.length ∧
     (saturate rs a fuel).output.schemas = a.output.schemas := by
   let b := saturate rs a fuel
-  refine ⟨fun db => (b.preserves db).trans (a.preserves db).symm,
+  refine ⟨b.preserves.trans a.preserves.symm,
     b.roots_length_eq.trans a.roots_length_eq.symm,
     b.schemaEq.trans a.schemaEq.symm⟩
 
-/-- Reported HEP saturation preserves all ordered root outputs, root count, and schemas. -/
+/-- Reported HEP saturation preserves all root bags, root count, and schemas. -/
 theorem Registry.saturateReport_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
-    (saturateReport rs a fuel).result.output.dag.Equivalent a.output.dag ∧
+    Refines (fun _ => True) .bag (saturateReport rs a fuel).result.output.dag a.output.dag ∧
     (saturateReport rs a fuel).result.output.dag.roots.length = a.output.dag.roots.length ∧
     (saturateReport rs a fuel).result.output.schemas = a.output.schemas := by
   rw [saturateReport_result_eq_saturate]

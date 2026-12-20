@@ -82,7 +82,7 @@ theorem zoneMap_sound :
 /-- Concatenating the shard summaries preserves shard order, the duplicate row and NULLs. -/
 theorem segment_concat_rows :
     concatSegments shardSegs = [[1], [3], [3], [.null], [7], [9]] := by
-  decide
+  decide +kernel
 
 theorem segment_ofRows_valid :
     shardA.Valid ∧ shardB.Valid ∧ shardNull.Valid ∧
@@ -97,7 +97,7 @@ theorem zoneMap_checked_shards :
     (ColZoneMap.ofRows 0 shardRowsB).map (fun zm => zm.check 0 shardRowsB) = some true ∧
     (ColZoneMap.ofRows 0 shardRowsNull).map
         (fun zm => zm.check 0 shardRowsNull && zm.bounds.isNone && zm.hasNull) = some true := by
-  decide
+  decide +kernel
 
 theorem zoneMap_counts_checked :
     (ColZoneMap.ofRows 0 shardRowsA).map
@@ -107,7 +107,7 @@ theorem zoneMap_counts_checked :
         (fun zm => zm.checkCounts 0 shardRowsB && zm.rowCount == 2 && zm.nullCount == 0) =
       some true ∧
     (ColZoneMap.ofRows 0 []).map (fun zm => zm.rowCount == 0 && zm.nullCount == 0) = some true := by
-  decide
+  decide +kernel
 
 /-- Near misses: bounds that exclude a shard's own rows do not certify it, an all-NULL shard
 rejects a `hasNull = false` certificate, and a count certificate that under-counts the
@@ -119,7 +119,7 @@ theorem empty_and_bad_certificates :
         shardRowsNull = false) ∧
     (({ bounds := some (.num 1, .num 2), hasNull := true, rowCount := 3, nullCount := 0 } :
         ColZoneMap).checkCounts 0 shardRowsA = false) := by
-  decide
+  decide +kernel
 
 /-! ### 2. Shard summaries prune before any subordinate group is touched -/
 
@@ -174,10 +174,10 @@ theorem pruning_metrics_regression :
     (scanSegmentsWithMetrics shardPred shardSegs).2.rowsSkipped = 4 ∧
     (scanSegmentsWithMetrics shardPred shardSegs).2.bytesSkipped = 128 ∧
     (scanSegmentsWithMetrics shardPred shardSegs).2.bytesTotal = 192 := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
     fun segs hvalid => scanSegmentsWithMetrics_eq_filter shardPred segs hvalid,
     fun segs => scanSegmentsWithMetrics_rows_partition shardPred segs,
-    by decide, by decide, by decide⟩
+    by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- Every shard `Partition.scan` equals the exact residual filter over its summary rows, so a
 pruned shard contributes nothing to any consumer while the duplicate row of shard A is kept. -/
@@ -193,8 +193,8 @@ theorem partition_scan_regression :
     shardRows.filter (test shardPred) = [[7], [9]] ∧
     (shardRows.filter (test shardPred)).length = 2 := by
   refine ⟨fun part p => Partition.scan_correct part p, scanSegments_eq_filter shardPred,
-    scanSegmentsChecked_eq_filter impossible, by decide, by decide, by decide, by decide,
-    by decide⟩
+    scanSegmentsChecked_eq_filter impossible, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel⟩
 
 /-! ### 3. The pruned shard plan through the real production optimizer -/
 
@@ -284,8 +284,8 @@ theorem concrete_regression :
     shardRows.filter (test impossible) = [] ∧
     (shardRows.filter (test (.isNull (.col 0)))).length = 1 ∧
     (scanSegmentsWithMetrics shardPred shardSegs).2.segmentsSkipped = 1 := by
-  refine ⟨fun strategy enabled => ?_, by decide, by decide, by simp [request, allIds],
-    by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨fun strategy enabled => ?_, by decide +kernel, by decide +kernel, by simp [request, allIds],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
   simp [request, input]; decide
 
 theorem concrete_near_miss :
@@ -297,6 +297,6 @@ theorem concrete_near_miss :
     decideSegment partB.summary shardPred = .acceptAll ∧
     (catalogBackend.encoded shardRowsA).isNone ∧
     staleShard.check = false := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 end SummonDB.Tests.Coverage.ColShardSegmentPrune

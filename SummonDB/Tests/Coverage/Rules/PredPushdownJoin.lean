@@ -33,14 +33,14 @@ theorem registered : "pred.pushdown-join" ∈ standardRegistry.rules.map (·.id)
 theorem sound :
     "pred.pushdown-join" ∈ standardRegistry.rules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB),
-      ((filterThroughExistence.expand.toPass "pred.pushdown-join").run m).eval db = m.eval db) ∧
+      ((filterThroughJoin.toPass "pred.pushdown-join").run m).eval db = m.eval db) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
       r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
       r.execute db backend = input.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => (filterThroughExistence.expand.toPass "pred.pushdown-join").preserves db m, ?_⟩
+  refine ⟨registered, fun m db => (filterThroughJoin.toPass "pred.pushdown-join").preserves db m, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
   rw [r.execute_correct db backend, ← r.original]
@@ -65,7 +65,7 @@ private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
 #guard check .exact false
 
 def evidence : Evidence :=
-  ⟨"pred.pushdown-join", ``filterThroughExistence, ``sound, ``Optimizer.optimize, ``regression,
+  ⟨"pred.pushdown-join", ``filterThroughJoin, ``sound, ``Optimizer.optimize, ``regression,
    "Left filter pushed into existence join input over shared scans with repeated roots, NULL and duplicates"⟩
 
 run_cmd do

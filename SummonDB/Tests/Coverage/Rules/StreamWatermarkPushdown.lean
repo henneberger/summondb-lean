@@ -52,7 +52,7 @@ private def pending2 : Table := [[7], [9]]
 
 /-- The certified source cut installed at the source. -/
 private def sourceCut : SourceCut :=
-  (EventTime.cut wm expired pending).get (by decide)
+  (EventTime.cut wm expired pending).get (by decide +kernel)
 
 /-- The maintenance configuration that installs the pushed-down cut and watermark. -/
 private def config : Config := { source := some sourceCut, watermark := some wm }
@@ -77,7 +77,7 @@ theorem cutSelect :
     (sourceCut.select pushed rows).map (·.val) = some expectedRows ∧
     expectedRows = rows.filter (test pushed) ∧
     sourceCut.watermark = wm ∧ expired ++ pending = rows := by
-  refine ⟨rfl, by decide, by decide, by decide, by decide⟩
+  refine ⟨rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- The production contract, quantified over every certified `SourceCut`, every
     predicate and every table: pushing the watermark filter into the source
@@ -94,7 +94,7 @@ theorem sourcePushdownAgrees :
     (sourceCut.select (EventTime.lowerBound wm) rows).map (·.val) =
       some (rows.filter (test (EventTime.lowerBound wm))) ∧
     rows.filter (test (EventTime.lowerBound wm)) = expectedRows := by
-  refine ⟨by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel⟩
 
 /-! ## The watermark operator that stays after the source -/
 
@@ -104,12 +104,12 @@ theorem sourcePushdownAgrees :
     out-of-order table are all refused. -/
 theorem emitBoundary :
     (EventTime.emit 5 [[1], [3], [5]]).isSome = true ∧
-    ((EventTime.emit 5 [[1], [3], [5]]).get (by decide)).val = [[1], [3], [5]] ∧
+    ((EventTime.emit 5 [[1], [3], [5]]).get (by decide +kernel)).val = [[1], [3], [5]] ∧
     (EventTime.emit 5 [[1], [6]]).isNone = true ∧
     (EventTime.emit 5 [[1], [.null]]).isNone = true ∧
     (EventTime.emit 5 [[3], [1]]).isNone = true ∧
     (EventTime.emit 5 []).isSome = true := by
-  decide
+  decide +kernel
 
 /-- The two routes disagree exactly where the topic says they do: the post-source
     operator sees the interleaved stream and refuses the table once one fast
@@ -118,7 +118,7 @@ theorem emitBoundary :
 theorem pushdownVersusAfterSource :
     (EventTime.emit 5 rows).isNone = true ∧
     (sourceCut.select pushed rows).map (·.val) = some expectedRows := by
-  refine ⟨by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel⟩
 
 /-! ## Positive and negative boundaries -/
 
@@ -131,7 +131,7 @@ theorem cutBoundary :
     (sourceCut.select pushed rows).isSome = true ∧
     (sourceCut.select (.gt (.col 0) (.lit 9)) rows).isNone = true ∧
     (sourceCut.select pushed expired).isNone = true := by
-  decide
+  decide +kernel
 
 /-- Per-partition and idle-partition boundaries: a watermark of `0` leaves the
     classification uncertified; an empty partition is a valid cut with an empty
@@ -141,21 +141,21 @@ theorem cutBoundary :
 theorem partitionBoundary :
     (EventTime.cut 0 expired pending).isNone = true ∧
     (EventTime.cut wm [] []).isSome = true ∧
-    ((EventTime.cut wm [] []).get (by decide)).pending = [] ∧
+    ((EventTime.cut wm [] []).get (by decide +kernel)).pending = [] ∧
     (EventTime.cut wm expired2 pending2).isSome = true ∧
-    ((EventTime.cut wm expired2 pending2).get (by decide)).pending = pending2 ∧
+    ((EventTime.cut wm expired2 pending2).get (by decide +kernel)).pending = pending2 ∧
     (EventTime.cut wm expired2 [[3], [7]]).isNone = true := by
-  decide
+  decide +kernel
 
 /-- Watermark monotonicity: moving the watermark forward moves the boundary, so
     rows the smaller watermark kept become expired and the pending side shrinks. -/
 theorem watermarkMovesBoundary :
     (EventTime.cut 6 [[1], [3], [5], [6]] [[7], [9]]).isSome = true ∧
-    ((EventTime.cut 6 [[1], [3], [5], [6]] [[7], [9]]).get (by decide)).pending =
+    ((EventTime.cut 6 [[1], [3], [5], [6]] [[7], [9]]).get (by decide +kernel)).pending =
       [[7], [9]] ∧
     (sourceCut.select pushed rows).map (·.val) = some [[6], [7], [9], [7]] ∧
     (sourceCut.select (.gt (.col 0) (.lit (.num (6 : ℚ)))) rows).isNone = true := by
-  decide
+  decide +kernel
 
 /-! ## Actual optimizer selection and execution -/
 
@@ -203,7 +203,7 @@ set_option maxHeartbeats 4000000 in
 theorem noRegisteredWatermarkRule :
     standardRegistry.rules.any (fun r => r.id == "stream.watermark-pushdown") = false ∧
     (standardRegistry.rules.map (·.id)).contains "stream.watermark-pushdown" = false := by
-  decide
+  decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
@@ -211,6 +211,6 @@ set_option maxHeartbeats 4000000 in
 theorem registryNonEmpty :
     standardRegistry.rules.length ≠ 0 ∧
     standardRegistry.rules.any (fun r => r.family == "stream") = true := by
-  decide
+  decide +kernel
 
 end SummonDB.Tests.Coverage.StreamWatermarkPushdown

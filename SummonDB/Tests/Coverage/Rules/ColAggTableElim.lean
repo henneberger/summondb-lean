@@ -38,9 +38,9 @@ open DAG Storage Verification
 private def keyColumn : DictColumn :=
   ⟨⟨[.num 2, .num 1]⟩, [some 1, some 0, some 1, none, some 0]⟩
 
-private def valid : keyColumn.ValidCodes := (DictColumn.checkCodes_iff _).mp (by decide)
+private def valid : keyColumn.ValidCodes := (DictColumn.checkCodes_iff _).mp (by decide +kernel)
 
-private def keyInjective : keyColumn.codec.Injective := ⟨by decide, by decide⟩
+private def keyInjective : keyColumn.codec.Injective := ⟨by decide +kernel, by decide +kernel⟩
 
 /-- The *unmerged* storage rows decoded from the dictionary column. -/
 private def decoded : Table := unaryRows keyColumn.decodeAll
@@ -71,15 +71,15 @@ theorem dictGroup_eq_sql :
 private def expectedPreAggregated : Table :=
   [[.num 1, .num 2], [.num 2, .num 2], [.null, .num 1]]
 
-theorem preAggregated_table : preAggregated = expectedPreAggregated := by decide
+theorem preAggregated_table : preAggregated = expectedPreAggregated := by decide +kernel
 
 /-- Pre-aggregation *reduces* the number of emitted rows: the scan emits one row per key
     instead of one row per stored row, which is the whole point of `col.agg-table-elim`. -/
 theorem preAggregation_shrinks :
     preAggregated.length < decoded.length ∧ decoded.length = 5 ∧ preAggregated.length = 3 := by
-  refine ⟨?_, by decide, by decide⟩
+  refine ⟨?_, by decide +kernel, by decide +kernel⟩
   rw [preAggregated_table]
-  decide
+  decide +kernel
 
 /-- Eliminating the SQL `GROUP BY` is sound: the storage scan already yields the grouped rows. -/
 theorem elim_matches_sql : sqlGrouping.run decoded = preAggregated := (dictGroup_eq_sql.2).symm
@@ -95,7 +95,7 @@ theorem merged_state_exact_count :
     AggState.finish .count (AggState.combinePartitions .count countGroups) =
       some (decoded.length : ℚ) := by
   rw [AggState.multiPartition_sound]
-  decide
+  decide +kernel
 
 /-! ### Redundant aggregation elimination through the registered `agg.merge-stacked` rule -/
 
@@ -153,7 +153,7 @@ private def executeTyped (strategy : Strategy) : Bool := Id.run do
 /-- Grouping by the value column is *not* the aggregate-key grouping. -/
 private def valueGrouping : Grouping := { keys := [.col 1], calls := [{ fn := .count }] }
 
-theorem nonKeyGrouping_is_not_key_grouping : valueGrouping ≠ sqlGrouping := by decide
+theorem nonKeyGrouping_is_not_key_grouping : valueGrouping ≠ sqlGrouping := by decide +kernel
 
 /-- A grouping with no calls is not served by the dictionary grouping path (it is the plain
     distinct path `byCode false`), so elimination must not be attempted for it. -/
@@ -163,7 +163,7 @@ theorem empty_grouping_rejected :
 
 /-- Unary key column with a NULL: the dictionary `decodeAll` retains the NULL slot. -/
 theorem decoded_keeps_null : decoded = [[.num 1], [.num 2], [.num 1], [.null], [.num 2]] := by
-  decide
+  decide +kernel
 
 /-! ### Independent regression: explicit tables, no production helpers -/
 
@@ -173,7 +173,7 @@ theorem regression :
     decoded = [[.num 1], [.num 2], [.num 1], [.null], [.num 2]] ∧
     AggState.finish .count (AggState.combinePartitions .count countGroups) = some 5 := by
   refine ⟨preAggregated_table, elim_matches_sql, decoded_keeps_null, ?_⟩
-  decide
+  decide +kernel
 
 def evidence : Evidence :=
   ⟨"col.agg-table-elim", ``dictGroup, ``dictGroup_eq_sql, ``Optimizer.optimize, ``regression,

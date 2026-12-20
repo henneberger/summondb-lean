@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Facts
 import SummonDB.Metadata.Width
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rewrite.Expansion
@@ -49,10 +50,40 @@ private theorem onLeft_ok (db : DB) (g : Graph) (i : Nat) (p : Pred) (h : onLeft
     rw [rowWidthProperty.correct db trivial g i w hw a ha]
     simpa [hw] using h
 
+private def parts (g : Graph) (i : Nat) (p : Pred) : Pred × Pred :=
+  (Pred.ofConjuncts (p.conjuncts.filter (onLeft g i)),
+   Pred.ofConjuncts (p.conjuncts.filter fun a => !onLeft g i a))
+
+private theorem parts_test (g : Graph) (i : Nat) (p : Pred) (r : Row) :
+    test (.and (parts g i p).1 (parts g i p).2) r = test p r := by
+  simp only [parts, test_and, Pred.test_ofConjuncts]
+  rw [← Pred.test_conjuncts p r]
+  generalize p.conjuncts = xs
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    cases h : onLeft g i a <;> simp [h, ← ih, Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
+
+private theorem pushParts (db : DB) (g : Graph) (i j : Nat) (p : Pred)
+    (h : onLeft g i (parts g i p).1) :
+    joinRows .inner (parts g i p).2
+      ((read (tables db g) i).filter (test (parts g i p).1)) (read (tables db g) j) =
+    joinRows .inner p (read (tables db g) i) (read (tables db g) j) := by
+  rw [innerPush _ _ _ _ (onLeft_ok db g i _ h)]
+  simp only [joinRows, show test (.and (parts g i p).1 (parts g i p).2) = test p from
+    funext (parts_test g i p)]
+
+private def pushInner (g : Graph) (i j : Nat) (p : Pred) : Replacement :=
+  let (a,b) := parts g i p
+  if a != .const true && onLeft g i a then
+    match prior g i with
+    | .join .inner (.const true) l r => ⟨[.join .inner b 0 (j+1), .join .inner a l r],0⟩
+    | _ => ⟨[.join .inner b 0 (j+1), .filter a i],0⟩
+  else .keep (.join .inner p i j)
+
 def onPushRule : Expansion where
   apply g n := match n with
-    | .join .inner (.and p q) i j =>
-      if onLeft g i p then ⟨[.join .inner q 0 (j + 1), .filter p i], 0⟩ else .keep n
+    | .join .inner (.and p q) i j => pushInner g i j (.and p q)
     | _ => .keep n
   sound := by
     intro db g n
@@ -60,14 +91,45 @@ def onPushRule : Expansion where
     | join k c i j =>
       cases k <;> try rfl
       cases c <;> try rfl
-      dsimp only
-      split
-      · next h =>
-        simp only [Replacement.result, List.cons_append, List.nil_append,
-          tables_cons, read_cons, Node.exec]
-        exact innerPush _ _ _ _ (onLeft_ok db g i _ h)
-      · rfl
+      next p q =>
+        simp only [pushInner]
+        split
+        · next h =>
+          have hp := pushParts db g i j (.and p q) (Bool.and_eq_true_iff.mp h).2
+          split
+          · next l r hi =>
+            rw [← prior_exec db g i, hi] at hp
+            simp only [Node.exec, joinRows, List.filter_filter,
+              show ∀ r, test (.const true) r = true from fun _ => rfl, Bool.and_true] at hp
+            simp only [Replacement.result, List.cons_append, List.nil_append,
+              tables_cons, read_cons, Node.exec]
+            rw [← prior_exec db g i, hi]
+            exact hp
+          · exact hp
+        · rfl
     | _ => rfl
+
+-- A predicate can travel down at most one join per bottom-up rebuild.
+private def pushChain (m : MultiRoot) : Nat → MultiRoot
+  | 0 => m
+  | n+1 =>
+    let next := m.step (onPushRule.toPass "stream.streamjoin-on-pushdown")
+    if next == m then m else pushChain next n
+
+private theorem pushChain_sound (db : DB) (m : MultiRoot) (n : Nat) :
+    (pushChain m n).eval db = m.eval db := by
+  induction n generalizing m with
+  | zero => rfl
+  | succ n ih =>
+    simp only [pushChain]
+    split
+    · rfl
+    · rw [ih, MultiRoot.step_sound]
+
+def onPushPass : Pass where
+  name := "stream.streamjoin-on-pushdown"
+  run m := pushChain m (m.graph.countP fun | .join .inner .. => true | _ => false)
+  preserves db m := pushChain_sound db m _
 
 def leftRedundantRule : Expansion where
   apply g n := match n with

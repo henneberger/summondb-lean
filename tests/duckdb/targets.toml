@@ -1,0 +1,11 @@
+[[lean_lib]]
+name = "DuckDBTest"
+srcDir = "tests/duckdb"
+globs = ["DuckDBTest.+"]
+
+# tests/duckdb/run.sh builds and audits the C++ objects before linking.
+[[lean_exe]]
+name = "duckdbTest"
+srcDir = "tests/duckdb"
+root = "Main"
+moreLinkArgs = [".lake/build/duckdb-test/test.o", ".lake/build/duckdb-test/candidate.o", "-L.lake/build/duckdb-test/sdk", "-lduckdb", "-lc++", "-Wl,-no_data_const", "-Wl,-rpath,.lake/build/duckdb-test/sdk"]

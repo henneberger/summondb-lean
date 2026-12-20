@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Implication
 import SummonDB.Metadata.Cardinality
 import SummonDB.Metadata.Width
 import SummonDB.Metadata.Schema
@@ -365,7 +366,7 @@ def emptyAntiBypassPass : Pass := emptyAntiBypassExpansion.toPass "join.empty-an
 into `.join .inner p i j` without introducing a redundant `.and p (.const true)`. -/
 def crossToInnerRule : FilterRule where
   match? p
-    | .join .inner (.const true) i j => some [.join .inner p i j]
+    | .join .inner (.const true) i j => some [.join .inner p.factorFilter i j]
     | _ => none
   sound := by
     intro p n out h db g
@@ -379,7 +380,7 @@ def crossToInnerRule : FilterRule where
         | true =>
           simp only [Option.some.injEq] at h
           subst out
-          simp [eval, tables_cons, read, Node.exec, joinRows, List.filter_filter,
+          simp [show test p.factorFilter = test p from funext p.factorFilter_sound, eval, tables_cons, read, Node.exec, joinRows, List.filter_filter,
             show (fun r => test p r && test (.const true) r) = test p from by
               funext r; simp [test, Pred.eval, Truth.accept]]
       | _ => cases h

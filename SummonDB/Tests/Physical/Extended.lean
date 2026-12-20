@@ -1,3 +1,4 @@
+import SummonDB.Optimizer
 import Lean
 import SummonDB.DAG.Traversal.Indexed
 import SummonDB.Physical.PolicyExt
@@ -262,6 +263,26 @@ private def diamondPolicy : ExtPolicy := ⟨diamondElig, none⟩
 -- Exact execution of `runNodeExt` across every node in the shared diamond (with and without index)
 private def idxProvider : IndexProvider :=
   fun t => some ⟨EquiIndex.build [0] t, EquiIndex.build_matches [0] t⟩
+
+private def selection (useIndex ordered stream : Bool) : Option (List (Nat × Decision)) := do
+  let plan : MultiRoot := ⟨[.aggregate groupSpec 0,
+    .sort [⟨if ordered then 0 else 1, true, false⟩] 0 none 0, .filter predPoint 0, .scan "t"], [0,2]⟩
+  let q : OptimizationRequest := {
+    plan, sources := diamondSources, streamAggregates := stream,
+    access := fun name => {hasIndex := fun cols => useIndex && name == "t" && cols == [0]} }
+  let o : Optimizer := {stats := diamondStats, prices := .balanced, registry := ⟨[], by simp, by simp⟩}
+  let r ← o.optimize q
+  guard (r.certificate.complete && r.execute diamondDB {index := idxProvider} == plan.eval diamondDB)
+  let cached ← o.optimize {q with
+    strategy := .prepared none, cache := [r.preparedPlan],
+    streamAggregates := false, access := fun _ => {}}
+  guard cached.policy.decisions.isEmpty
+  return r.policy.decisions
+
+#guard selection true true true == some [(0,.streamAgg),(2,.indexFilter)]
+#guard selection false true true == some [(0,.streamAgg)]
+#guard selection true false true == some [(2,.indexFilter)]
+#guard selection false true false == some []
 
 private def execDiamond (prov : IndexProvider) : List Table :=
   let cache := tabulateAt (fun off => runNodeExt prov diamondPolicy off diamondDB) diamondDAG.graph 0

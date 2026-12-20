@@ -174,7 +174,7 @@ private def tagDict : DictColumn :=
    [some 0, some 1, some 2, some 3, some 4, some 3, none, none]⟩
 
 private def viaDict : FilterAccess data :=
-  .dictionary tagDict ((DictColumn.checkCodes_iff _).mp (by decide)) rfl
+  .dictionary tagDict ((DictColumn.checkCodes_iff _).mp (by decide +kernel)) rfl
 
 /-- RLE runs over the instants, so the bucket test is evaluated once per run. -/
 private def viaRuns : FilterAccess data :=

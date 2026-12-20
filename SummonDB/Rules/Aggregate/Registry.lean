@@ -1,3 +1,4 @@
+import SummonDB.Rules.Aggregate.FactorProduct
 import SummonDB.Rules.Aggregate.TopKey
 import SummonDB.Rules.Aggregate.Domain
 import SummonDB.Rules.Aggregate.Keys
@@ -76,6 +77,6 @@ def aggregateCandidateRules : List Rule :=
       fun | .aggregate ⟨[_,.call _ _ _],none,_⟩ _ => true | _ => false⟩ lateDimension ]
 
 def aggregateFamily : List Rule :=
-  aggregateRules ++ aggregateCandidateRules
+  aggregateRules ++ aggregateCandidateRules ++ [factorProductRule]
 
 end SummonDB.DAG

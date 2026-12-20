@@ -387,13 +387,16 @@ def greedyOrder (jg : JoinGraph) : Option JoinTree :=
             match ts[i]?, ts[j]? with
             | some ti, some tj =>
               let cand := JoinTree.join ti tj
-              some (i, j, cand, (jg.evalCost cand).2)
+              let linked := jg.edges.any fun e =>
+                (ti.leaves.contains e.u && tj.leaves.contains e.v) ||
+                (ti.leaves.contains e.v && tj.leaves.contains e.u)
+              some (i, j, cand, ((!linked).toNat, (jg.evalCost cand).2))
             | _, _ => none
           else none
       match pairs.foldl (fun best cur =>
           match best with
           | none => some cur
-          | some b => if cur.2.2.2 < b.2.2.2 then some cur else some b) none with
+          | some b => if cur.2.2.2.1 < b.2.2.2.1 || (cur.2.2.2.1 == b.2.2.2.1 && cur.2.2.2.2 < b.2.2.2.2) then some cur else some b) none with
       | none => none
       | some (bi, bj, merged, _) =>
         let rest := ts.zipIdx.filterMap fun (t, idx) =>

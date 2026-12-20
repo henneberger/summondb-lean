@@ -155,7 +155,7 @@ private def schemas3 : List Schema := [[.number], [.number], [.number]]
 theorem inputSchemas :
     input.validate sources = some schemas3 ∧
     input.eval db = [[[5], [5]], rows, [[5], [5]]] := by
-  decide
+  decide +kernel
 
 /-! ### Independent regression: the per-page switch changes the executed answer -/
 
@@ -174,9 +174,9 @@ theorem regression :
     rows.filter (test miss) = [] ∧
     (rows.filter (test (.and five residual))).length = 2 := by
   simp only [PostingPage.scan_correct]
-  have h5 : test five [5] = true := by decide
-  have h3 : test five [3] = false := by decide
-  have hn : test five [.null] = false := by decide
+  have h5 : test five [5] = true := by decide +kernel
+  have h3 : test five [3] = false := by decide +kernel
+  have hn : test five [.null] = false := by decide +kernel
   have hmul : (5 : Rat) * 5 = 25 := by
     rw [show (5 : Rat) = ((5 : Int) : Rat) by rfl, ← Int.cast_mul]
     norm_cast
@@ -184,8 +184,8 @@ theorem regression :
     simp [test, residual, Pred.eval, Expr.eval, Row.atCol, Cell.arith, Cell.sqlGt,
       Cell.number?, Cell.compare?, Truth.accept, show (5 : Cell) = Cell.num 5 from rfl,
       show (10 : Cell) = Cell.num 10 from rfl, Cell.num, hmul]
-    decide
-  have hm : List.filter (test miss) rows = [] := by decide
+    decide +kernel
+  have hm : List.filter (test miss) rows = [] := by decide +kernel
   refine ⟨?_, ?_, ?_, ?_, hm, ?_⟩
   · simp [hotPage, List.filter, test_and, h5, hn, hr]
   · simp [hotPage, List.filter, h5, hn]

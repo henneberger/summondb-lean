@@ -1,0 +1,734 @@
+!=	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+%	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+&&	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+*	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
++		scalar	ANY[]	CONSISTENT	false	ANY[]
++	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
++	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+-	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+-	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+->>	JSON;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+->>	VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+<	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+<=	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+<@	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+=	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+>	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+>=	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+@	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+@>	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+__between	ANY;ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+__cast	ANY	scalar	ANY	CONSISTENT	false	-
+__internal_barrier	ANY	scalar	ANY	CONSISTENT	false	-
+__internal_compress_geometry_point	GEOMETRY	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_compress_integral_ubigint	HUGEINT;HUGEINT	scalar	UBIGINT	CONSISTENT	false	-
+__internal_compress_integral_ubigint	UHUGEINT;UHUGEINT	scalar	UBIGINT	CONSISTENT	false	-
+__internal_compress_integral_uinteger	BIGINT;BIGINT	scalar	UINTEGER	CONSISTENT	false	-
+__internal_compress_integral_uinteger	HUGEINT;HUGEINT	scalar	UINTEGER	CONSISTENT	false	-
+__internal_compress_integral_uinteger	UBIGINT;UBIGINT	scalar	UINTEGER	CONSISTENT	false	-
+__internal_compress_integral_uinteger	UHUGEINT;UHUGEINT	scalar	UINTEGER	CONSISTENT	false	-
+__internal_compress_integral_usmallint	BIGINT;BIGINT	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_usmallint	HUGEINT;HUGEINT	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_usmallint	INTEGER;INTEGER	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_usmallint	UBIGINT;UBIGINT	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_usmallint	UHUGEINT;UHUGEINT	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_usmallint	UINTEGER;UINTEGER	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	BIGINT;BIGINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	HUGEINT;HUGEINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	INTEGER;INTEGER	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	SMALLINT;SMALLINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	UBIGINT;UBIGINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	UHUGEINT;UHUGEINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	UINTEGER;UINTEGER	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_integral_utinyint	USMALLINT;USMALLINT	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compress_string_hugeint	VARCHAR	scalar	HUGEINT	CONSISTENT	false	-
+__internal_compress_string_ubigint	VARCHAR	scalar	UBIGINT	CONSISTENT	false	-
+__internal_compress_string_uhugeint	VARCHAR	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_compress_string_uinteger	VARCHAR	scalar	UINTEGER	CONSISTENT	false	-
+__internal_compress_string_usmallint	VARCHAR	scalar	USMALLINT	CONSISTENT	false	-
+__internal_compress_string_utinyint	VARCHAR	scalar	UTINYINT	CONSISTENT	false	-
+__internal_compressed_materialization_cast	ANY	scalar	ANY	CONSISTENT	false	-
+__internal_decompress_geometry_point	UHUGEINT	scalar	GEOMETRY	CONSISTENT	false	-
+__internal_decompress_integral_bigint	UINTEGER;BIGINT	scalar	BIGINT	CONSISTENT	false	-
+__internal_decompress_integral_bigint	USMALLINT;BIGINT	scalar	BIGINT	CONSISTENT	false	-
+__internal_decompress_integral_bigint	UTINYINT;BIGINT	scalar	BIGINT	CONSISTENT	false	-
+__internal_decompress_integral_hugeint	UBIGINT;HUGEINT	scalar	HUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_hugeint	UINTEGER;HUGEINT	scalar	HUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_hugeint	USMALLINT;HUGEINT	scalar	HUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_hugeint	UTINYINT;HUGEINT	scalar	HUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_integer	USMALLINT;INTEGER	scalar	INTEGER	CONSISTENT	false	-
+__internal_decompress_integral_integer	UTINYINT;INTEGER	scalar	INTEGER	CONSISTENT	false	-
+__internal_decompress_integral_smallint	UTINYINT;SMALLINT	scalar	SMALLINT	CONSISTENT	false	-
+__internal_decompress_integral_ubigint	UINTEGER;UBIGINT	scalar	UBIGINT	CONSISTENT	false	-
+__internal_decompress_integral_ubigint	USMALLINT;UBIGINT	scalar	UBIGINT	CONSISTENT	false	-
+__internal_decompress_integral_ubigint	UTINYINT;UBIGINT	scalar	UBIGINT	CONSISTENT	false	-
+__internal_decompress_integral_uhugeint	UBIGINT;UHUGEINT	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_uhugeint	UINTEGER;UHUGEINT	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_uhugeint	USMALLINT;UHUGEINT	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_uhugeint	UTINYINT;UHUGEINT	scalar	UHUGEINT	CONSISTENT	false	-
+__internal_decompress_integral_uinteger	USMALLINT;UINTEGER	scalar	UINTEGER	CONSISTENT	false	-
+__internal_decompress_integral_uinteger	UTINYINT;UINTEGER	scalar	UINTEGER	CONSISTENT	false	-
+__internal_decompress_integral_usmallint	UTINYINT;USMALLINT	scalar	USMALLINT	CONSISTENT	false	-
+__internal_decompress_string	HUGEINT	scalar	VARCHAR	CONSISTENT	false	-
+__internal_decompress_string	UBIGINT	scalar	VARCHAR	CONSISTENT	false	-
+__internal_decompress_string	UHUGEINT	scalar	VARCHAR	CONSISTENT	false	-
+__internal_decompress_string	UINTEGER	scalar	VARCHAR	CONSISTENT	false	-
+__internal_decompress_string	USMALLINT	scalar	VARCHAR	CONSISTENT	false	-
+__internal_decompress_string	UTINYINT	scalar	VARCHAR	CONSISTENT	false	-
+__internal_json_copy_to_geojson	ANY;VARCHAR;VARCHAR;VARCHAR;VARCHAR;BOOLEAN	scalar	JSON	CONSISTENT	false	-
+__internal_json_copy_to_json	ANY;VARCHAR;VARCHAR	scalar	JSON	CONSISTENT	false	-
+__internal_tablefilter_bloom_filter	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+__internal_tablefilter_dynamic	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+__internal_tablefilter_optional	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+__internal_tablefilter_prefix_range	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+__internal_tablefilter_selectivity_optional	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+abs	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+add		scalar	ANY[]	CONSISTENT	false	ANY[]
+add	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+add	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+aggregate	ANY[];VARCHAR	scalar	ANY	CONSISTENT	false	ANY
+alias	ANY	scalar	VARCHAR	CONSISTENT	false	-
+any_value	ANY	aggregate	ANY	CONSISTENT	false	-
+any_value	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+apply	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+approx_count_distinct	ANY	aggregate	BIGINT	CONSISTENT	false	-
+approx_quantile	BIGINT;FLOAT	aggregate	BIGINT	CONSISTENT	false	-
+approx_quantile	BIGINT;FLOAT[]	aggregate	BIGINT[]	CONSISTENT	false	-
+approx_quantile	DATE;FLOAT	aggregate	DATE	CONSISTENT	false	-
+approx_quantile	DATE;FLOAT[]	aggregate	DATE[]	CONSISTENT	false	-
+approx_quantile	DECIMAL;FLOAT	aggregate	DECIMAL	CONSISTENT	false	-
+approx_quantile	DECIMAL;FLOAT[]	aggregate	DECIMAL[]	CONSISTENT	false	-
+approx_quantile	DOUBLE;FLOAT	aggregate	DOUBLE	CONSISTENT	false	-
+approx_quantile	DOUBLE;FLOAT[]	aggregate	DOUBLE[]	CONSISTENT	false	-
+approx_quantile	FLOAT;FLOAT[]	aggregate	FLOAT[]	CONSISTENT	false	-
+approx_quantile	HUGEINT;FLOAT	aggregate	HUGEINT	CONSISTENT	false	-
+approx_quantile	HUGEINT;FLOAT[]	aggregate	HUGEINT[]	CONSISTENT	false	-
+approx_quantile	INTEGER;FLOAT	aggregate	INTEGER	CONSISTENT	false	-
+approx_quantile	INTEGER;FLOAT[]	aggregate	INTEGER[]	CONSISTENT	false	-
+approx_quantile	SMALLINT;FLOAT	aggregate	SMALLINT	CONSISTENT	false	-
+approx_quantile	SMALLINT;FLOAT[]	aggregate	SMALLINT[]	CONSISTENT	false	-
+approx_quantile	TIME WITH TIME ZONE;FLOAT	aggregate	TIME WITH TIME ZONE	CONSISTENT	false	-
+approx_quantile	TIME WITH TIME ZONE;FLOAT[]	aggregate	TIME WITH TIME ZONE[]	CONSISTENT	false	-
+approx_quantile	TIME;FLOAT	aggregate	TIME	CONSISTENT	false	-
+approx_quantile	TIME;FLOAT[]	aggregate	TIME[]	CONSISTENT	false	-
+approx_quantile	TIMESTAMP WITH TIME ZONE;FLOAT	aggregate	TIMESTAMP WITH TIME ZONE	CONSISTENT	false	-
+approx_quantile	TIMESTAMP WITH TIME ZONE;FLOAT[]	aggregate	TIMESTAMP WITH TIME ZONE[]	CONSISTENT	false	-
+approx_quantile	TIMESTAMP;FLOAT	aggregate	TIMESTAMP	CONSISTENT	false	-
+approx_quantile	TIMESTAMP;FLOAT[]	aggregate	TIMESTAMP[]	CONSISTENT	false	-
+approx_quantile	TIMESTAMPTZ_NS;FLOAT	aggregate	TIMESTAMPTZ_NS	CONSISTENT	false	-
+approx_quantile	TIMESTAMP_NS;FLOAT	aggregate	TIMESTAMP_NS	CONSISTENT	false	-
+approx_quantile	TIME_NS;FLOAT	aggregate	TIME_NS	CONSISTENT	false	-
+approx_quantile	TINYINT;FLOAT[]	aggregate	TINYINT[]	CONSISTENT	false	-
+approx_top_k	ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+arbitrary	ANY	aggregate	ANY	CONSISTENT	false	-
+arbitrary	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+arg_max	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_max	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_max	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_max_null	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_null	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+arg_max_nulls_last	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_max_nulls_last	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+arg_min	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_min	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_min	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_min_null	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_null	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+arg_min_nulls_last	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+arg_min_nulls_last	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+argmax	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+argmax	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+argmax	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+argmax	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+argmin	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+argmin	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+argmin	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+argmin	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+array_agg	T	aggregate	T[]	CONSISTENT	false	-
+array_aggr	ANY[];VARCHAR	scalar	ANY	CONSISTENT	false	ANY
+array_aggregate	ANY[];VARCHAR	scalar	ANY	CONSISTENT	false	ANY
+array_apply	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+array_cat		scalar	ANY[]	CONSISTENT	false	ANY[]
+array_concat		scalar	ANY[]	CONSISTENT	false	ANY[]
+array_contains	T[];T	scalar	BOOLEAN	CONSISTENT	false	-
+array_cosine_distance	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_cosine_distance	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_cosine_similarity	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_cosine_similarity	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_distance	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_distance	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_distinct	T[]	scalar	T[]	CONSISTENT	false	-
+array_dot_product	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_dot_product	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_extract	STRUCT;VARCHAR	scalar	ANY	CONSISTENT	false	-
+array_extract	TUPLE;BIGINT	scalar	ANY	CONSISTENT	false	-
+array_extract	T[];BIGINT	scalar	T	CONSISTENT	false	-
+array_filter	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+array_grade_up	ANY[]	scalar	BIGINT[]	CONSISTENT	false	-
+array_grade_up	ANY[];VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+array_grade_up	ANY[];VARCHAR;VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+array_has	T[];T	scalar	BOOLEAN	CONSISTENT	false	-
+array_has_all	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+array_has_any	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+array_indexof	T[];T	scalar	INTEGER	CONSISTENT	false	-
+array_inner_product	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_inner_product	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_intersect	T[];T[]	scalar	T[]	CONSISTENT	false	-
+array_length	ANY[]	scalar	BIGINT	CONSISTENT	false	-
+array_length	ANY[];BIGINT	scalar	BIGINT	CONSISTENT	false	-
+array_negative_dot_product	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_negative_dot_product	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_negative_inner_product	DOUBLE[ANY];DOUBLE[ANY]	scalar	DOUBLE	CONSISTENT	false	-
+array_negative_inner_product	FLOAT[ANY];FLOAT[ANY]	scalar	FLOAT	CONSISTENT	false	-
+array_position	T[];T	scalar	INTEGER	CONSISTENT	false	-
+array_reduce	ANY[];LAMBDA	scalar	ANY	CONSISTENT	false	-
+array_reduce	ANY[];LAMBDA;ANY	scalar	ANY	CONSISTENT	false	-
+array_resize	ANY[];ANY	scalar	ANY[]	CONSISTENT	false	-
+array_resize	ANY[];ANY;ANY	scalar	ANY[]	CONSISTENT	false	-
+array_reverse_sort	ANY[]	scalar	ANY[]	CONSISTENT	false	-
+array_reverse_sort	ANY[];VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+array_select	T[];BIGINT[]	scalar	T[]	CONSISTENT	false	-
+array_slice	ANY;ANY;ANY	scalar	ANY	CONSISTENT	false	-
+array_slice	ANY;ANY;ANY;BIGINT	scalar	ANY	CONSISTENT	false	-
+array_sort	ANY[]	scalar	ANY[]	CONSISTENT	false	-
+array_sort	ANY[];VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+array_sort	ANY[];VARCHAR;VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+array_to_json		scalar	JSON	CONSISTENT	false	ANY
+array_transform	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+array_unique	ANY[]	scalar	UBIGINT	CONSISTENT	false	-
+array_value		scalar	ARRAY	CONSISTENT	false	ANY
+array_where	T[];BOOLEAN[]	scalar	T[]	CONSISTENT	false	-
+array_zip		scalar	STRUCT[]	CONSISTENT	false	ANY
+avg	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+bitstring_agg	BIGINT;BIGINT;BIGINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	HUGEINT;HUGEINT;HUGEINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	INTEGER;INTEGER;INTEGER	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	SMALLINT;SMALLINT;SMALLINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	TINYINT;TINYINT;TINYINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	UBIGINT;UBIGINT;UBIGINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	UHUGEINT;UHUGEINT;UHUGEINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	UINTEGER;UINTEGER;UINTEGER	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	USMALLINT;USMALLINT;USMALLINT	aggregate	BIT	CONSISTENT	false	-
+bitstring_agg	UTINYINT;UTINYINT;UTINYINT	aggregate	BIT	CONSISTENT	false	-
+can_cast_implicitly	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+cardinality	ANY	scalar	UBIGINT	CONSISTENT	false	ANY
+cast_to_type	ANY;ANY	scalar	ANY	CONSISTENT	false	-
+ceil	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+ceiling	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+char_length	ANY[]	scalar	BIGINT	CONSISTENT	false	-
+character_length	ANY[]	scalar	BIGINT	CONSISTENT	false	-
+combine	ANY;ANY	scalar	ANY	CONSISTENT	false	-
+combine_aggr	ANY	aggregate	ANY	CONSISTENT	false	-
+combine_aggr	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+concat	ANY	scalar	ANY	CONSISTENT	false	ANY
+concat_ws	VARCHAR;ANY	scalar	VARCHAR	CONSISTENT	false	ANY
+constant_or_null	ANY;ANY	scalar	ANY	CONSISTENT	false	ANY
+contains	MAP(K, V);K	scalar	BOOLEAN	CONSISTENT	false	-
+contains	TUPLE;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+contains	T[];T	scalar	BOOLEAN	CONSISTENT	false	-
+count	ANY	aggregate	BIGINT	CONSISTENT	false	-
+create_sort_key	ANY	scalar	BLOB	CONSISTENT	false	ANY
+current_schemas	BOOLEAN	scalar	VARCHAR[]	CONSISTENT_WITHIN_QUERY	false	-
+current_setting	VARCHAR	scalar	ANY	CONSISTENT_WITHIN_QUERY	false	-
+currval	VARCHAR	scalar	BIGINT	VOLATILE	true	-
+date_part	VARCHAR[];DATE	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];INTERVAL	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];TIME	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];TIME WITH TIME ZONE	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];TIMESTAMP	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];TIMESTAMP WITH TIME ZONE	scalar	STRUCT	CONSISTENT_WITHIN_QUERY	false	-
+date_part	VARCHAR[];TIMESTAMPTZ_NS	scalar	STRUCT	CONSISTENT_WITHIN_QUERY	false	-
+date_part	VARCHAR[];TIMESTAMP_NS	scalar	STRUCT	CONSISTENT	false	-
+date_part	VARCHAR[];TIME_NS	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];DATE	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];INTERVAL	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];TIME	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];TIME WITH TIME ZONE	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];TIMESTAMP	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];TIMESTAMP WITH TIME ZONE	scalar	STRUCT	CONSISTENT_WITHIN_QUERY	false	-
+datepart	VARCHAR[];TIMESTAMPTZ_NS	scalar	STRUCT	CONSISTENT_WITHIN_QUERY	false	-
+datepart	VARCHAR[];TIMESTAMP_NS	scalar	STRUCT	CONSISTENT	false	-
+datepart	VARCHAR[];TIME_NS	scalar	STRUCT	CONSISTENT	false	-
+decimal_average	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+decimal_division	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+decimal_division	DECIMAL;DECIMAL;INTEGER	scalar	DECIMAL	CONSISTENT	false	-
+element_at	MAP(K, V);K	scalar	V[]	CONSISTENT	false	-
+entropy	ANY	aggregate	DOUBLE	CONSISTENT	false	-
+enum_code	ANY	scalar	ANY	CONSISTENT	false	-
+enum_first	ANY	scalar	VARCHAR	CONSISTENT	false	-
+enum_last	ANY	scalar	VARCHAR	CONSISTENT	false	-
+enum_range	ANY	scalar	VARCHAR[]	CONSISTENT	false	-
+enum_range_boundary	ANY;ANY	scalar	VARCHAR[]	CONSISTENT	false	-
+equi_width_bins	ANY;ANY;BIGINT;BOOLEAN	scalar	ANY[]	CONSISTENT	false	-
+equi_width_bins	BIGINT;BIGINT;BIGINT;BOOLEAN	scalar	ANY[]	CONSISTENT	false	-
+equi_width_bins	DOUBLE;DOUBLE;BIGINT;BOOLEAN	scalar	ANY[]	CONSISTENT	false	-
+equi_width_bins	TIMESTAMP;TIMESTAMP;BIGINT;BOOLEAN	scalar	ANY[]	CONSISTENT	false	-
+error	VARCHAR	scalar	"NULL"	VOLATILE	true	-
+filter	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+finalize	ANY	scalar	INVALID	CONSISTENT	false	-
+first	ANY	aggregate	ANY	CONSISTENT	false	-
+first	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+flatten	T[][]	scalar	T[]	CONSISTENT	false	-
+floor	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+format	VARCHAR	scalar	VARCHAR	CONSISTENT	false	ANY
+from_json	JSON;VARCHAR	scalar	ANY	CONSISTENT	false	-
+from_json	VARCHAR;VARCHAR	scalar	ANY	CONSISTENT	false	-
+from_json_strict	JSON;VARCHAR	scalar	ANY	CONSISTENT	false	-
+from_json_strict	VARCHAR;VARCHAR	scalar	ANY	CONSISTENT	false	-
+get_type	ANY	scalar	TYPE	CONSISTENT	false	-
+getvariable	VARCHAR	scalar	ANY	CONSISTENT_WITHIN_QUERY	false	-
+grade_up	ANY[]	scalar	BIGINT[]	CONSISTENT	false	-
+grade_up	ANY[];VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+grade_up	ANY[];VARCHAR;VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+greatest	ANY	scalar	ANY	CONSISTENT	false	ANY
+group_concat	ANY	aggregate	VARCHAR	CONSISTENT	false	-
+group_concat	ANY;VARCHAR	aggregate	VARCHAR	CONSISTENT	false	-
+hash	ANY	scalar	UBIGINT	CONSISTENT	false	ANY
+histogram	ANY	aggregate	MAP	CONSISTENT	false	-
+histogram	T;T[]	aggregate	MAP	CONSISTENT	false	-
+histogram_exact	T;T[]	aggregate	MAP	CONSISTENT	false	-
+hive_partition_component	VARCHAR;ANY	scalar	VARCHAR	CONSISTENT	false	-
+icu_sort_key	VARCHAR;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+index_key	STRUCT;VARCHAR	scalar	BLOB	CONSISTENT	false	ANY
+invoke	LAMBDA;ANY	scalar	ANY	CONSISTENT	false	ANY
+is distinct from	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+is not distinct from	ANY;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+is_histogram_other_bin	ANY	scalar	BOOLEAN	CONSISTENT	false	-
+json_array		scalar	JSON	CONSISTENT	false	ANY
+json_array_length	JSON;VARCHAR[]	scalar	UBIGINT[]	CONSISTENT	false	-
+json_array_length	VARCHAR;VARCHAR[]	scalar	UBIGINT[]	CONSISTENT	false	-
+json_deep_merge	JSON;JSON	scalar	JSON	CONSISTENT	false	JSON
+json_exists	JSON;VARCHAR[]	scalar	BOOLEAN[]	CONSISTENT	false	-
+json_exists	VARCHAR;VARCHAR[]	scalar	BOOLEAN[]	CONSISTENT	false	-
+json_extract	JSON;VARCHAR[]	scalar	JSON[]	CONSISTENT	false	-
+json_extract	VARCHAR;VARCHAR[]	scalar	JSON[]	CONSISTENT	false	-
+json_extract_path	JSON;VARCHAR[]	scalar	JSON[]	CONSISTENT	false	-
+json_extract_path	VARCHAR;VARCHAR[]	scalar	JSON[]	CONSISTENT	false	-
+json_extract_path_text	JSON;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_extract_path_text	VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_extract_string	JSON;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_extract_string	VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_keys	JSON;VARCHAR[]	scalar	VARCHAR[][]	CONSISTENT	false	-
+json_keys	VARCHAR;VARCHAR[]	scalar	VARCHAR[][]	CONSISTENT	false	-
+json_merge_patch	JSON;JSON	scalar	JSON	CONSISTENT	false	JSON
+json_object		scalar	JSON	CONSISTENT	false	ANY
+json_quote		scalar	JSON	CONSISTENT	false	ANY
+json_serialize_plan	VARCHAR;BOOLEAN;BOOLEAN;BOOLEAN;BOOLEAN;BOOLEAN	scalar	JSON	CONSISTENT	false	-
+json_serialize_sql	VARCHAR;BOOLEAN;BOOLEAN;BOOLEAN;BOOLEAN	scalar	JSON	CONSISTENT	false	-
+json_transform	JSON;VARCHAR	scalar	ANY	CONSISTENT	false	-
+json_transform	VARCHAR;VARCHAR	scalar	ANY	CONSISTENT	false	-
+json_transform_strict	JSON;VARCHAR	scalar	ANY	CONSISTENT	false	-
+json_transform_strict	VARCHAR;VARCHAR	scalar	ANY	CONSISTENT	false	-
+json_type	JSON;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_type	VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_value	JSON;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+json_value	VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+last	ANY	aggregate	ANY	CONSISTENT	false	-
+last	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+least	ANY	scalar	ANY	CONSISTENT	false	ANY
+len	ANY[]	scalar	BIGINT	CONSISTENT	false	-
+length	ANY[]	scalar	BIGINT	CONSISTENT	false	-
+list	T	aggregate	T[]	CONSISTENT	false	-
+list_aggr	ANY[];VARCHAR	scalar	ANY	CONSISTENT	false	ANY
+list_aggregate	ANY[];VARCHAR	scalar	ANY	CONSISTENT	false	ANY
+list_apply	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+list_cat		scalar	ANY[]	CONSISTENT	false	ANY[]
+list_concat		scalar	ANY[]	CONSISTENT	false	ANY[]
+list_contains	T[];T	scalar	BOOLEAN	CONSISTENT	false	-
+list_distinct	T[]	scalar	T[]	CONSISTENT	false	-
+list_element	T[];BIGINT	scalar	T	CONSISTENT	false	-
+list_extract	T[];BIGINT	scalar	T	CONSISTENT	false	-
+list_filter	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+list_grade_up	ANY[]	scalar	BIGINT[]	CONSISTENT	false	-
+list_grade_up	ANY[];VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+list_grade_up	ANY[];VARCHAR;VARCHAR	scalar	BIGINT[]	CONSISTENT	false	-
+list_has	T[];T	scalar	BOOLEAN	CONSISTENT	false	-
+list_has_all	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+list_has_any	T[];T[]	scalar	BOOLEAN	CONSISTENT	false	-
+list_indexof	T[];T	scalar	INTEGER	CONSISTENT	false	-
+list_intersect	T[];T[]	scalar	T[]	CONSISTENT	false	-
+list_pack		scalar	"NULL"[]	CONSISTENT	false	-
+list_pack	T	scalar	T[]	CONSISTENT	false	T
+list_position	T[];T	scalar	INTEGER	CONSISTENT	false	-
+list_reduce	ANY[];LAMBDA	scalar	ANY	CONSISTENT	false	-
+list_reduce	ANY[];LAMBDA;ANY	scalar	ANY	CONSISTENT	false	-
+list_resize	ANY[];ANY	scalar	ANY[]	CONSISTENT	false	-
+list_resize	ANY[];ANY;ANY	scalar	ANY[]	CONSISTENT	false	-
+list_reverse_sort	ANY[]	scalar	ANY[]	CONSISTENT	false	-
+list_reverse_sort	ANY[];VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+list_select	T[];BIGINT[]	scalar	T[]	CONSISTENT	false	-
+list_slice	ANY;ANY;ANY	scalar	ANY	CONSISTENT	false	-
+list_slice	ANY;ANY;ANY;BIGINT	scalar	ANY	CONSISTENT	false	-
+list_sort	ANY[]	scalar	ANY[]	CONSISTENT	false	-
+list_sort	ANY[];VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+list_sort	ANY[];VARCHAR;VARCHAR	scalar	ANY[]	CONSISTENT	false	-
+list_transform	ANY[];LAMBDA	scalar	ANY[]	CONSISTENT	false	-
+list_unique	ANY[]	scalar	UBIGINT	CONSISTENT	false	-
+list_value		scalar	"NULL"[]	CONSISTENT	false	-
+list_value	T	scalar	T[]	CONSISTENT	false	T
+list_where	T[];BOOLEAN[]	scalar	T[]	CONSISTENT	false	-
+list_zip		scalar	STRUCT[]	CONSISTENT	false	ANY
+listagg	ANY	aggregate	VARCHAR	CONSISTENT	false	-
+listagg	ANY;VARCHAR	aggregate	VARCHAR	CONSISTENT	false	-
+lttb	DOUBLE;DOUBLE;BIGINT	aggregate	STRUCT(x DOUBLE, y DOUBLE)[]	CONSISTENT	false	-
+lttb	DOUBLE;FLOAT;BIGINT	aggregate	STRUCT(x DOUBLE, y FLOAT)[]	CONSISTENT	false	-
+lttb	FLOAT;DOUBLE;BIGINT	aggregate	STRUCT(x FLOAT, y DOUBLE)[]	CONSISTENT	false	-
+lttb	FLOAT;FLOAT;BIGINT	aggregate	STRUCT(x FLOAT, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMP WITH TIME ZONE;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMP WITH TIME ZONE, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMP WITH TIME ZONE;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMP WITH TIME ZONE, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMP;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMP, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMP;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMP, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMPTZ_NS;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMPTZ_NS, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMPTZ_NS;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMPTZ_NS, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_MS;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMP_MS, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_MS;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMP_MS, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_NS;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMP_NS, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_NS;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMP_NS, y FLOAT)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_S;DOUBLE;BIGINT	aggregate	STRUCT(x TIMESTAMP_S, y DOUBLE)[]	CONSISTENT	false	-
+lttb	TIMESTAMP_S;FLOAT;BIGINT	aggregate	STRUCT(x TIMESTAMP_S, y FLOAT)[]	CONSISTENT	false	-
+mad	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+make_date	STRUCT("year" BIGINT, "month" BIGINT, "day" BIGINT)	scalar	DATE	CONSISTENT	false	-
+make_type	VARCHAR	scalar	TYPE	CONSISTENT	false	ANY
+map		scalar	MAP("NULL", "NULL")	CONSISTENT	false	-
+map	K[];V[]	scalar	MAP(K, V)	CONSISTENT	false	-
+map_concat		scalar	LIST	CONSISTENT	false	ANY
+map_contains	MAP(K, V);K	scalar	BOOLEAN	CONSISTENT	false	-
+map_entries	MAP(K, V)	scalar	STRUCT("key" K, "value" V)[]	CONSISTENT	false	-
+map_extract	MAP(K, V);K	scalar	V[]	CONSISTENT	false	-
+map_extract_value	MAP(K, V);K	scalar	V	CONSISTENT	false	-
+map_from_entries	TUPLE(K, V)[]	scalar	MAP(K, V)	CONSISTENT	false	-
+map_keys	MAP(K, V)	scalar	K[]	CONSISTENT	false	-
+map_values	MAP(K, V)	scalar	V[]	CONSISTENT	false	-
+max	ANY	aggregate	ANY	CONSISTENT	false	-
+max	ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+max_by	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+max_by	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+max_by	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+max_by	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+max_by	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+mean	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+median	ANY	aggregate	ANY	CONSISTENT	false	-
+min	ANY	aggregate	ANY	CONSISTENT	false	-
+min	ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+min_by	ANY;ANY	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;ANY;BIGINT	aggregate	ANY[]	CONSISTENT	false	-
+min_by	ANY;BIGINT	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;BLOB	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;DATE	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;HUGEINT	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;INTEGER	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;TIMESTAMP	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;TIMESTAMP WITH TIME ZONE	aggregate	ANY	CONSISTENT	false	-
+min_by	ANY;VARCHAR	aggregate	ANY	CONSISTENT	false	-
+min_by	DECIMAL;BIGINT	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;BLOB	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;DATE	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;HUGEINT	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;TIMESTAMP	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;TIMESTAMP WITH TIME ZONE	aggregate	DECIMAL	CONSISTENT	false	-
+min_by	DECIMAL;VARCHAR	aggregate	DECIMAL	CONSISTENT	false	-
+mod	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+mode	ANY	aggregate	ANY	CONSISTENT	false	-
+multiply	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+nextval	VARCHAR	scalar	BIGINT	VOLATILE	true	-
+parse_duckdb_log_message	VARCHAR;VARCHAR	scalar	ANY	CONSISTENT	false	-
+path_join	VARCHAR	scalar	VARCHAR	CONSISTENT	false	VARCHAR
+printf	VARCHAR	scalar	VARCHAR	CONSISTENT	false	ANY
+quantile	ANY	aggregate	ANY	CONSISTENT	false	-
+quantile	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+quantile	ANY;DOUBLE[]	aggregate	ANY	CONSISTENT	false	-
+quantile_cont	BIGINT;DOUBLE	aggregate	BIGINT	CONSISTENT	false	-
+quantile_cont	BIGINT;DOUBLE[]	aggregate	BIGINT	CONSISTENT	false	-
+quantile_cont	DATE;DOUBLE	aggregate	DATE	CONSISTENT	false	-
+quantile_cont	DATE;DOUBLE[]	aggregate	DATE	CONSISTENT	false	-
+quantile_cont	DECIMAL;DOUBLE	aggregate	DECIMAL	CONSISTENT	false	-
+quantile_cont	DECIMAL;DOUBLE[]	aggregate	DECIMAL	CONSISTENT	false	-
+quantile_cont	DOUBLE;DOUBLE	aggregate	DOUBLE	CONSISTENT	false	-
+quantile_cont	DOUBLE;DOUBLE[]	aggregate	DOUBLE	CONSISTENT	false	-
+quantile_cont	FLOAT;DOUBLE	aggregate	FLOAT	CONSISTENT	false	-
+quantile_cont	FLOAT;DOUBLE[]	aggregate	FLOAT	CONSISTENT	false	-
+quantile_cont	HUGEINT;DOUBLE	aggregate	HUGEINT	CONSISTENT	false	-
+quantile_cont	HUGEINT;DOUBLE[]	aggregate	HUGEINT	CONSISTENT	false	-
+quantile_cont	INTEGER;DOUBLE	aggregate	INTEGER	CONSISTENT	false	-
+quantile_cont	INTEGER;DOUBLE[]	aggregate	INTEGER	CONSISTENT	false	-
+quantile_cont	SMALLINT;DOUBLE	aggregate	SMALLINT	CONSISTENT	false	-
+quantile_cont	SMALLINT;DOUBLE[]	aggregate	SMALLINT	CONSISTENT	false	-
+quantile_cont	TIME WITH TIME ZONE;DOUBLE	aggregate	TIME WITH TIME ZONE	CONSISTENT	false	-
+quantile_cont	TIME WITH TIME ZONE;DOUBLE[]	aggregate	TIME WITH TIME ZONE	CONSISTENT	false	-
+quantile_cont	TIME;DOUBLE	aggregate	TIME	CONSISTENT	false	-
+quantile_cont	TIME;DOUBLE[]	aggregate	TIME	CONSISTENT	false	-
+quantile_cont	TIMESTAMP WITH TIME ZONE;DOUBLE	aggregate	TIMESTAMP WITH TIME ZONE	CONSISTENT	false	-
+quantile_cont	TIMESTAMP WITH TIME ZONE;DOUBLE[]	aggregate	TIMESTAMP WITH TIME ZONE	CONSISTENT	false	-
+quantile_cont	TIMESTAMP;DOUBLE	aggregate	TIMESTAMP	CONSISTENT	false	-
+quantile_cont	TIMESTAMP;DOUBLE[]	aggregate	TIMESTAMP	CONSISTENT	false	-
+quantile_cont	TIMESTAMPTZ_NS;DOUBLE	aggregate	TIMESTAMPTZ_NS	CONSISTENT	false	-
+quantile_cont	TIMESTAMPTZ_NS;DOUBLE[]	aggregate	TIMESTAMPTZ_NS	CONSISTENT	false	-
+quantile_cont	TINYINT;DOUBLE	aggregate	TINYINT	CONSISTENT	false	-
+quantile_cont	TINYINT;DOUBLE[]	aggregate	TINYINT	CONSISTENT	false	-
+quantile_disc	ANY	aggregate	ANY	CONSISTENT	false	-
+quantile_disc	ANY;DOUBLE	aggregate	ANY	CONSISTENT	false	-
+quantile_disc	ANY;DOUBLE[]	aggregate	ANY	CONSISTENT	false	-
+reduce	ANY[];LAMBDA	scalar	ANY	CONSISTENT	false	-
+reduce	ANY[];LAMBDA;ANY	scalar	ANY	CONSISTENT	false	-
+regexp_extract	VARCHAR;VARCHAR;INTEGER	scalar	VARCHAR	CONSISTENT	false	-
+regexp_extract	VARCHAR;VARCHAR;INTEGER;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+regexp_extract	VARCHAR;VARCHAR;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+regexp_extract	VARCHAR;VARCHAR;VARCHAR[]	scalar	VARCHAR	CONSISTENT	false	-
+regexp_extract	VARCHAR;VARCHAR;VARCHAR[];VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+regexp_extract_all	VARCHAR;VARCHAR;INTEGER;VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+regexp_extract_all	VARCHAR;VARCHAR;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+regexp_extract_all	VARCHAR;VARCHAR;VARCHAR[];VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+regexp_full_match	VARCHAR;VARCHAR;VARCHAR	scalar	BOOLEAN	CONSISTENT	false	-
+regexp_matches	VARCHAR;VARCHAR;VARCHAR	scalar	BOOLEAN	CONSISTENT	false	-
+regexp_replace	VARCHAR;VARCHAR;VARCHAR;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+regexp_split_to_array	VARCHAR;VARCHAR;VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+remap_struct	ANY;ANY;ANY;ANY	scalar	ANY	CONSISTENT	false	-
+repeat	T[];BIGINT	scalar	T[]	CONSISTENT	false	-
+replace_type	ANY;ANY;ANY	scalar	ANY	CONSISTENT	false	-
+reservoir_quantile	BIGINT;DOUBLE;INTEGER	aggregate	BIGINT	CONSISTENT	false	-
+reservoir_quantile	BIGINT;DOUBLE[];INTEGER	aggregate	BIGINT[]	CONSISTENT	false	-
+reservoir_quantile	DECIMAL;DOUBLE;INTEGER	aggregate	DECIMAL	CONSISTENT	false	-
+reservoir_quantile	DECIMAL;DOUBLE[];INTEGER	aggregate	DECIMAL[]	CONSISTENT	false	-
+reservoir_quantile	DOUBLE;DOUBLE;INTEGER	aggregate	DOUBLE	CONSISTENT	false	-
+reservoir_quantile	DOUBLE;DOUBLE[];INTEGER	aggregate	DOUBLE[]	CONSISTENT	false	-
+reservoir_quantile	FLOAT;DOUBLE;INTEGER	aggregate	FLOAT	CONSISTENT	false	-
+reservoir_quantile	FLOAT;DOUBLE[];INTEGER	aggregate	FLOAT[]	CONSISTENT	false	-
+reservoir_quantile	HUGEINT;DOUBLE;INTEGER	aggregate	HUGEINT	CONSISTENT	false	-
+reservoir_quantile	HUGEINT;DOUBLE[];INTEGER	aggregate	HUGEINT[]	CONSISTENT	false	-
+reservoir_quantile	INTEGER;DOUBLE;INTEGER	aggregate	INTEGER	CONSISTENT	false	-
+reservoir_quantile	INTEGER;DOUBLE[];INTEGER	aggregate	INTEGER[]	CONSISTENT	false	-
+reservoir_quantile	SMALLINT;DOUBLE;INTEGER	aggregate	SMALLINT	CONSISTENT	false	-
+reservoir_quantile	SMALLINT;DOUBLE[];INTEGER	aggregate	SMALLINT[]	CONSISTENT	false	-
+reservoir_quantile	TINYINT;DOUBLE;INTEGER	aggregate	TINYINT	CONSISTENT	false	-
+reservoir_quantile	TINYINT;DOUBLE[];INTEGER	aggregate	TINYINT[]	CONSISTENT	false	-
+round	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+round	DECIMAL;INTEGER	scalar	DECIMAL	CONSISTENT	false	-
+round_even	DECIMAL;INTEGER	scalar	DECIMAL	CONSISTENT	false	-
+roundbankers	DECIMAL;INTEGER	scalar	DECIMAL	CONSISTENT	false	-
+row		scalar	TUPLE	CONSISTENT	false	ANY
+row_to_json		scalar	JSON	CONSISTENT	false	ANY
+setseed	DOUBLE	scalar	"NULL"	VOLATILE	true	-
+setval	VARCHAR;BIGINT	scalar	BIGINT	VOLATILE	true	-
+setval	VARCHAR;BIGINT;BOOLEAN	scalar	BIGINT	VOLATILE	true	-
+sleep_ms	BIGINT	scalar	"NULL"	VOLATILE	true	-
+st_setcrs	GEOMETRY;VARCHAR	scalar	GEOMETRY	CONSISTENT	false	-
+stats	ANY	scalar	VARIANT	VOLATILE	true	-
+str_split_regex	VARCHAR;VARCHAR;VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+strftime	DATE;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+strftime	TIMESTAMP;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+strftime	TIMESTAMP_NS;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+strftime	VARCHAR;DATE	scalar	VARCHAR	CONSISTENT	false	-
+strftime	VARCHAR;TIMESTAMP	scalar	VARCHAR	CONSISTENT	false	-
+strftime	VARCHAR;TIMESTAMP WITH TIME ZONE	scalar	VARCHAR	CONSISTENT	false	-
+strftime	VARCHAR;TIMESTAMPTZ_NS	scalar	VARCHAR	CONSISTENT	false	-
+strftime	VARCHAR;TIMESTAMP_NS	scalar	VARCHAR	CONSISTENT	false	-
+string_agg	ANY	aggregate	VARCHAR	CONSISTENT	false	-
+string_agg	ANY;VARCHAR	aggregate	VARCHAR	CONSISTENT	false	-
+string_split_regex	VARCHAR;VARCHAR;VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+strptime	VARCHAR;VARCHAR	scalar	TIMESTAMP	CONSISTENT	false	-
+strptime	VARCHAR;VARCHAR[]	scalar	TIMESTAMP	CONSISTENT	false	-
+struct_concat		scalar	STRUCT	CONSISTENT	false	ANY
+struct_contains	TUPLE;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+struct_extract	STRUCT;VARCHAR	scalar	ANY	CONSISTENT	false	-
+struct_extract	TUPLE;BIGINT	scalar	ANY	CONSISTENT	false	-
+struct_extract_at	STRUCT;BIGINT	scalar	ANY	CONSISTENT	false	-
+struct_has	TUPLE;ANY	scalar	BOOLEAN	CONSISTENT	false	-
+struct_indexof	TUPLE;ANY	scalar	INTEGER	CONSISTENT	false	-
+struct_insert	ANY	scalar	STRUCT	CONSISTENT	false	ANY
+struct_keys	ANY	scalar	VARCHAR[]	CONSISTENT	false	-
+struct_pack		scalar	STRUCT	CONSISTENT	false	ANY
+struct_position	TUPLE;ANY	scalar	INTEGER	CONSISTENT	false	-
+struct_update	ANY	scalar	STRUCT	CONSISTENT	false	ANY
+struct_values	STRUCT	scalar	TUPLE	CONSISTENT	false	-
+subtract	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+subtract	DECIMAL;DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+sum	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+sum_no_overflow	DECIMAL	aggregate	DECIMAL	CONSISTENT	false	-
+switch	K;MAP(K, V)	scalar	V	CONSISTENT	false	-
+switch	K;MAP(K, V);V	scalar	V	CONSISTENT	false	-
+switch	MAP(K, V)	scalar	V	CONSISTENT	false	-
+switch	MAP(K, V);V	scalar	V	CONSISTENT	false	-
+to_aggregate_state	ANY;VARCHAR;ANY[]	scalar	ANY	CONSISTENT	false	-
+to_aggregate_state	ANY;VARCHAR;ANY[];ANY	scalar	ANY	CONSISTENT	false	-
+to_aggregate_state	ANY;VARCHAR;ANY[];ANY;ANY	scalar	ANY	CONSISTENT	false	-
+to_json		scalar	JSON	CONSISTENT	false	ANY
+trunc	DECIMAL	scalar	DECIMAL	CONSISTENT	false	-
+trunc	DECIMAL;INTEGER	scalar	DECIMAL	CONSISTENT	false	-
+try_strptime	VARCHAR;VARCHAR	scalar	TIMESTAMP	CONSISTENT	false	-
+try_strptime	VARCHAR;VARCHAR[]	scalar	TIMESTAMP	CONSISTENT	false	-
+typeof	ANY	scalar	VARCHAR	CONSISTENT	false	-
+union_extract	UNION;VARCHAR	scalar	ANY	CONSISTENT	false	-
+union_tag	UNION	scalar	ANY	CONSISTENT	false	-
+union_value		scalar	UNION	CONSISTENT	false	ANY
+unpivot_list		scalar	LIST	CONSISTENT	false	ANY
+variant_array_length	VARIANT;VARCHAR	scalar	UBIGINT	CONSISTENT	false	-
+variant_array_length	VARIANT;VARCHAR[]	scalar	UBIGINT[]	CONSISTENT	false	-
+variant_exists	VARIANT;VARCHAR	scalar	BOOLEAN	CONSISTENT	false	-
+variant_exists	VARIANT;VARCHAR[]	scalar	BOOLEAN[]	CONSISTENT	false	-
+variant_extract	VARIANT;UINTEGER	scalar	VARIANT	CONSISTENT	false	-
+variant_extract	VARIANT;VARCHAR	scalar	VARIANT	CONSISTENT	false	-
+variant_extract_string	VARIANT;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+variant_extract_string	VARIANT;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+variant_keys	VARIANT;VARCHAR	scalar	VARCHAR[]	CONSISTENT	false	-
+variant_keys	VARIANT;VARCHAR[]	scalar	VARCHAR[][]	CONSISTENT	false	-
+variant_to_parquet_variant	VARIANT	scalar	ANY	CONSISTENT	false	-
+variant_type	VARIANT;VARCHAR	scalar	VARCHAR	CONSISTENT	false	-
+variant_type	VARIANT;VARCHAR[]	scalar	VARCHAR[]	CONSISTENT	false	-
+vector_type	ANY	scalar	VARCHAR	VOLATILE	true	-
+vertex_extract	GEOMETRY;VARCHAR	scalar	DOUBLE	CONSISTENT	false	-
+write_log	VARCHAR	scalar	ANY	VOLATILE	true	ANY
+||	ANY;ANY	scalar	ANY	CONSISTENT	false	-

@@ -194,14 +194,38 @@ The narrow projection is the last (oldest) of the block, so its own reference is
 offset into the block's tail `g` unchanged: `s₁` is exactly where branch 1 read the
 scan.
 -/
+private def projectArgs? : Node → Option (List Expr × Nat)
+  | .project es s => some (es, s)
+  | _ => none
+
+private theorem projectArgs?_eq_some {n : Node} {es : List Expr} {s : Nat}
+    (h : projectArgs? n = some (es, s)) : n = .project es s := by
+  cases n with
+  | project es' s' =>
+    simp only [projectArgs?, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1, h.2]
+  | _ => cases h
+
+private def scanArgs? : Node → Option String
+  | .scan tbl => some tbl
+  | _ => none
+
+private theorem scanArgs?_eq_some {n : Node} {tbl : String}
+    (h : scanArgs? n = some tbl) : n = .scan tbl := by
+  cases n with
+  | scan tbl' =>
+    simp only [scanArgs?, Option.some.injEq] at h
+    rw [h]
+  | _ => cases h
+
 def unionReuseExpansion (sources : Schemas) : Expansion where
   apply g n := match n with
     | .union true i j =>
-      match prior g i, prior g j with
-      | .project es₁ s₁, .project es₂ s₂ =>
+      match projectArgs? (prior g i), projectArgs? (prior g j) with
+      | some (es₁, s₁), some (es₂, s₂) =>
         if es₁ != es₂ then
-          match prior g s₁, prior g s₂ with
-          | .scan tbl₁, .scan tbl₂ =>
+          match scanArgs? (prior g s₁), scanArgs? (prior g s₂) with
+          | some tbl₁, some tbl₂ =>
             let cols := unionCols es₁ es₂
             if tbl₁ == tbl₂ && isNarrowScanFor sources tbl₁ cols then
               ⟨[ .union true 0 1,
@@ -229,10 +253,10 @@ def unionReuseExpansion (sources : Schemas) : Expansion where
             · next tbl₁ tbl₂ hscan₁ hscan₂ =>
               split
               · next hcond =>
-                have hproj₁ : prior g i = .project es₁ s₁ := hi
-                have hproj₂ : prior g j = .project es₂ s₂ := hj
-                have hnode₁ : prior g s₁ = .scan tbl₁ := hscan₁
-                have hnode₂ : prior g s₂ = .scan tbl₂ := hscan₂
+                have hproj₁ : prior g i = .project es₁ s₁ := projectArgs?_eq_some hi
+                have hproj₂ : prior g j = .project es₂ s₂ := projectArgs?_eq_some hj
+                have hnode₁ : prior g s₁ = .scan tbl₁ := scanArgs?_eq_some hscan₁
+                have hnode₂ : prior g s₂ = .scan tbl₂ := scanArgs?_eq_some hscan₂
                 have htbl : tbl₁ = tbl₂ :=
                   eq_of_beq (Bool.and_eq_true _ _ |>.mp hcond).1
                 have hscan_eq : read (tables db g) s₁ = read (tables db g) s₂ := by

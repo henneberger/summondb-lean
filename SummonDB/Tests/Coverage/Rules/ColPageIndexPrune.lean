@@ -186,7 +186,7 @@ theorem regression :
     expectResidual = true ∧ expectEquality = true ∧ expectNullPrune = true ∧
     expectScan = true ∧ expectRanges = true ∧ expectMetrics = true ∧
     expectBatchSkip = true ∧ expectBatchList = true ∧
-    expectStaleFallback = true := by decide
+    expectStaleFallback = true := by decide +kernel
 
 /-! ## Production soundness of the page skip -/
 
@@ -302,7 +302,7 @@ private def topicRules := standardRegistry.rules.filter (·.id == topicId)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem topicAbsent : topicRules = [] := List.isEmpty_iff.mp (by decide : topicRules.isEmpty = true)
+theorem topicAbsent : topicRules = [] := List.isEmpty_iff.mp (by decide +kernel : topicRules.isEmpty = true)
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
@@ -325,7 +325,7 @@ set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
 theorem guarded :
     planRoots.validate sources = some [[.number], [.number]] ∧
-    planRoots.eval db = [[[11], [12]], groupRows] := by decide
+    planRoots.eval db = [[[11], [12]], groupRows] := by decide +kernel
 
 /-- With no prune rule available, the selected plan is the input plan and its price is
 the baseline objective, while shared execution yields the exact filter view and

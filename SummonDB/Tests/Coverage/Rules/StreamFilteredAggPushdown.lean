@@ -146,7 +146,7 @@ private def groupedWithVoidFilter : Table :=
 text matches the streaming filtered-aggregate contract. -/
 theorem catalogTopic :
     !(DAG.standardRegistry.rules.map (·.id)).contains "stream.filtered-agg-pushdown" := by
-  decide
+  decide +kernel
 
 /-- The maintained filtered count / distinct count path equals the batch
 `Grouping.run` for these filtered and distinct aggregates. -/
@@ -157,14 +157,14 @@ theorem maintained_eq_batch :
 /-- Filtered `COUNT(*)` keeps its indicator-sum meaning: the maintained conditional
 count of the `100` group is the number of its rows whose `price` is below 10000. -/
 theorem filteredCount_indicator :
-    (Delta.aggCount smallBid (Delta.ofTable rows)).toNat = 6 := by decide
+    (Delta.aggCount smallBid (Delta.ofTable rows)).toNat = 6 := by decide +kernel
 
 /-- `COUNT(DISTINCT bidder)` is the deduplicated non-null value count per group. -/
 theorem distinctCount_values :
     (maint rows).distinctCount [ [.num 7], [.null], [.num 7] ] = 2 ∧
     (maint rows).distinctCount [ [.num 9], [.num 9], [.num 2] ] = 2 := by
   rw [Maintenance.distinctCount_eq, Maintenance.distinctCount_eq]
-  decide
+  decide +kernel
 
 /-- The independent regression table: maintained results, the batch reference and the
 hand-written expected tables agree, and the near-miss / empty boundaries behave. -/
@@ -178,7 +178,7 @@ theorem regression :
           [.num 200, .num 3, .num 0],
           [.null, .num 1, .num 0] ] := by
   simp only [Maintenance.aggregate_eq]
-  decide
+  decide +kernel
 
 /-- `Maintenance.call` on the filtered and distinct calls reproduces `AggCall.run`
 for every group of the shared producer. -/
@@ -188,7 +188,7 @@ theorem call_cells :
                          [.num 100, .num 5000, .null] ] aggCalls[1]).val = .num 2 := by
   refine ⟨((maint rows).call rows aggCalls[2]).property, ?_⟩
   rw [((maint rows).call _ _).property]
-  decide
+  decide +kernel
 
 /-- All three aggregate consumers over one shared `bid` scan produce the identical
 expected group table, per root and for the repeated root. -/

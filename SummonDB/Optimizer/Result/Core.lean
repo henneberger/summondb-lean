@@ -31,7 +31,7 @@ theorem statsAt_eq (i : Nat) :
   rw [statsAt, r.selected.estimates.correct, Cost.resourceEstimate_stats]
   rfl
 
-theorem sound : r.plan.Equivalent q.plan := by
+theorem sound : Refines (fun _ => True) .bag r.plan q.plan := by
   rw [← r.original]
   exact r.selected.logical.preserves
 

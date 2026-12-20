@@ -15,7 +15,15 @@ theorem Node.mapRefs_comp (f g : Nat → Nat) (n : Node) :
 theorem Node.mapRefs_congr {f g : Nat → Nat} {n : Node}
     (h : ∀ r ∈ n.refs, f r = g r) :
     n.mapRefs f = n.mapRefs g := by
-  cases n <;> simp_all [Node.mapRefs, Node.refs]
+  cases n with
+  | scan _ | values _ _ | tableFunctionScan _ => rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+    dsimp only [Node.mapRefs]; rw [h i (.head _)]
+  | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+  | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
+    dsimp only [Node.mapRefs]; rw [h i (.head _), h j (.tail _ (.head _))]
 
 /-- A bottom-up transfer function `step` respects input reference remapping and depends
 only on the values of `n.refs`. Both `Node.exec db` and schema/metadata transfers satisfy this. -/

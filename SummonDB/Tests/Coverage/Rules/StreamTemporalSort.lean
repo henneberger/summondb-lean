@@ -98,7 +98,7 @@ theorem offer_temporal_sort_exact :
       r.val = orderRows keys closed ∧
       r.val = Node.exec (dbOf closed) (fun _ => closed) (sortNode keys 0 none) := by
   have hclosed : closed.all (EventTime.ready 5) = true ∧ EventTime.ordered closed = true := by
-    decide
+    decide +kernel
   obtain ⟨r, hsome, hval, _, hord⟩ := temporal_sort_sound 5 closed hclosed
   refine ⟨⟨r.val, ?_⟩, ?_, hval, hord, ?_⟩
   · simpa [Node.exec, sortNode, keys_eq_production] using r.property

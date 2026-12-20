@@ -1,5 +1,5 @@
+import SummonDB.Physical.Access.Capabilities
 import SummonDB.Physical.Join.EquiIndex
-import SummonDB.Cost.Pricing.Weights
 
 namespace SummonDB.Physical
 
@@ -375,14 +375,6 @@ inductive AccessPath where
   | fullScan
   | pointLookup (spec : PointLookupSpec)
   deriving Repr, DecidableEq, Hashable
-
-/-- Storage and pricing capabilities for access-path selection. -/
-structure AccessCapabilities where
-  prices : Cost.ResourceWeights := .legacy
-  rowBytes : Nat := 64
-  pageBytes : Nat := 4096
-  /-- Whether a verified index is available on the given column list. -/
-  hasIndex : List Nat → Bool := fun _ => false
 
 /-- Selected access path candidate with modeled price. -/
 structure AccessCandidate where

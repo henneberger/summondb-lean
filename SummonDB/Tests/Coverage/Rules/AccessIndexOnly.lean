@@ -82,11 +82,11 @@ randIO = 0, bytes = 3*64 = 192. -/
 theorem covering_cost_shape :
     coveringResources.work = 3 ∧ coveringResources.seqIO = 1 ∧
     coveringResources.randIO = 0 ∧ coveringResources.bytes = 3 * ({} : Cost.RowSizing).hashEntryBytes ∧
-    coveringResources.latency = 4 := by decide
+    coveringResources.latency = 4 := by decide +kernel
 
 /-- The non-covering scan pays exactly `matchedRows = 3` random heap fetches. -/
 theorem non_covering_pays_heap :
-    fullResources.randIO = 3 ∧ fullResources.randIO = 3 * 1 := by decide
+    fullResources.randIO = 3 ∧ fullResources.randIO = 3 * 1 := by decide +kernel
 
 /-- `coveringIndexScanResources` Pareto-dominates the heap-fetching variant. -/
 theorem covering_dominates : Cost.ResourceVector.le coveringResources fullResources := by
@@ -98,7 +98,7 @@ theorem covering_cheaper_priced :
     (Cost.ResourceWeights.legacy).price coveringResources <
       (Cost.ResourceWeights.legacy).price fullResources ∧
     Cost.ResourceWeights.balanced.price coveringResources <
-      Cost.ResourceWeights.balanced.price fullResources := by decide
+      Cost.ResourceWeights.balanced.price fullResources := by decide +kernel
 
 /-! ## Execution: index-only answer, ICP residual, NULL, fallback and disabled -/
 
@@ -184,7 +184,7 @@ theorem selection :
     (selectAccessPath {} capsCovering 5 3 predKey).estimatedCost <
       (selectAccessPath {} capsCovering 5 3 predKey |> fun _ =>
         estimateAccessCost {} 5 3 predKey .fullScan
-          Cost.ResourceWeights.balanced 64 4096) := by decide
+          Cost.ResourceWeights.balanced 64 4096) := by decide +kernel
 
 /-- The empty table and the disabled / non-covering queries keep exact answers. -/
 theorem boundaries :
@@ -200,7 +200,7 @@ set_option maxRecDepth 4096 in
 theorem regression :
     eval db [.scan "orders"] = ordersTable ∧
     (Cell.num 120 == Cell.num 120) = true ∧
-    (Cell.text "120" == Cell.num 120) = false := by decide
+    (Cell.text "120" == Cell.num 120) = false := by decide +kernel
 
 #guard (execFilterWithIndex (.pointLookup (extractPointLookup predKey)) (some idxKey)
     predKey ordersTable) == expectedKey

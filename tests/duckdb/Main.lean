@@ -1,71 +1,742 @@
+import DuckDBTest.Physical
+import SummonDB.Rules.Stream.JoinWidth
+import SummonDB.Statistics.Provider
 import SummonDB.Optimizer.Pipeline.Optimize
+import SummonDB.Optimizer.Standard
 import SummonDB.DAG.Compaction.Dense
+import DuckDBTest.Inventory
 
 open SummonDB
 
 namespace DuckDBTest
 
+open DuckDBTest.IR
+
+open Catalog (countProductSupported splitDecimal scaleSupported)
+
+#guard scaleSupported
+#guard splitDecimal
+#guard countProductSupported
+
 /-- Only export a representation that decodes to the optimizer's selected reachable DAG.
     The certificate applies to every optimizer, request, rule set and ordered set of roots. -/
 def checkedExport {α : Type} {o : Optimizer} {q : OptimizationRequest}
-    (r : OptimizationResult o q) (encode : DAG.MultiRoot → Option α) (decode : α → DAG.MultiRoot) :
-    Option {x : α // (decode x).Equivalent q.plan ∧
+    (r : OptimizationResult o q) (compact : DAG.Compacted)
+    (hc : r.plan.compactChecked = some compact) (encode : DAG.MultiRoot → Option α) (decode : α → DAG.MultiRoot) :
+    Option {x : α // DAG.Refines (fun _ => True) .bag (decode x) q.plan ∧
       (decode x).validate q.sources = q.plan.validate q.sources} := do
-  let selected := r.plan.compact
+  let selected := compact.plan
   let x ← encode selected
   if he : decode x = selected then
     if ht : (decode x).validate q.sources = r.plan.validate q.sources then
-      return ⟨x, fun db => by
-        rw [he]
-        exact (r.plan.compact_equivalent db).trans (r.sound db), ht.trans r.typed⟩
+      return ⟨x, by
+        have eq : r.plan.compact = selected := by simp [DAG.MultiRoot.compact, hc, selected]
+        rw [he, ← eq]
+        exact (DAG.Refines.of_equivalent r.plan.compact_equivalent).trans r.sound, ht.trans r.typed⟩
     else none
   else none
 
-private def optimizer : Optimizer :=
-  { stats := {rows := fun _ => 100, selectivity := fun _ => 1000} }
+-- One instruction per DAG node, with relative child offsets. Scalars are prefix encoded.
+abbrev Code := List Nat
+abbrev Parser := StateT Code Option
 
-private def projection (refs : List Nat) : DAG.Node := .project (refs.map Expr.col) 0
+private def word : Parser Nat := do
+  let n :: ns ← get | failure
+  set ns
+  return n
 
-private def decode (refs : List Nat) : DAG.MultiRoot :=
-  ⟨[projection refs, .scan "input"], [0]⟩
+private def parseType : Nat → Option DataType
+  | 0 => some .number
+  | 1 => some (.scalar .text)
+  | 2 => some (.scalar .boolean)
+  | 3 => some (.scalar .date)
+  | _ => none
 
-private def encode (m : DAG.MultiRoot) : Option (List Nat) := do
-  let .project es _ :: _ := m.graph | none
-  es.mapM fun | .col i => some i | _ => none
+private def signedWord : Parser Int := do
+  let neg ← word
+  let n : Int := ← word
+  return if neg == 0 then n else -n
 
--- The input below the projection stack is opaque. Keep its bound output schema.
-def optimizeWith (disabled : List String) (types : List Nat) (layers : List (List Nat)) :
-    Option (List Nat) := do
-  let schema ← types.mapM fun
-    | 0 => some DataType.number
-    | 1 => some (DataType.scalar .text)
+private def many {α} (p : Parser α) : Parser (List α) := do
+  (List.range (← word)).mapM fun _ => p
+
+private def boundOp : Parser Native.BoundOp := do
+  let some op := Native.BoundOp.ofCode (← word) | failure
+  return op
+
+private def exprAux : Nat → Parser Expr
+  | 0 => failure
+  | depth+1 => do
+    match ← word with
+    | 0 => return .col (← word)
+    | 1 => return .lit (.num (← word))
+    | 2 => return .add (← exprAux depth) (← exprAux depth)
+    | 3 => return .mul (← exprAux depth) (← exprAux depth)
+    | 4 => return .lit (.num (-(← word : Nat) : ℚ))
+    | 5 =>
+      guard (Catalog.supportsScalar .charLength)
+      return .call .charLength (← exprAux depth) (.lit 0)
+    | 10 =>
+      guard (Catalog.supportsScalar .startsWith)
+      return .call .startsWith (← exprAux depth) (← exprAux depth)
+    | 12 => return .lit (.scalar (.date (← signedWord)))
+    | 13 =>
+      let w ← word
+      let s ← word
+      guard (s ≤ w && w ≤ 38)
+      let n ← signedWord
+      return .lit (.num (n / (10^s : ℚ)))
+    | 15 =>
+      guard (Catalog.supportsScalar .like)
+      return .call .like (← exprAux depth) (← exprAux depth)
+    | 16 =>
+      guard (Catalog.supportsScalar .year)
+      return .call .year (← exprAux depth) (.lit 0)
+    | 17 => return .call .subtract (← exprAux depth) (← exprAux depth)
+    | 18 => return .call .divide (← exprAux depth) (← exprAux depth)
+    | 27 =>
+      let op ← boundOp
+      match op with
+      | .COMPARE_EQUAL | .COMPARE_NOTEQUAL =>
+        let eq := Expr.call .equals (← exprAux depth) (← exprAux depth)
+        return if op == .COMPARE_EQUAL then eq else .call .boolNot eq (.lit 0)
+      | .CONJUNCTION_AND | .CONJUNCTION_OR =>
+        let args ← many (exprAux depth)
+        let last :: rest := args.reverse | failure
+        let f := if op == .CONJUNCTION_AND then Builtin.boolAnd else Builtin.boolOr
+        return rest.foldl (fun rhs lhs => .call f lhs rhs) last
+      | _ => failure
+    | 28 =>
+      guard (Catalog.supportsScalar .like)
+      return .call .boolNot (.call .like (← exprAux depth) (← exprAux depth)) (.lit 0)
+    | 29 => return .mul (.lit (.num (-1))) (← exprAux depth)
+    | 19 => return .call .equals (← exprAux depth) (← exprAux depth)
+    | 20 => return .call .boolOr (← exprAux depth) (← exprAux depth)
+    | 21 => return .call .boolAnd (← exprAux depth) (← exprAux depth)
+    | 22 => return .call .boolNot (← exprAux depth) (.lit 0)
+    | 23 =>
+      let c ← exprAux depth
+      let t ← exprAux depth
+      let f ← exprAux depth
+      return .call (.coalesce .number) (.call (.guardNum true) c t) (.call (.guardNum false) c f)
+    | 24 => return .call (.slice (← word) (← word)) (← exprAux depth) (.lit 0)
+    | 25 => return .call (.cast .number) (← exprAux depth) (.lit 1)
+    | 26 =>
+      let width ← word
+      let scale ← word
+      return .call (.cast .number) (← exprAux depth) (.lit (.num (width*100+scale : Nat)))
+    | 14 => return .lit .null
+    | 11 => return .lit (.scalar (.bool ((← word) == 1)))
+    | 8 =>
+      guard (Catalog.supportsScalar lower)
+      return .call lower (← exprAux depth) (.lit 0)
+    | 9 =>
+      guard (Catalog.supportsScalar upper)
+      return .call upper (← exprAux depth) (.lit 0)
+    | 6 => return .call (.cast .number) (← exprAux depth) (.lit 0)
+    | 7 =>
+      let bytes ← (List.range (← word)).mapM fun _ => do return (← word).toUInt8
+      let some s := String.fromUTF8? ⟨bytes.toArray⟩ | failure
+      return .lit (.text s)
+    | _ => failure
+
+private def expr : Parser Expr := do exprAux (← get).length
+
+private def disjunction : List Pred → Pred
+  | [] => .const false
+  | [p] => p
+  | p :: ps => .or p (disjunction ps)
+
+-- DuckDB supplies ordered operands and its original bound expression type.
+private def boundPredicate (child : Parser Pred) : Parser Pred := do
+  let op ← boundOp
+  match op with
+  | .COMPARE_EQUAL => return .eq (← expr) (← expr)
+  | .COMPARE_NOTEQUAL => return .neg (.eq (← expr) (← expr))
+  | .COMPARE_NOT_DISTINCT_FROM => return .notDistinct (← expr) (← expr)
+  | .COMPARE_DISTINCT_FROM => return .neg (.notDistinct (← expr) (← expr))
+  | .COMPARE_GREATERTHAN => return .gt (← expr) (← expr)
+  | .COMPARE_LESSTHANOREQUALTO => return .neg (.gt (← expr) (← expr))
+  | .COMPARE_LESSTHAN | .COMPARE_GREATERTHANOREQUALTO =>
+    let lhs ← expr
+    let rhs ← expr
+    let lt := Pred.gt rhs lhs
+    return if op == .COMPARE_LESSTHAN then lt else .neg lt
+  | .COMPARE_IN | .COMPARE_NOT_IN =>
+    let lhs :: rhs ← many expr | failure
+    guard (!rhs.isEmpty)
+    let found := disjunction (rhs.map (.eq lhs ·))
+    return if op == .COMPARE_IN then found else .neg found
+  | .OPERATOR_IS_NULL => return .isNull (← expr)
+  | .OPERATOR_IS_NOT_NULL => return .neg (.isNull (← expr))
+  | .OPERATOR_NOT => return .neg (← child)
+  | .CONJUNCTION_AND => return Physical.conjoinPreds (← many child)
+  | .CONJUNCTION_OR => return disjunction (← many child)
+  | _ => failure
+
+private def predAux : Nat → Parser Pred
+  | 0 => failure
+  | depth+1 => do
+    match ← word with
+    | 0 => return .const false
+    | 1 => return .const true
+    | 2 => return .eq (← expr) (← expr)
+    | 3 => return .gt (← expr) (← expr)
+    | 4 => return .notDistinct (← expr) (← expr)
+    | 5 => return .isNull (← expr)
+    | 6 => return .neg (← predAux depth)
+    | 7 => return .and (← predAux depth) (← predAux depth)
+    | 8 => return .or (← predAux depth) (← predAux depth)
+    | 11 => return .unknown
+    | 9 => boundPredicate (predAux depth)
+    | 10 => return .eq (← expr) (.lit (.scalar (.bool true)))
+    | _ => failure
+
+private def pred : Parser Pred := do predAux (← get).length
+
+private def joinKind : Parser JoinKind := do
+  match ← word with
+  | 1 => return .left (← word)
+  | 2 => return .right (← word)
+  | 3 => return .inner
+  | 4 => return .full (← word) (← word)
+  | 5 => return .semi
+  | 6 => return .anti
+  | _ => failure
+
+private def agg : Parser AggCall := do
+  let distinct := (← word) == 1
+  let fn ← match ← word with
+    | 0 => pure Aggregate.count
+    | 1 => pure (Aggregate.countExpr (← expr))
+    | 2 => pure (Aggregate.sum (← expr))
+    | 3 => pure (Aggregate.min (← expr))
+    | 4 => pure (Aggregate.max (← expr))
+    | 5 => pure (Aggregate.avg (← expr))
+    | _ => failure
+  return { fn, distinct, filter := ← pred }
+
+private def sortKeys : Parser (List SortKey) :=
+  many (do return SortKey.mk (← word) ((← word) == 1) ((← word) == 1))
+
+private def ranking : Parser WindowFn := do
+  match ← word with
+  | 0 => return .rowNumber
+  | 1 => return .rank
+  | 2 => return .denseRank
+  | _ => failure
+
+private def node : Parser DAG.Node := do
+  match ← word with
+  | 0 => let id ← word; set ([] : Code); return .scan (toString id)
+  | 1 => let i ← word; return .project (← many expr) i
+  | 2 => let i ← word; return .filter (← pred) i
+  | 3 =>
+    let i ← word
+    let j ← word
+    return .join (← joinKind) (← pred) i j
+  | 4 =>
+    let i ← word
+    let off ← word
+    let n ← word
+    let keys ← sortKeys
+    return .sort keys off (if n == 0 then none else some (n-1)) i
+  | 5 =>
+    let i ← word
+    return .aggregate { keys := ← many expr, calls := ← many agg } i
+  | 6 =>
+    let i ← word
+    let j ← word
+    let all := (← word) == 1
+    match ← word with
+    | 0 => return .union all i j
+    | 1 => return .intersect all i j
+    | 2 => return .minus all i j
+    | _ => failure
+  | 7 => let i ← word; return .calc (← pred) (← many expr) i
+  | 8 =>
+    let ts ← many word
+    let some schema := ts.mapM parseType | failure
+    return .values schema []
+  | 9 =>
+    let i ← word
+    return .window { partitionBy := ← many word, order := ← sortKeys, functions := ← many ranking } i
+  | _ => failure
+
+private def parseNode (c : Code) : Option DAG.Node := do
+  let (n, []) ← node.run c | none
+  return n
+
+private def exprColsBelow (n : Nat) : Expr → Bool
+  | .col i => i < n
+  | .lit _ => true
+  | .abs a => exprColsBelow n a
+  | .add a b | .mul a b | .call _ a b => exprColsBelow n a && exprColsBelow n b
+
+private def exprColsIn (lo hi : Nat) : Expr → Bool
+  | .col i => lo ≤ i && i < hi
+  | .lit _ => true
+  | .abs a => exprColsIn lo hi a
+  | .add a b | .mul a b | .call _ a b => exprColsIn lo hi a && exprColsIn lo hi b
+
+private def exprMapCols (f : Nat → Nat) : Expr → Expr
+  | .col i => .col (f i)
+  | .lit v => .lit v
+  | .abs a => .abs (exprMapCols f a)
+  | .add a b => .add (exprMapCols f a) (exprMapCols f b)
+  | .mul a b => .mul (exprMapCols f a) (exprMapCols f b)
+  | .call op a b => .call op (exprMapCols f a) (exprMapCols f b)
+
+private def exprColsSat (ok : Nat → Bool) : Expr → Bool
+  | .col i => ok i
+  | .lit _ => true
+  | .abs x => exprColsSat ok x
+  | .add x y | .mul x y | .call _ x y => exprColsSat ok x && exprColsSat ok y
+
+private def predColsSat (ok : Nat → Bool) : Pred → Bool
+  | .const _ | .unknown => true
+  | .eq a b | .gt a b | .notDistinct a b => exprColsSat ok a && exprColsSat ok b
+  | .isNull a => exprColsSat ok a
+  | .neg p => predColsSat ok p
+  | .and p q | .or p q => predColsSat ok p && predColsSat ok q
+
+-- Bind DuckDB's marker column to the existing correlate IR. The registered
+-- decorrelation rule must produce a join before the adapter can export it.
+-- Correlated scalar aggregate subqueries (SINGLE joins) are decorrelated into
+-- a grouped aggregate joined with a LEFT OUTER join, preserving NULL semantics.
+private def bindTree (input : List Code) : Option DAG.Graph := do
+  let mut nodes := input.map parseNode
+  let mut wrappers : List (Nat × List Expr) := []
+  let mut skipUntil : Nat := 0
+  for (row,i) in input.zipIdx do
+    if i < skipUntil then continue
+    let some tag := row.head? | failure
+    if tag != 20 && tag != 22 then continue
+    guard (i > 0)
+    let filterId := i - 1
+    let some (.filter p 0) ← nodes[filterId]? | none
+    let chainLen := ((input.drop i).takeWhile fun c => c.head? == some 20 || c.head? == some 22).length
+    skipUntil := i + chainLen
+    let chain := List.range' i chainLen
+    let rowWidth := fun k => match input[k]? with
+      | some [20, _, _, 7, w] | some [20, _, _, 8, w] | some (22 :: _ :: _ :: w :: _) => some w
+      | _ => none
+    let some baseWidth := rowWidth (i + chainLen - 1) | none
+    -- Peel marker conjuncts for all MARK and EXISTS rows in the chain.
+    let mut other := DAG.splitConjuncts p
+    let mut negFlags : List (Nat × Bool) := []
+    for k in chain do
+      let some crow := input[k]? | none
+      match crow with
+      | [20, _, _, 7, w] | 22 :: _ :: _ :: w :: _ =>
+        let marker := Pred.eq (.col w) (.lit (.scalar (.bool true)))
+        let (marks, rest) := other.partition (fun t => t == marker || t == .neg marker)
+        let [m] := marks | none
+        other := rest
+        negFlags := (k, m == .neg marker) :: negFlags
+      | [20, _, _, 8, _] => pure ()
+      | _ => failure
+    -- Build column remapping for SINGLE outputs after stripped markers.
+    let mut singleMap : List (Nat × Nat) := []
+    let mut slot := 0
+    for k in chain.reverse do
+      if let some [20, _, _, 8, w] := input[k]? then
+        singleMap := (w, baseWidth + slot) :: singleMap
+        slot := slot + 1
+    let colOk := fun c => c < baseWidth || (singleMap.lookup c).isSome
+    guard (other.all (predColsSat colOk))
+    let mapCol := fun c => (singleMap.lookup c).getD c
+    let mappedOther := other.map (·.mapExpr (exprMapCols mapCol))
+    nodes := nodes.set filterId (some (.filter (Physical.conjoinPreds mappedOther) 0))
+    -- Rewrite chain bottom-up so outWidth tracks the stripped/wrapped left width.
+    let mut outWidth := baseWidth
+    for k in chain.reverse do
+      let some crow := input[k]? | none
+      match crow with
+      | 22 :: l :: r :: w :: predBytes =>
+        guard (l == 0 && outWidth == baseWidth && w == outWidth)
+        let neg := (negFlags.lookup k).getD false
+        let kind := if neg then JoinKind.anti else JoinKind.semi
+        let (q,[]) ← pred.run predBytes | none
+        let .eq a b := q | none
+        let condition := if neg then Pred.or (.isNull a) (.or (.isNull b) q) else q
+        nodes := nodes.set k (some (.join kind condition l r))
+      | [20, l, r, 7, w] =>
+        guard (l == 0 && outWidth == baseWidth)
+        let neg := (negFlags.lookup k).getD false
+        let kind := if neg then JoinKind.anti else JoinKind.semi
+        let j := k+1+r
+        let some (.project _ 0) ← nodes[j]? | none
+        let 21 :: child :: inner :: outer :: fields ← input[j+1]? | none
+        guard (outer == w)
+        let (q,[]) ← pred.run fields | none
+        let (localPreds,correlated) := (DAG.splitConjuncts q).partition (predColsBelow inner)
+        guard (!correlated.isEmpty && correlated.all (predColsBelow (inner+baseWidth)))
+        let layout := (List.range' baseWidth inner ++ List.range baseWidth).map Expr.col
+        let condition := (Physical.conjoinPreds correlated).mapExpr (Expr.substCols layout)
+        nodes := nodes.set (j+1) (some (.filter (Physical.conjoinPreds localPreds) child))
+        -- EXISTS observes only whether the subquery has rows.
+        nodes := nodes.set k (some (.correlate kind condition none l (r+1)))
+      | [20, l, r, 8, w] =>
+        guard (l == 0)
+        let j := k+1+r
+        let some (.project es 0) ← nodes[j]? | none
+        guard (es.length == 1)
+        let some (.aggregate g 0) ← nodes[j+1]? | none
+        guard (g.keys.isEmpty && g.sets.isNone && g.calls.all fun c =>
+          match c.fn with
+          | .sum _ | .min _ | .max _ | .avg _ => true
+          | _ => false)
+        let 21 :: child :: inner :: outer :: fields ← input[j+2]? | none
+        guard (outer == w)
+        let (q,[]) ← pred.run fields | none
+        let (localPreds,correlated) := (DAG.splitConjuncts q).partition (predColsBelow inner)
+        guard (!correlated.isEmpty)
+        let pairs ← correlated.mapM fun cp =>
+          match cp with
+          | .eq a b =>
+            if exprColsBelow inner a && exprColsIn inner (inner + outWidth) b then
+              some (a, exprMapCols (· - inner) b)
+            else if exprColsBelow inner b && exprColsIn inner (inner + outWidth) a then
+              some (b, exprMapCols (· - inner) a)
+            else none
+          | _ => none
+        let numKeys := pairs.length
+        let innerKeys := pairs.map Prod.fst
+        let shiftedEs := (List.range numKeys).map Expr.col ++ es.map (exprMapCols (· + numKeys))
+        let rhsWidth := numKeys + es.length
+        let joinCond := Physical.conjoinPreds
+          (pairs.zipIdx.map fun ((_, oe), t) => Pred.eq oe (.col (outWidth + t)))
+        nodes := nodes.set (j+2) (some (.filter (Physical.conjoinPreds localPreds) child))
+        nodes := nodes.set (j+1) (some (.aggregate { g with keys := innerKeys } 0))
+        nodes := nodes.set j (some (.project shiftedEs 0))
+        nodes := nodes.set k (some (.join (.left rhsWidth) joinCond l r))
+        let wrapExprs := (List.range outWidth).map Expr.col ++ [Expr.col (outWidth + numKeys)]
+        wrappers := (k, wrapExprs) :: wrappers
+        outWidth := outWidth + 1
+      | _ => failure
+  -- WITH binds a named relation. Each reference gets its own instance.
+  -- Rebuild translates the relative child offsets across the inserted nodes.
+  let mut bindings : List ((Nat × Nat) × DAG.Graph) := []
+  let mut start := 0
+  let bindRange := fun (scope : List ((Nat × Nat) × DAG.Graph)) (lo len : Nat) => do
+    let mut tail : DAG.Rebuild := ⟨[],id⟩
+    for i in (List.range' lo len).reverse do
+      match input[i]? with
+      | some [24,key,width] =>
+        let definition ← scope.lookup (key,width)
+        tail := tail.prepend ⟨definition,0⟩
+      | _ =>
+        let some n ← nodes[i]? | none
+        let translated := n.mapRefs tail.translate
+        match wrappers.lookup i with
+        | some es => tail := tail.prepend ⟨[.project es 0, translated], 0⟩
+        | none => tail := tail.prepend (.keep translated)
+    return tail.graph
+  for (row,i) in input.zipIdx do
+    if i != start then continue
+    let [23,0,span,key,width] := row | break
+    guard (span > 0 && i+1+span < input.length)
+    let definition ← bindRange bindings (i+1) span
+    guard (DAG.MultiRoot.single definition).valid
+    bindings := ((key,width),definition) :: bindings
+    start := i+1+span
+  if bindings.isEmpty && wrappers.isEmpty then return ← nodes.mapM id
+  bindRange bindings start (input.length - start)
+
+private def emitExpr : Expr → Option Code
+  | .col i => some [0,i]
+  | .lit .null => some [14]
+  | .lit (.scalar (.num q)) => do
+    if q.den == 1 then return [if q.num < 0 then 4 else 1, q.num.natAbs]
+    let scale ← (List.range 19).find? fun i => (q * 10^i).den == 1
+    let n := (q * 10^scale).num
+    guard (n.natAbs < 10^18)
+    return [13,18,scale,(decide (n < 0)).toNat,n.natAbs]
+  | .lit (.scalar (.date d)) => some [12,(decide (d < 0)).toNat,d.natAbs]
+  | .call .like a b => do return 15 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .year a _ => do return 16 :: (← emitExpr a)
+  | .call .subtract a b => do return 17 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .divide a b => do return 18 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .equals a b => do return 19 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .boolOr a b => do return 20 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .boolAnd a b => do return 21 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .boolNot a _ => do return 22 :: (← emitExpr a)
+  | .call (.slice start len) a _ => do return [24,start,len] ++ (← emitExpr a)
+  | .lit (.scalar (.text s)) =>
+    let bytes := s.toUTF8.data.toList
+    some (7 :: bytes.length :: bytes.map UInt8.toNat)
+  | .lit (.scalar (.bool b)) => some [11,b.toNat]
+  | .call .startsWith a b => do return 10 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call op@(.mapChars _) a _ => do
+    let tag ← if op == lower then some 8 else if op == upper then some 9 else none
+    return tag :: (← emitExpr a)
+  | .call .charLength a _ => do return 5 :: (← emitExpr a)
+  | .call (.cast .number) a (.lit (.scalar (.num typ))) => do
+    if typ == 0 then return 6 :: (← emitExpr a)
+    if typ == 1 then return 25 :: (← emitExpr a)
+    return [26,typ.num.natAbs / 100, typ.num.natAbs % 100] ++ (← emitExpr a)
+  | .add a b => do return 2 :: (← emitExpr a) ++ (← emitExpr b)
+  | .mul a b => do return 3 :: (← emitExpr a) ++ (← emitExpr b)
+  | _ => none
+
+private def emitPred : Pred → Option Code
+  | .const b => some [b.toNat]
+  | .eq a b => do return 2 :: (← emitExpr a) ++ (← emitExpr b)
+  | .gt a b => do return 3 :: (← emitExpr a) ++ (← emitExpr b)
+  | .notDistinct a b => do return 4 :: (← emitExpr a) ++ (← emitExpr b)
+  | .isNull a => do return 5 :: (← emitExpr a)
+  | .neg p => do return 6 :: (← emitPred p)
+  | .and a b => do return 7 :: (← emitPred a) ++ (← emitPred b)
+  | .or a b => do return 8 :: (← emitPred a) ++ (← emitPred b)
+  | .unknown => some [11]
+
+private def emitKind : JoinKind → Code
+  | .left w => [1,w] | .right w => [2,w] | .inner => [3]
+  | .full l r => [4,l,r] | .semi => [5] | .anti => [6]
+
+private def emitExprs (es : List Expr) : Option Code := do
+  return es.length :: (← es.mapM emitExpr).flatten
+
+private def emitAggCall (c : AggCall) : Option Code := do
+  let (tag, argCode) ← match c.fn with
+    | .count => some (0, [])
+    | .countExpr e => (emitExpr e).map (1, ·)
+    | .sum e => (emitExpr e).map (2, ·)
+    | .min e => (emitExpr e).map (3, ·)
+    | .max e => (emitExpr e).map (4, ·)
+    | .avg e => (emitExpr e).map (5, ·)
+  return [c.distinct.toNat, tag] ++ argCode ++ (← emitPred c.filter)
+
+-- Reuse DuckDB's bound aggregate functions only for the identical grouping specification.
+private def emit (input : List Code) : DAG.Node → Option Code
+  | .scan s => do return [0, ← s.toNat?]
+  | .project es i => do return [1,i] ++ (← emitExprs es)
+  | .filter p i => do return [2,i] ++ (← emitPred p)
+  | .join k p i j => do return [3,i,j] ++ emitKind k ++ (← emitPred p)
+  | .sort keys off fetch i => some ([4,i,off,fetch.map Nat.succ |>.getD 0,keys.length] ++
+      keys.flatMap fun k => [k.col,k.descending.toNat,k.nullsFirst.toNat])
+  | .aggregate g i => do
+    match input.find? fun c => match parseNode c with
+      | some (.aggregate g' _) => g == g'
+      | _ => false with
+    | some code => return [5,i] ++ code.drop 2
+    | none =>
+      guard (g.sets.isNone && g.calls.all (·.order.isEmpty))
+      return [5,i] ++ (← emitExprs g.keys) ++ [g.calls.length] ++
+        (← g.calls.mapM emitAggCall).flatten
+  | .window w i => do
+    let code ← input.find? fun c => match parseNode c with
+      | some (.window w' _) => w == w'
+      | _ => false
+    return [9,i] ++ code.drop 2
+  | .union all i j => some [6,i,j,all.toNat,0]
+  | .intersect all i j => some [6,i,j,all.toNat,1]
+  | .minus all i j => some [6,i,j,all.toNat,2]
+  | .calc p es i => do return [7,i] ++ (← emitPred p) ++ (← emitExprs es)
+  | .values s [] => do
+    let ts ← s.mapM fun
+      | .scalar .number => some 0
+      | .scalar .text => some 1
+      | .scalar .boolean => some 2
+      | .scalar .date => some 3
+      | _ => none
+    return [8,ts.length] ++ ts
+  | _ => none
+
+private def decode (codes : List Code) : DAG.MultiRoot :=
+  match codes.mapM parseNode with
+  | some g => ⟨g,[0]⟩
+  | none => .empty
+
+open SummonDB.Statistics
+
+private def statValue : Parser Cell := do
+  match ← expr with
+  | .lit v | .call (.parameter _ v) .. => return v
+  | _ => failure
+
+private structure Source where
+  cols : List (ColumnStats × Nat)
+  sample : Table
+  profile : Option TableProfile
+
+private def source (name : String) (rows : Nat) : Parser Source := do
+  let cols ← many do
+    let ndv ← word
+    let bytes ← word
+    let lo ← statValue
+    let hi ← statValue
+    let stats : ColumnStats := { distinct := if ndv == 0 then none else some (min rows ndv)
+                                 lower := statNumber lo, upper := statNumber hi }
+    return (stats,bytes)
+  let sample ← many (cols.mapM fun _ => statValue)
+  let provenance : StatProvenance := {method := .sampled sample.length rows}
+  let profile := if sample.isEmpty then none else
+    let ds := cols.zipIdx.map fun ((c,_),i) =>
+      let d := collectSampledColumnDistribution sample rows i
+      {d with ndv := c.distinct.getD d.ndv, lowerNum := c.lower.orElse fun _ => d.lowerNum,
+              upperNum := c.upper.orElse fun _ => d.upperNum}
+    some { name, rowCount := rows, columns := fun i => ds[i]?.getD (collectSampledColumnDistribution [] rows i),
+           provenance : TableProfile }
+  return {cols,sample,profile}
+
+private def statistics (scans : List (String × Code)) (metadata : List Code) : Option (Stats × Stats) := do
+  let rows := fun name => ((scans.lookup name).getD []).headD 0
+  let sources ← metadata.mapM fun record => do
+    let 90 :: id :: fields := record | none
+    let name := toString id
+    let (s,[]) ← (source name (rows name)).run fields | none
+    guard (s.cols.length + 1 == (← scans.lookup name).length)
+    return (name,s)
+  let col := fun name i => (sources.lookup name).bind fun s => s.cols[i]?
+  let provider : StatsProvider := {
+    base := {rows, columns := fun name i => ((col name i).map Prod.fst).getD {}}
+    profiles := fun name => (sources.lookup name).bind (·.profile)
+    width := fun name => (scans.lookup name).map (·.length - 1)
+    columnBytes := fun name i => (col name i).map Prod.snd
+    sample := fun name => do
+      let data := (← sources.lookup name).sample
+      guard (!data.isEmpty)
+      return {data} }
+  let base := provider.toStats
+  let refined : Stats := {base with refine := some fun get node fallback => Id.run do
+    let e := provider.planStep base get node fallback
+    let (pred,i) ← match node with
+      | .filter p i | .calc p _ i => pure (p,i)
+      | _ => return e
+    let input := get i
+    let some smp := input.sample | return e
+    let n := smp.data.length
+    if n == 0 then return e
+    let hits := smp.data.countP (test pred)
+    if hits == 0 && n < input.rows then return e
+    return {e with rows := scaleSampledCount hits n input.rows} }
+  return (refined, provider.base)
+
+-- A bound table GET returns a fixed sequence of requested columns. Expose
+-- that projection to the existing structural width analysis.
+private def bindColumns (g : DAG.Graph) (sources : Schemas) (projects : String → Bool) : DAG.Graph :=
+  let result := g.foldr (fun n (tail : DAG.Rebuild) =>
+    match n with
+    | .scan name =>
+      match sources name with
+      | some ts =>
+        if projects name then tail.prepend ⟨[.project (DAG.identityExprs ts.length) 0, n],0⟩
+        else tail.prepend (.keep n)
+      | none => tail.prepend (.keep n)
+    | _ => tail.prepend (.keep (n.mapRefs tail.translate))) ⟨[],id⟩
+  result.graph
+
+theorem bindColumns_row (r : Row) (schema : Schema) (width : r.length = schema.length) :
+    project (DAG.identityExprs schema.length) r = r := by
+  rw [← width, DAG.project_identityExprs]
+
+private def optimizeWith (disabled : List String) (wire : List Code) : Option (List Code) := do
+  let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
+  let (integers,wire) := wire.partition (fun c => c.head? == some 92)
+  let (decimals,rest) := wire.partition (fun c => c.head? == some 91)
+  let (metadata,input) := rest.partition (fun c => c.head? == some 90)
+  let graph ← bindTree input
+  let scans := input.filterMap fun
+    | 0 :: id :: meta => some (toString id, meta)
     | _ => none
+  let sources : Schemas := fun name => do
+    let _ :: ts ← scans.lookup name | none
+    ts.mapM parseType
+  let projects := fun (name : String) => pushable.any fun record => record[1]? == name.toNat?
+  let graph := bindColumns graph sources projects
+  let (stats, storage) ← statistics scans metadata
+  let o : Optimizer := Optimizer.standard stats
+  let disabled := if countProductSupported then disabled else "agg.factor-product" :: disabled
+  -- No native dependent-apply operator. Keep the executable semi join
+  -- instead of requesting the inverse transformation to lateral APPLY.
+  -- The native executor consumes operator trees. Never alias physical
+  -- operators across consumers or reuse intermediate query results.
+  let disabled := ["subq.in-to-exists","materialize.share","materialize.equiv-share"] ++ disabled
   let q : OptimizationRequest := {
-    plan := ⟨layers.map projection ++ [.scan "input"], [0]⟩
-    disabled := disabled
-    sources := fun _ => some schema
-    strategy := .hep 1 }
-  let r ← optimizer.optimize q
-  return (← checkedExport r encode decode).val
+    plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 32,
+    streamAggregates := false }
+  let r ← Optimizer.optimize o q
+  let ⟨compact, hc⟩ ← r.plan.compactChecked.attach
+  guard ((List.range compact.plan.graph.length).all fun i =>
+    DAG.refCount compact.plan.graph compact.plan.roots i == 1)
+  let code ← checkedExport r compact hc (fun m => m.graph.mapM (emit input)) decode
+  guard (r.policy.decisions.all fun (pos,d) =>
+    match d with
+    | .hashJoin _ => (compact.mapOffset pos).isSome
+    | _ => false)
+  let prefixes := DAG.scanPrefixes compact.plan sources projects
+  let out ← code.val.zipIdx.mapM fun (c,i) => do
+    let original ← compact.retained[i]?
+    guard (compact.mapOffset original == some i)
+    let rows := min (2^63-1) (r.statsAt original).rows
+    let hash := r.policy.widthAt original
+    if let [0,id] := c then
+      let width := (prefixes.find? (·.2.1 == i)).map (·.2.2)
+      return [0,rows,0,0,id,width.getD 0]
+    if let some (_,width) := prefixes.lookup i then
+      let 1 :: child :: _ := c | none
+      return [0,rows,0,12,child,width]
+    if let some (.aggregate g child) := compact.plan.graph[i]? then
+      let eligible := decimals.filterMap fun record => do
+        let 91 :: id :: indices := record | none
+        let raw ← input[id]?
+        guard (splitDecimal && raw.drop 2 == c.drop 2)
+        return indices
+      let scales := g.calls.zipIdx.filterMap fun (call,j) => do
+        let .sum (.mul (.col col) (.lit (.scalar (.num k)))) := call.fn | none
+        guard (scaleSupported && call == {fn := call.fn})
+        let idx := i+1+child
+        let scan := (prefixes.lookup idx).map Prod.fst |>.getD idx
+        let .scan name ← compact.plan.graph[scan]? | none
+        let id ← name.toNat?
+        guard (integers.any fun r => r[1]? == some id && (r.drop 2).contains col)
+        guard (Native.safeScale (storage.columns name col) k)
+        return (j,g.calls.length)
+      let shared := Native.sharedTotals g.calls eligible.flatten ++ scales
+      return [0, rows, shared.length] ++ shared.flatMap (fun (a,b) => [a,b]) ++ c
+    if let some (.join kind pred l r) := compact.plan.graph[i]? then
+      let op := Native.joinOperator hash kind pred
+      let body ← match hash with
+        | some width => do
+          let spec := Physical.extractEquiSpec width pred
+          let keys ← emit input (.join kind spec.keysPred l r)
+          let residual ← if spec.residual == .const true then some [] else emitPred spec.residual
+          pure (keys ++ residual)
+        | none => some c
+      let 3 :: left :: right :: args := body | none
+      return [hash.map Nat.succ |>.getD 0, rows, 0, 3, left, right, op.code] ++ args
+    guard hash.isNone
+    return [0, rows, 0] ++ c
+  let schedule := o.registry.schedule q.disabled
+  let cert := r.certificate
+  guard (cert.stepsRemaining == 0 && cert.stepsExecuted == cert.steps.length &&
+    cert.stepsExecuted == schedule.length + Optimizer.Candidate.physicalDepth q &&
+    r.selected.eligible.length ≤ Optimizer.Candidate.physicalDepth q)
+  let orders := (schedule.zip cert.steps).foldl (fun n (rule,step) =>
+    if rule.id == "order.dp" then n + step.generatedCandidates else n) 0
+  let physical := ((cert.steps.drop schedule.length).map (·.generatedCandidates)).sum
+  return [o.registry.rules.length, schedule.length, r.cost, r.selected.eligible.length,
+    r.policy.decisions.length, cert.stepsExecuted, orders, physical, cert.complete.toNat] :: out
 
-#guard optimizeWith [] [0, 1] [[0, 1, 0], [1, 0]] == some [1, 0, 1]
-#guard optimizeWith [] [0] [[1], [0]] == none
--- A valid outer projection by itself would have the right schema but the wrong values.
--- Without composition the selected plan still contains both layers, so export must fail.
-#guard optimizeWith ["proj.compose"] [0, 0] [[0, 1], [1, 0]] == none
+-- With composition disabled both projections must survive export.
+private def pair : List Code := [[1,0,2,0,0,0,1], [1,0,2,0,1,0,0], [0,2,100,0,0]]
+#guard ((optimizeWith [] pair).map List.length) == some 3
+#guard ((optimizeWith ["proj.compose"] pair).map List.length) == some 4
+#guard (optimizeWith [] [[1,0,1,0,2],[0,1,100,0]]).isNone
 
-def elide (width : Nat) (refs : List Nat) : Bool :=
-  let identity : Option { _witness : Unit // ∀ rows : Table, (∀ r ∈ rows, r.length = width) →
-      rows.map (project (refs.map Expr.col)) = rows } :=
-    if h : refs = List.range width then
-      some ⟨(), fun _ hw => h.symm ▸ ProjectionLaws.project_id_of_width hw⟩
-    else none
-  identity.isSome
+-- Captured post-bind EXISTS over two scans. Only the registry can unnest it.
+private def correlated : List Code := [
+  [4,0,0,0,1,0,0,0], [1,0,1,0,0], [2,0,2,0,1,11,1], [20,0,1,7,1],
+  [0,4,4,0], [1,0,6,0,0,0,1,0,2,0,3,0,4,0,5],
+  [21,0,6,1,7,2,0,0,0,6,3,0,2,0,1], [0,7,4,0,0,0,0,0,0]]
+#guard (optimizeWith [] (correlated ++ [[93,4],[93,7]])).isSome
+#guard (optimizeWith ["decorrelate.unnest"] (correlated ++ [[93,4],[93,7]])).isNone
 
 end DuckDBTest
 
 @[extern "l_runDuckDB"]
-opaque runDuckDB (rewrite : List Nat → List (List Nat) → Option (List Nat))
-    (elide : Nat → List Nat → Bool) : IO Unit
+opaque runDuckDB (rewrite : List (List Nat) → Option (List (List Nat))) : IO Unit
 
-def main : IO Unit := runDuckDB (DuckDBTest.optimizeWith []) DuckDBTest.elide
+def main : IO Unit := runDuckDB (DuckDBTest.optimizeWith [])

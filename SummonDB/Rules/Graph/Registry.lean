@@ -144,18 +144,25 @@ def graphRules : List Rule :=
    .ofExpansion ⟨"graph.tx-batching", "graph", [.explore], 85,
      fun | .union true .. => true | _ => false⟩ Planning.batchInsert]
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1000000 in
+private theorem graphIdsUnique : (graphRules.map (·.id)).Nodup := by
+  decide +kernel
+
+private theorem graphRulesNamed :
+    graphRules.all (fun r => r.id != "" && r.family != "" && !r.phases.isEmpty) = true := by
+  decide +kernel
+
 /-- Standalone certified registry for the graph specialization fragment. -/
-def graphRegistry : Registry :=
-  (Registry.create graphRules).get (by decide)
+def graphRegistry : Registry where
+  rules := graphRules
+  unique := graphIdsUnique
+  named := by simpa [List.all_eq_true, and_assoc] using graphRulesNamed
 
 theorem graphRules_ids_nodup : (graphRules.map (·.id)).Nodup :=
   graphRegistry.unique
 
 theorem graphRules_disjoint_recursion_ids :
     graphRules.all (fun r => r.id != "recursive.zero" && r.id != "recursive.impossible") = true := by
-  decide
+  decide +kernel
 
 def graphFamily : List Rule :=
   graphRules ++ [CountLimitTopicRule, OptionalTopicRule, EdgeBindTopicRule]

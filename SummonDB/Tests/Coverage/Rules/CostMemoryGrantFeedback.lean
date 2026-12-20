@@ -93,7 +93,7 @@ theorem grant_spill_costs_more :
 /-- Grant controller clamped to the workspace budget: a 64 MB floor, a 2 GB ceiling, and
 10% headroom over the observed percentile peak. -/
 private def ctrl : MemoryGrantFeedback :=
-  {minGrant := 64, maxGrant := 2048, headroomPct := 10, hBounds := by decide}
+  {minGrant := 64, maxGrant := 2048, headroomPct := 10, hBounds := by decide +kernel}
 
 /-- Ten recent executions of the same plan: nine peaks at 32 and one 512 outlier.
 `percentile 90` selects sorted index `min 9 (9*90/100) = 8`, i.e. 32 — the outlier does not
@@ -191,7 +191,7 @@ private def ordersDb : DB := fun name =>
 private def ordersSig : Nat := Optimizer.planSignature ordersPlan
 
 private def ctrlSnap : MemoryGrantFeedback :=
-  {minGrant := 64, maxGrant := 4096, headroomPct := 10, hBounds := by decide}
+  {minGrant := 64, maxGrant := 4096, headroomPct := 10, hBounds := by decide +kernel}
 
 -- The history above says the percentile peak is 32 with 10% headroom -> 35, clamped to the
 -- 64 floor. This is run 2's lowered grant, persisted for `ordersSig`.
@@ -230,7 +230,7 @@ theorem optimize_selects_tuned_grant :
           PersistedGrantFeedback.effectiveGrant, PersistedGrantFeedback.isValid,
           MemoryGrantFeedback.applyPressure, MemoryPressure.none,
           ctrlSnap, MemoryGrantFeedback.adjustPercentile, MemoryGrantFeedback.adjust, history]
-    decide
+    decide +kernel
   · simp [snapStale, snapTuned, persistedTuned, FeedbackSnapshot.resolveGrant,
           FeedbackSnapshot.withUpdatedStatsEpoch, PersistedGrantFeedback.effectiveGrant,
           PersistedGrantFeedback.isValid, MemoryGrantFeedback.applyPressure,

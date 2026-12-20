@@ -59,15 +59,15 @@ private def partBIndex : RowIndex partB := ⟨partB.toArray, by simp⟩
 
 /-- Certified empty posting list ("block miss") for `partA × absent`. -/
 private def missA : Posting :=
-  (Posting.check partA absent []).get (by decide)
+  (Posting.check partA absent []).get (by decide +kernel)
 
 /-- Certified sparse row-ID list for `partA × learned 1`: only row 1 matches. -/
 private def sparseA : Posting :=
-  (Posting.check partA (learned 1) [1]).get (by decide)
+  (Posting.check partA (learned 1) [1]).get (by decide +kernel)
 
 /-- Certified row-ID list for `partB × learned 11`: only row 1 of that part. -/
 private def hitB : Posting :=
-  (Posting.check partB (learned 11) [1]).get (by decide)
+  (Posting.check partB (learned 11) [1]).get (by decide +kernel)
 
 /-- The learned cache: at most one certified entry per (page, canonical filter). -/
 private def cache : List Posting := [missA, sparseA, hitB]
@@ -118,7 +118,7 @@ theorem miss_is_certified_empty :
     partA.filter (test absent) = [] ∧
     (missA.scan absent partA).map (·.val) = some [] ∧
     missA.data.gather missA.ids = partA.filter (test absent) := by
-  decide
+  decide +kernel
 
 /-- The learned miss agrees with the exact logical filter on both pages. -/
 theorem learned_miss_matches_filter :
@@ -128,7 +128,7 @@ theorem learned_miss_matches_filter :
     partA.filter (test absent) = [] ∧
     partB.filter (test absent) = [] ∧
     fullTable.filter (test absent) = [] := by
-  decide
+  decide +kernel
 
 /-! ## 2. Sparse matching row-IDs -/
 
@@ -140,7 +140,7 @@ theorem sparse_ids_gather_exactly_matches :
     partAIndex.gather sparseA.ids = expectedSparse ∧
     partAIndex.gather sparseA.ids = partA.filter (test (learned 1)) ∧
     (sparseA.scan (learned 1) partA).map (·.val) = some expectedSparse := by
-  decide
+  decide +kernel
 
 /-- The other part's cached entry gathers its own exact row, not the first
 part's. -/
@@ -149,7 +149,7 @@ theorem hit_entry_gathers_own_rows :
     partBIndex.gather hitB.ids = expectedHit ∧
     partBIndex.gather hitB.ids = partB.filter (test (learned 11)) ∧
     partBIndex.gather hitB.ids ≠ expectedSparse := by
-  decide
+  decide +kernel
 
 /-! ## 3. Latest-time order on stored row positions -/
 
@@ -160,31 +160,31 @@ parts are the literal reversed stamps. -/
 private theorem orderRows_partA :
     orderRows [tsKey] partA =
       [[.num 3, .num 4], [.num 2, .num 3], [.num 1, .num 2], [.num 0, .num 1]] := by
-  have h1 : (4 : Rat) < 3 ↔ False := by decide
-  have h2 : (3 : Rat) < 4 ↔ True := by decide
-  have h3 : (2 : Rat) < 1 ↔ False := by decide
-  have h4 : (1 : Rat) < 2 ↔ True := by decide
-  have h5 : (4 : Rat) < 2 ↔ False := by decide
-  have h6 : (2 : Rat) < 4 ↔ True := by decide
-  have h7 : (3 : Rat) < 2 ↔ False := by decide
-  have h8 : (2 : Rat) < 3 ↔ True := by decide
-  have h9 : (4 : Rat) < 1 ↔ False := by decide
-  have h10 : (3 : Rat) < 1 ↔ False := by decide
+  have h1 : (4 : Rat) < 3 ↔ False := by decide +kernel
+  have h2 : (3 : Rat) < 4 ↔ True := by decide +kernel
+  have h3 : (2 : Rat) < 1 ↔ False := by decide +kernel
+  have h4 : (1 : Rat) < 2 ↔ True := by decide +kernel
+  have h5 : (4 : Rat) < 2 ↔ False := by decide +kernel
+  have h6 : (2 : Rat) < 4 ↔ True := by decide +kernel
+  have h7 : (3 : Rat) < 2 ↔ False := by decide +kernel
+  have h8 : (2 : Rat) < 3 ↔ True := by decide +kernel
+  have h9 : (4 : Rat) < 1 ↔ False := by decide +kernel
+  have h10 : (3 : Rat) < 1 ↔ False := by decide +kernel
   simp [orderRows, tsKey, partA, List.mergeSort, List.merge, compareRows, SortKey.compareRows, Row.atCol, Cell.compare?, Cell.num, Cell.null, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
 
 private theorem orderRows_partB :
     orderRows [tsKey] partB =
       [[.num 13, .num 4], [.num 12, .num 3], [.num 11, .num 2], [.num 10, .num 1]] := by
-  have h1 : (4 : Rat) < 3 ↔ False := by decide
-  have h2 : (3 : Rat) < 4 ↔ True := by decide
-  have h3 : (2 : Rat) < 1 ↔ False := by decide
-  have h4 : (1 : Rat) < 2 ↔ True := by decide
-  have h5 : (4 : Rat) < 2 ↔ False := by decide
-  have h6 : (2 : Rat) < 4 ↔ True := by decide
-  have h7 : (3 : Rat) < 2 ↔ False := by decide
-  have h8 : (2 : Rat) < 3 ↔ True := by decide
-  have h9 : (4 : Rat) < 1 ↔ False := by decide
-  have h10 : (3 : Rat) < 1 ↔ False := by decide
+  have h1 : (4 : Rat) < 3 ↔ False := by decide +kernel
+  have h2 : (3 : Rat) < 4 ↔ True := by decide +kernel
+  have h3 : (2 : Rat) < 1 ↔ False := by decide +kernel
+  have h4 : (1 : Rat) < 2 ↔ True := by decide +kernel
+  have h5 : (4 : Rat) < 2 ↔ False := by decide +kernel
+  have h6 : (2 : Rat) < 4 ↔ True := by decide +kernel
+  have h7 : (3 : Rat) < 2 ↔ False := by decide +kernel
+  have h8 : (2 : Rat) < 3 ↔ True := by decide +kernel
+  have h9 : (4 : Rat) < 1 ↔ False := by decide +kernel
+  have h10 : (3 : Rat) < 1 ↔ False := by decide +kernel
   simp [orderRows, tsKey, partB, List.mergeSort, List.merge, compareRows, SortKey.compareRows, Row.atCol, Cell.compare?, Cell.num, Cell.null, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
 
 theorem latest_time_order :
@@ -196,7 +196,7 @@ theorem latest_time_order :
       | _ => 0) = [4, 3, 2, 1] ∧
     (orderRows [tsKey] fullTable).length = fullTable.length := by
   rw [orderRows_partA, orderRows_partB]
-  exact ⟨by decide, by decide, by simp [orderRows, tsKey, List.length_mergeSort]⟩
+  exact ⟨by decide +kernel, by decide +kernel, by simp [orderRows, tsKey, List.length_mergeSort]⟩
 
 /-- A tightened latest-match timestamp prunes a time window: only the rows at
 or after the cutoff survive, and a cutoff above every stored stamp yields the
@@ -212,7 +212,7 @@ theorem latest_match_prunes_window :
     newestFirst partA 0 = orderRows [tsKey] partA ∧
     (newestFirst partA 3).length < partA.length := by
   simp only [newestFirst, orderRows_partA]
-  decide
+  decide +kernel
 
 /-! ## 4. The cache as a whole is observationally equal to the exact filter -/
 
@@ -224,7 +224,7 @@ private def cachePairs : List (Table × Pred) :=
 theorem cache_service_is_exact :
     cachePairs.map (fun (page, p) => learnedScan page p) =
       cachePairs.map (fun (page, p) => page.filter (test p)) := by
-  decide
+  decide +kernel
 
 /-- Explicit literal expectations for the cached path. -/
 theorem cache_literal_outputs :
@@ -233,14 +233,14 @@ theorem cache_literal_outputs :
     learnedScan partB (learned 11) = expectedHit ∧
     learnedScan partA (learned 3) = [[.num 3, 4]] ∧
     learnedScan partB (learned 13) = [[.num 13, 4]] := by
-  decide
+  decide +kernel
 
 /-- A page with no cached entry for a filter falls back to the exact scan. -/
 theorem cache_miss_falls_back_to_scan :
     learnedScan partB (learned 1) = partB.filter (test (learned 1)) ∧
     learnedScan partB (learned 1) = [] ∧
     (cache.find? (fun e => e.source == partB && e.pattern == learned 1)).isNone := by
-  decide
+  decide +kernel
 
 /-- A cached entry never leaks across page contents or across canonical
 filters: the sparse `partA` entry is not served for `partB`, nor for a
@@ -252,7 +252,7 @@ theorem cache_entries_are_keyed :
     (sparseA.scan (learned 2) partA).isNone ∧
     (missA.scan (learned 1) partA).isNone ∧
     (hitB.scan (learned 1) partB).isNone := by
-  decide
+  decide +kernel
 
 /-- A freshly registered posting built through the production
 `Posting.register` (candidate rows re-checked against the canonical filter)
@@ -266,7 +266,7 @@ theorem register_produces_exact_cache_entry :
     ((Posting.register partA (learned 2) (fun r => test (learned 2) r)).map
       (fun e => e.scan (learned 2) partA)).bind (fun x => x.map (·.val)) =
       some [[.num 2, 3]] := by
-  decide
+  decide +kernel
 
 /-! ## 5. The certified page interface (`PostingPage.hits`) -/
 
@@ -300,7 +300,7 @@ theorem postings_pages_match_filter :
     viaPages.flatMap (·.scan absent) = [] ∧
     viaPages.flatMap (·.scan (learned 1)) = expectedSparse ∧
     viaPages.flatMap (·.scan (learned 11)) = expectedHit := by
-  decide
+  decide +kernel
 
 /-- Counts derived from the certified page postings agree with the exact
 filtered counts; the miss counts 0 on both pages. -/
@@ -310,7 +310,7 @@ theorem postings_counts_match_filter :
     viaPages.map (·.count (learned 11)) = [0, 1] ∧
     (viaPages.map (·.count absent)).sum = (fullTable.filter (test absent)).length ∧
     viaPages.map (·.count (learned 1)) = viaPages.map (fun pg => (pg.rows.filter (test (learned 1))).length) := by
-  decide
+  decide +kernel
 
 /-! ## 6. The actual optimizer over the same graph -/
 
@@ -351,7 +351,7 @@ theorem learned_equals_logical_plan :
     plan.eval db = expectedRoots ∧
     [learnedScan partA absent, learnedScan partB absent, learnedScan partA absent] =
       [[], [], []] := by
-  decide
+  decide +kernel
 
 /-- Independent regression, explicit at each artifact: the miss prunes both
 pages, the sparse id list fetches exactly one row, the newest-first timestamp
@@ -366,7 +366,7 @@ theorem regression :
       | _ => 0) = [4, 3, 2, 1] ∧
     newestFirst partA 3 = [[.num 3, 4], [.num 2, 3]] ∧
     newestFirst partA 5 = [] := by
-  refine ⟨by decide, by decide, by decide, by decide, ?_, ?_, ?_⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_, ?_⟩
   · exact latest_time_order.1
   · exact latest_match_prunes_window.1
   · exact latest_match_prunes_window.2.1

@@ -89,13 +89,13 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 16, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+    registry := (Registry.create rules).get (by decide +kernel) }
 
 /-- The certified dictionary access for `unaryRows cells`, as installed in the backend. -/
 private def validCodes : dc.ValidCodes :=
-  (DictColumn.checkCodes_iff dc).mp (by decide)
+  (DictColumn.checkCodes_iff dc).mp (by decide +kernel)
 
-private def covers : unaryRows dc.decodeAll = unaryRows cells := by decide
+private def covers : unaryRows dc.decodeAll = unaryRows cells := by decide +kernel
 
 private def dictionaryBackend : Execution :=
   { encoded := fun t =>
@@ -105,7 +105,7 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem registered :
     (standardRegistry.rules.map (·.id)).contains "col.term-dict-facet-pushdown" = false := by
-  decide
+  decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
@@ -130,7 +130,7 @@ theorem regression :
     (unaryRows cells).filter (test ukFilter) == ukRows ∧
     (unaryRows ([] : List Cell)).filter (test ukFilter) == [] ∧
     DictColumn.checkCodes dc = true := by
-  decide
+  decide +kernel
 
 /-- Per-term facet counts equal a scan of the decoded term column (no forward decode
 needed to answer the facet), with the dictionary's first/last entries as `MIN`/`MAX`. -/
@@ -144,11 +144,11 @@ theorem facet_count_sound :
     dc.codec.entries.head? == some (.scalar (.text "au")) ∧
     ∀ k, k < dc.codec.entries.length →
       dc.countCode k = dc.decodeAll.countP (· == dc.codec.decode k) := by
-  refine ⟨by decide, by decide, by decide, ?_⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
   intro k hk
   have hinj : codec.Injective := by
     unfold DictCodec.Injective codec
-    decide
+    decide +kernel
   exact DictColumn.countCode_eq_countCell dc hinj validCodes hk
 
 /-- Dictionary-code `GROUP BY` (first-occurrence key order plus `COUNT`) agrees with the
@@ -157,14 +157,14 @@ theorem group_by_sound :
     (dc.groupCodes true == (byCode true).run (unaryRows cells)) ∧
     (dc.groupCodes true ==
       (⟨[.col 0], some [[0]], [{fn := .count}]⟩ : Grouping).run (unaryRows dc.decodeAll)) := by
-  decide
+  decide +kernel
 
 /-- Empty segment: no facet rows and no groups, and `MIN`/`MAX` are absent. -/
 theorem empty_segment :
     (DictColumn.ofCells ([] : List Cell)).codes = [] ∧
     (byCode true).run (unaryRows ([] : List Cell)) == [] ∧
     (dc.groupCodes true).length = 3 := by
-  decide
+  decide +kernel
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false

@@ -3,6 +3,7 @@ import SummonDB.Rules.Access.Exclusion
 import SummonDB.Rules.Access.TopFetch
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Access.ValuesFilter
+import SummonDB.Rules.Access.Frozen
 
 namespace SummonDB.DAG
 
@@ -14,6 +15,6 @@ def accessRules : List Rule :=
      fun | .filter (.and _ _) _ => true | _ => false⟩ prewhereSplitRule]
 
 def accessFamily : List Rule :=
-  accessRules ++ [interleavedRule, ExclusionTopicRule, TopFetchTopicRule]
+  accessRules ++ [interleavedRule, ExclusionTopicRule, TopFetchTopicRule, valuesJoinSpecializeRule]
 
 end SummonDB.DAG

@@ -77,14 +77,8 @@ private def StatsProvider.keyHits (sp : StatsProvider) (input : PlanStats) (i : 
 
 /-- Exact key frequencies account for duplicate fanout and unmatched keys separately.
     After a restriction the scaled inner product is only a cost estimate. -/
-def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
-    (k : JoinKind) (p : Pred) : Option Nat := do
-  let width := (← l.origins).length
-  let keys ← (splitConjuncts p).mapM fun (q : Pred) => do
-    let .eq (.col a) (.col b) := q | none
-    let j := max a b - width
-    let i ← bindsRightCol width j q
-    return (i,j)
+private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanStats)
+    (k : JoinKind) (keys : List (Nat × Nat)) : Option Nat := do
   let lc := keys.map Prod.fst
   let rc := keys.map Prod.snd
   let pairs := l.rows * r.rows
@@ -110,5 +104,29 @@ def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
   let denom := max (min l.rows left.prod) (min r.rows right.prod)
   let n := pairs / denom
   return joinOutput k l.rows r.rows n n n
+
+private def equiPair (width : Nat) (q : Pred) : Option (Nat × Nat) := do
+  let .eq (.col a) (.col b) := q | none
+  let j := max a b - width
+  return (← bindsRightCol width j q, j)
+
+/-- Estimate equijoin fanout before applying any residual restrictions. -/
+def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
+    (k : JoinKind) (p : Pred) : Option Nat := do
+  let width := (← l.origins).length
+  let (equalities, residual) := (splitConjuncts p).partition fun q => (equiPair width q).isSome
+  let keys ← equalities.mapM (equiPair width)
+  guard (!keys.isEmpty)
+  if residual.isEmpty then return ← sp.keyRows s l r k keys
+  let pairs ← sp.keyRows s l r .inner keys
+  let cols := fun i =>
+    let origin := if i < width then l.origin i else r.origin (i-width)
+    (origin.map fun (name,col) => s.columns name col).getD {}
+  let n := residual.foldr Pred.and (.const true)
+  -- Scale matched rows separately from pair multiplicity. A duplicate-rich
+  -- build input does not imply that every probe row has a match.
+  let restrict := fun rows => (columnRows cols n rows).getD (s.kept n rows)
+  return joinOutput k l.rows r.rows (restrict pairs)
+    (restrict (min pairs l.rows)) (restrict (min pairs r.rows))
 
 end SummonDB.Statistics

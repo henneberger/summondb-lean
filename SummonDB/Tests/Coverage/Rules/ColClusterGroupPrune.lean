@@ -73,7 +73,7 @@ theorem prune_decisions :
     decideSegment segGroup2 predReject = .skip ∧
     decideSegment segGroup2 predAccept = .acceptAll ∧
     decideSegment segAll predAccept = .residual predAccept ∧
-    decideSegment segAll predReject = .residual predReject := by decide
+    decideSegment segAll predReject = .residual predReject := by decide +kernel
 
 /-- Pruning never changes the answer: for a certified segment, the decision plus
 the exact residual evaluation agrees with plain row filtering. -/
@@ -83,7 +83,7 @@ theorem decision_eq_filter :
     evalDecision rows (decideSegment segAll predResidual) = referenceRows predResidual ∧
     referenceRows predReject = [] ∧
     referenceRows predAccept = selectedRows ∧
-    referenceRows predResidual = [[5, 40], [9, 50]] := by decide
+    referenceRows predResidual = [[5, 40], [9, 50]] := by decide +kernel
 
 /-! ## Certified segment scan preserves the logical answer -/
 
@@ -102,7 +102,7 @@ theorem scanSegments_whole_table :
     concatSegments groups = rows ∧
     scanSegments predAccept groups = selectedRows ∧
     scanSegments predReject groups = [] ∧
-    scanSegments predResidual groups = referenceRows predResidual := by decide
+    scanSegments predResidual groups = referenceRows predResidual := by decide +kernel
 
 /-- Unchecked pruning is unsafe on stale metadata; the checked scan is safe for
 arbitrary segments because it validates the certificates first. -/
@@ -115,7 +115,7 @@ theorem stale_metadata_is_rejected :
     staleSeg.check = false ∧
     scanSegment predAccept staleSeg = [] ∧
     scanSegmentChecked predAccept staleSeg = [[5, 30]] ∧
-    scanSegmentsChecked predAccept [staleSeg] = [[5, 30]] := by decide
+    scanSegmentsChecked predAccept [staleSeg] = [[5, 30]] := by decide +kernel
 
 /-- Checked scans match exact filtering even when metadata is stale. -/
 theorem scanSegmentsChecked_eq_filter (p : Pred) (segs : List Segment) :
@@ -135,7 +135,7 @@ theorem boundaries :
     decideSegment mixedSeg predAccept = .residual predAccept ∧
     scanSegments predAccept [emptySeg, nullSeg] = [] ∧
     scanSegmentChecked predAccept (Segment.ofRows [[5, 30], [.null, 99]] [0]) = [[5, 30]] := by
-  decide
+  decide +kernel
 
 /-! ## Pruning telemetry attributes pruning to the skipped groups -/
 
@@ -150,7 +150,7 @@ theorem telemetry :
     acceptMetrics.2.segmentsResidual = 0 ∧
     rejectMetrics.1 = [] ∧
     rejectMetrics.2.segmentsSkipped = 3 ∧
-    rejectMetrics.2.rowsOutput = 0 := by decide
+    rejectMetrics.2.rowsOutput = 0 := by decide +kernel
 
 /-! ## The physical backend prunes through these very segments -/
 
@@ -161,7 +161,7 @@ private def groupsValid : ∀ seg ∈ groups, seg.Valid := by
   simp only [groups, List.mem_cons, List.not_mem_nil, or_false] at hmem
   rcases hmem with rfl | rfl | rfl <;> exact Segment.ofRows_valid _ _
 
-theorem concat_groups : concatSegments groups = rows := by decide
+theorem concat_groups : concatSegments groups = rows := by decide +kernel
 
 /-- A backend whose `segments` hook serves the table from certified columnar
 segments. `Execution.runBatch` then evaluates a `filter` node through
@@ -181,7 +181,7 @@ theorem backend_agrees :
     segmentBackend.runBatch {} 0 database getRows (.filter predAccept 0) =
       referenceRows predAccept := by
   rw [Execution.runBatch_correct]
-  decide
+  decide +kernel
 
 /-- No certified segments are exposed by the default backend, so the pruning
 path is only taken when a provider supplies valid segments. -/
@@ -206,7 +206,7 @@ theorem regression :
     referenceRows predResidual = [[5, 40], [9, 50]] ∧
     decideSegment segGroup2 predReject = .skip ∧
     decideSegment segGroup2 predAccept = .acceptAll ∧
-    evalDecision g2 (decideSegment segGroup2 predResidual) = [[5, 40]] := by decide
+    evalDecision g2 (decideSegment segGroup2 predResidual) = [[5, 40]] := by decide +kernel
 
 #guard contiguous
 #guard groupAt 0 2 == [[1, 10], [1, 20]]

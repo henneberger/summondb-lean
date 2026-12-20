@@ -5,13 +5,37 @@ import SummonDB.Rules.JoinOrder.Algebra
 namespace SummonDB.Rules.Graph.Patterns
 open SummonDB.DAG BoundedReuse
 
+private def repeatUnionArgs? : Node → Option (Iteration × Nat × Nat)
+  | .repeatUnion s i j => some (s, i, j)
+  | _ => none
+
+private theorem repeatUnionArgs?_eq_some {n : Node} {s : Iteration} {i j : Nat}
+    (h : repeatUnionArgs? n = some (s, i, j)) : n = .repeatUnion s i j := by
+  cases n with
+  | repeatUnion _ _ _ =>
+    simp only [repeatUnionArgs?, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1, h.2.1, h.2.2]
+  | _ => cases h
+
+private def projectArgs? : Node → Option (List Expr × Nat)
+  | .project es k => some (es, k)
+  | _ => none
+
+private theorem projectArgs?_eq_some {n : Node} {es : List Expr} {k : Nat}
+    (h : projectArgs? n = some (es, k)) : n = .project es k := by
+  cases n with
+  | project _ _ =>
+    simp only [projectArgs?, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1, h.2]
+  | _ => cases h
+
 /-- One optional repetition following a homogeneous endpoint pattern extends the
 upper bound. It must start at the same result and use exactly the same step. -/
 def quantified : Expansion where
   apply g n := match n with
     | .union false l r =>
-      match prior g l, prior g r with
-      | .repeatUnion s i j, .project es k =>
+      match repeatUnionArgs? (prior g l), projectArgs? (prior g r) with
+      | some (s, i, j), some (es, k) =>
         if !s.all && es == s.project && prior g k == .join .inner s.condition l j then
           .keep (.repeatUnion {s with limit := s.limit + 1} i j)
         else .keep n
@@ -23,14 +47,16 @@ def quantified : Expansion where
     · next l r =>
       split
       · next s i j es k hl hr =>
+        have hl' := repeatUnionArgs?_eq_some hl
+        have hr' := projectArgs?_eq_some hr
         split
         · next h =>
           simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
           obtain ⟨⟨ha, rfl⟩, hk⟩ := h
           simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
             tables_cons, read_cons, Node.exec]
-          rw [← prior_exec db g r, hr, Node.exec, ← prior_exec db g k, hk, Node.exec,
-            ← prior_exec db g l, hl, Node.exec]
+          rw [← prior_exec db g r, hr', Node.exec, ← prior_exec db g k, hk, Node.exec,
+            ← prior_exec db g l, hl', Node.exec]
           have he := iteration_run_bfs_depth_reuse s ha s.limit 1
             (read (tables db g) i) (read (tables db g) j)
           rw [Recursion.Iteration.run_one _ rfl] at he

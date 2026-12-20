@@ -28,7 +28,8 @@ private def run (o : Optimizer) (strategy : Strategy) (x : SummonDB.Execution)
 #guard profile.objective graph > opt.objective graph
 #guard run opt .exact {backend with index := fun _ => none} (some 0) == some (graph.eval db)
 private def large := {opt with stats := {rows := fun _ => 1000}}
-#guard (large.optimize request).map (·.policy.hashJoins) == some [(1, 1)]
+-- The filtered and unfiltered joins are both roots after predicate fusion.
+#guard (large.optimize request).map (·.policy.hashJoins) == some [(0, 1), (1, 1)]
 #guard (large.optimize {request with maxBuildRows := some 0}).map (·.policy.hashJoins) == some []
 #guard run large .exact backend == some (graph.eval db)
 #guard run large .exact {} == some (graph.eval db)

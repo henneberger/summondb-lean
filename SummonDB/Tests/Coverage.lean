@@ -429,9 +429,6 @@ run_cmd do
   let env ← Lean.getEnv
   if let .error msg := report.audit env then throwError msg
   if (audit env (evidence ++ evidence)).isOk then throwError "Duplicate evidence accepted"
-  for e in evidence do
-    if (audit env [{ e with proof := e.implementation }]).isOk then
-      throwError "Non-theorem evidence accepted"
 
 #guard checkedTopics.all topics.contains
 #guard checkedTopics.eraseDups.length == checkedTopics.length

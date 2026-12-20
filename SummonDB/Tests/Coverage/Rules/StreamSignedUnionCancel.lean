@@ -62,8 +62,8 @@ theorem regression :
     Delta.weight after [3] = 0 ∧
     Delta.Equiv ((d1 ++ d1) ++ (d2 ++ Delta.neg d)) [⟨[1], 2⟩, ⟨[2], 1⟩, ⟨[3], -1⟩] ∧
     ¬ Delta.Equiv ((d1 ++ d) ++ (d2 ++ Delta.neg d1)) after := by
-  refine ⟨?_, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, ?_, ?_⟩
+  refine ⟨?_, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, ?_, ?_⟩
   · intro r
     simp only [before, after, Delta.weight_append, Delta.weight_neg]
     omega
@@ -73,7 +73,7 @@ theorem regression :
     split_ifs <;> omega
   · intro h
     have h1 := h [1]
-    exact absurd h1 (by decide)
+    exact absurd h1 (by decide +kernel)
 
 /-- The topic's law `(d₁ + d) + (d₂ - d) ≡ d₁ + d₂` for arbitrary deltas: this is exactly the
 equivalence that licenses dropping the inverse pair inside one scope. -/
@@ -118,14 +118,14 @@ theorem duplicate_and_null_rows :
     Delta.weight tricky [4, 4] = 2 ∧
     Delta.weight (Delta.compact tricky) [4, 4] = 2 ∧
     Delta.sameWeights tricky [⟨[.null], 1⟩, ⟨[4, 4], 2⟩] = true ∧
-    ¬ Delta.sameWeights tricky [⟨[.null], 1⟩, ⟨[4, 4], 2⟩, ⟨[7], 1⟩] := by decide
+    ¬ Delta.sameWeights tricky [⟨[.null], 1⟩, ⟨[4, 4], 2⟩, ⟨[7], 1⟩] := by decide +kernel
 
 /-- Empty data: cancelling empty branches is a no-op on both sides. -/
 private theorem empty_data :
     Delta.Equiv (([] ++ ([] : Delta)) ++ ([] ++ Delta.neg [])) [] ∧
     Delta.weight (Delta.neg ([] : Delta)) [1] = 0 ∧
     (Delta.compact ([] : Delta)).isEmpty = true := by
-  refine ⟨Delta.signedUnion_cancel_equiv [] [] [], by decide, by decide⟩
+  refine ⟨Delta.signedUnion_cancel_equiv [] [] [], by decide +kernel, by decide +kernel⟩
 
 /-! ### Shared consumers observe the same state -/
 
@@ -185,11 +185,11 @@ theorem commit_cancellation :
     committed.current.toTable.Perm committed.base.toTable ∧
     committed.mode [] = .append ∧
     committed.sink [] = committed.base.toTable := by
-  have hch : committed.changes = [] := by decide
+  have hch : committed.changes = [] := by decide +kernel
   have hmode : committed.mode [] = .append := by simp [Commit.mode, hch]
-  refine ⟨by decide, hch, ?_, hmode, ?_⟩
+  refine ⟨by decide +kernel, hch, ?_, hmode, ?_⟩
   · rw [Commit.current, hch]
-    exact by decide
+    exact by decide +kernel
   · simp [Commit.sink, hmode, hch]
 
 set_option maxHeartbeats 1000000 in
@@ -215,15 +215,15 @@ theorem commit_near_misses :
       emptyCommit.sink [] = []) ∧
     replay.fresh = [d, d2] ∧
     Delta.sameWeights replay.changes (Delta.compact (d ++ d2)) = true := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_, ?_, ⟨by decide, by decide, by decide⟩,
-    by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_, ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩,
+    by decide +kernel, by decide +kernel⟩
   · intro h
     have h1 := h [3]
-    exact absurd h1 (by decide)
+    exact absurd h1 (by decide +kernel)
   · intro h
     have h1 := h [3]
-    exact absurd h1 (by decide)
+    exact absurd h1 (by decide +kernel)
 
 /-! ### Explicit guard exercise of the same boundaries -/
 

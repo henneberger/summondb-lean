@@ -42,9 +42,9 @@ private def rightTable : Table := unaryRows rightCol.decodeAll
 private def backend : Execution where
   encoded t :=
     if h : leftTable = t then
-      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide +kernel)) h)
     else if h' : rightTable = t then
-      some (.dictionary rightCol ((DictColumn.checkCodes_iff _).mp (by decide)) h')
+      some (.dictionary rightCol ((DictColumn.checkCodes_iff _).mp (by decide +kernel)) h')
     else none
 
 /-- The join node the shared-code fast path intercepts, evaluated on the two scans. -/
@@ -111,9 +111,9 @@ private def foreignTable : Table := unaryRows foreignCol.decodeAll
 private def foreignBackend : Execution where
   encoded t :=
     if h : leftTable = t then
-      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+      some (.dictionary leftCol ((DictColumn.checkCodes_iff _).mp (by decide +kernel)) h)
     else if h' : foreignTable = t then
-      some (.dictionary foreignCol ((DictColumn.checkCodes_iff _).mp (by decide)) h')
+      some (.dictionary foreignCol ((DictColumn.checkCodes_iff _).mp (by decide +kernel)) h')
     else none
 
 private def dbForeign : DB :=
@@ -128,21 +128,21 @@ private def checkForeign : Bool :=
 /-! ### Theorems -/
 
 theorem registeredAbsent : (standardRegistry.rules.map (·.id)).contains "col.dict-join" = false := by
-  decide
+  decide +kernel
 
 /-- Code-level equi-join semantics: the shared-codec fast path is the null-safe
     inner `.notDistinct` join on the decoded cell values. -/
 theorem codeJoin_sound :
     (sharedJoin backend.encoded leftTable rightTable).map (·.val) =
       some (joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable) := by
-  decide
+  decide +kernel
 
 /-- The join fast path really fires on the shared dictionary, and it yields the
     explicitly expected row list (duplicates on both sides kept, NULLs never matched). -/
 theorem join_fastpath :
     (sharedJoin backend.encoded leftTable rightTable).map (·.val) = some expectedJoin ∧
     expectedJoin = joinRows .inner (.notDistinct (.col 0) (.col 1)) leftTable rightTable := by
-  exact ⟨by decide, by decide⟩
+  exact ⟨by decide +kernel, by decide +kernel⟩
 
 /-- Map-op evaluation is performed on the compact dictionary entries: the result is the
     per-row projection of the decoded values. -/
@@ -150,7 +150,7 @@ theorem map_sound :
     (projectCodes backend.encoded [mapExpr] leftTable).map (·.val) =
       some (leftTable.map (project [mapExpr])) ∧
     (projectCodes backend.encoded [mapExpr] leftTable).map (·.val) = some expectedMap := by
-  exact ⟨by decide, by decide⟩
+  exact ⟨by decide +kernel, by decide +kernel⟩
 
 /-- Dictionary disagreement is detected: the fast path declines and equality on codes
     would be wrong, because code `0` means `us` on the left and `fr` on the right. -/
@@ -160,12 +160,12 @@ theorem foreign_dictionary_rejected :
     (foreignCol.codes.head? = some (some 0)) ∧
     (leftCol.decodeAll.head? = some (.text "us")) ∧
     (foreignCol.decodeAll.head? = some (.text "fr")) := by
-  decide
+  decide +kernel
 
 /-- Validity of the two encoded columns is certified, not assumed. -/
 theorem columns_valid :
     leftCol.ValidCodes ∧ rightCol.ValidCodes :=
-  ⟨(DictColumn.checkCodes_iff _).mp (by decide), (DictColumn.checkCodes_iff _).mp (by decide)⟩
+  ⟨(DictColumn.checkCodes_iff _).mp (by decide +kernel), (DictColumn.checkCodes_iff _).mp (by decide +kernel)⟩
 
 theorem join_agrees_with_optimizer :
     leftCol.ValidCodes → rightCol.ValidCodes →
@@ -181,7 +181,7 @@ theorem regression :
     (DictColumn.ofCells [.null, .null]).codes = [none, none] ∧
     (DictColumn.ofCells []).decodeAll = ([] : List Cell) ∧
     (DictColumn.ofCells [.text "a", .text "a", .null]).codec.entries = [.text "a"] := by
-  decide
+  decide +kernel
 
 #guard checkJoin
 #guard checkMap

@@ -51,7 +51,7 @@ set_option maxRecDepth 10000 in
 theorem noRegistration :
     (standardRegistry.rules.map (·.id)).contains "stream.multi-join" = false ∧
     (standardRules.map (·.id)).contains "stream.multi-join" = false ∧
-    (streamFamily.map (·.id)).contains "stream.multi-join" = false := by decide
+    (streamFamily.map (·.id)).contains "stream.multi-join" = false := by decide +kernel
 
 /-! ### The three-way key-chain join and its explicit expected table -/
 

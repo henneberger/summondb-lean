@@ -84,6 +84,9 @@ private def witnesses : List (String × Graph) :=
    ("scalar.normalize", [.filter (.and (.const true) (.const true)) 0, .scan "items"]),
    ("predicate.empty", [.filter .unknown 0, .scan "items"]),
    ("aggregate.reduce", counted),
+   ("agg.factor-product", [.aggregate (globalGroup [.count]) 0,
+     .join .inner (.const true) 0 1, .values [.number] [[1],[1],[.null]],
+     .values [.number] [[2],[3]]]),
    ("join.reduce", [.join .anti .unknown 0 1, .scan "items", .scan "right"]),
    ("sort.compose", [.sort [] 2 (some 3) 0, .sort [] 1 (some 4) 0, .scan "items"]),
    ("recursive.zero", recursiveFixture 0),
@@ -96,19 +99,23 @@ private def witnesses : List (String × Graph) :=
      .scan "items", .scan "right"])]
 
 private def topicWitnesses : List Witness :=
-  [ShuffleWitness, FlattenWitness, PruneWitness, CycleWitness, LiteralsWitness, SelfWitness,
+  [{ id := "join.prune-filtered-right"
+     graph := [.join .semi (.eq (.col 0) (.col 1)) 0 1,
+       .values [.number] [[1],[1],[2],[.null]], .filter (.gt (.col 1) (.lit 0)) 0, .scan "r"]
+     sources := fun _ => some [.number, .number, .number]
+     db := fun _ => [[1,1,8],[2,0,9],[.null,2,10]]
+     roots := [0,2,0] },
+   ShuffleWitness, FlattenWitness, PruneWitness, CycleWitness, LiteralsWitness, SelfWitness,
    ExclusionWitness, CountLimitWitness, InequalityWitness, JoinWidthWitness, OptionalWitness,
    ConstantAntiWitness, UnionReuseWitness, PushExprWitness, EdgeBindWitness, TopFetchWitness]
 
-#guard topicWitnesses.all checkWitness
-
 def allWitnesses : List Witness :=
-  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++
+  (witnesses.map fun (id, graph) => Witness.mk id graph sources db [0]) ++
     relational ++ analytical ++ ordering ++ [generated] ++ sequences ++ recursiveCases ++ reuseCases ++ topicWitnesses
 
 #guard allWitnesses.length == standardRegistry.rules.length
 #guard standardRegistry.rules.all fun r => allWitnesses.any (·.id == r.id)
-#guard (witnesses.map fun (id, graph) => Witness.mk id graph sources db [0]).all checkWitness
+#guard allWitnesses.all checkWitness
 
 #guard Id.run do
   let m : MultiRoot := ⟨counted, [0,1,0]⟩

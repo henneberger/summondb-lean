@@ -39,18 +39,28 @@ theorem refRespecting_cardBound (bounds : TableBounds) :
     RefRespecting (Node.cardBound bounds) where
   mapRefs get f n := by cases n <;> rfl
   congr get₁ get₂ n h := by
-    cases n <;> simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at h <;>
-      dsimp only [Node.cardBound]
-    all_goals first | rfl | rw [h] | rw [h.1, h.2]
+    cases n with
+    | scan _ | values _ _ | tableFunctionScan _ => rfl
+    | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+    | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+    | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+      dsimp only [Node.cardBound]; rw [h i (.head _)]
+    | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+    | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
+      dsimp only [Node.cardBound]; rw [h i (.head _), h j (.tail _ (.head _))]
 
 theorem refRespecting_rowWidth : RefRespecting rowWidthProperty.derive where
   mapRefs get f n := by cases n <;> rfl
   congr get₁ get₂ n h := by
-    cases n <;> simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at h <;>
-      dsimp only [rowWidthProperty]
-    all_goals first | rfl | rw [h] | rw [h.1, h.2] | rw [h.1]
+    cases n with
+    | scan _ | values _ _ | tableFunctionScan _ => rfl
+    | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+    | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+    | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+      dsimp only [rowWidthProperty]; try rw [h i (.head _)]
+    | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+    | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
+      dsimp only [rowWidthProperty]; try rw [h i (.head _)]; try rw [h j (.tail _ (.head _))]
 
 theorem refRespecting_rowPred : RefRespecting rowPredProperty.derive where
   mapRefs get f n := by
@@ -60,19 +70,16 @@ theorem refRespecting_rowPred : RefRespecting rowPredProperty.derive where
     | _ => rfl
   congr get₁ get₂ n h := by
     cases n with
-    | join k _ _ _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      cases k <;> simp [rowPredProperty, h.1]
-    | correlate k _ _ _ _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      cases k <;> simp [rowPredProperty, h.1]
-    | _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      dsimp only [rowPredProperty]
-      try (first | rfl | rw [h] | rw [h.1, h.2] | rw [h.1])
+    | scan _ | values _ _ | tableFunctionScan _ => rfl
+    | join k _ i j | correlate k _ _ i j =>
+      have hi := h i (.head _)
+      cases k <;> dsimp only [rowPredProperty] <;> try rw [hi]
+    | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+    | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+    | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+      dsimp only [rowPredProperty]; try rw [h i (.head _)]
+    | union _ i j | intersect _ i j | minus _ i j | repeatUnion _ i j | asofJoin _ i j =>
+      dsimp only [rowPredProperty]; try rw [h i (.head _)]; try rw [h j (.tail _ (.head _))]
 
 theorem refRespecting_nodupTable : RefRespecting nodupTableProperty.derive where
   mapRefs get f n := by
@@ -83,23 +90,16 @@ theorem refRespecting_nodupTable : RefRespecting nodupTableProperty.derive where
     | _ => rfl
   congr get₁ get₂ n h := by
     cases n with
-    | union all _ _ | intersect all _ _ | minus all _ _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      cases all <;> simp [nodupTableProperty, h.1]
-    | join k _ _ _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      cases k <;> simp [nodupTableProperty, h.1]
-    | correlate k _ _ _ _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      cases k <;> simp [nodupTableProperty, h.1]
-    | _ =>
-      simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq] at h
-      dsimp only [nodupTableProperty]
-      try (first | rfl | rw [h])
+    | union all i j | intersect all i j | minus all i j =>
+      have hi := h i (.head _)
+      cases all <;> dsimp only [nodupTableProperty] <;> try rw [hi]
+    | join k _ i j | correlate k _ _ i j =>
+      have hi := h i (.head _)
+      cases k <;> dsimp only [nodupTableProperty] <;> try rw [hi]
+    | filter _ i | sort _ _ _ i | exchange _ i | sortExchange _ _ i
+    | snapshot _ _ _ i | tableSpool i =>
+      dsimp only [nodupTableProperty]; rw [h i (.head _)]
+    | _ => rfl
 
 private theorem nonNullStep_mapRefs (cs : TableConstraints)
     (getW : Nat → Option Nat) (getN : Nat → NonNullCols) (f : Nat → Nat) (n : Node) :
@@ -111,10 +111,20 @@ private theorem nonNullStep_congr (cs : TableConstraints)
     (hW : ∀ r ∈ n.refs, getW₁ r = getW₂ r)
     (hN : ∀ r ∈ n.refs, getN₁ r = getN₂ r) :
     nonNullStep cs getW₁ getN₁ n = nonNullStep cs getW₂ getN₂ n := by
-  cases n <;> simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-    forall_eq_or_imp, forall_eq] at hW hN <;>
+  cases n with
+  | scan _ | values _ _ | tableFunctionScan _ => rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
     dsimp only [nonNullStep]
-  all_goals first | rfl | rw [hW, hN] | rw [hN] | rw [hW.1, hN.1, hN.2] | rw [hN.1, hN.2] | rw [hN.1]
+    try rw [hW i (.head _)]
+    try rw [hN i (.head _)]
+  | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+  | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
+    dsimp only [nonNullStep]
+    try rw [hW i (.head _)]
+    try rw [hN i (.head _)]
+    try rw [hN j (.tail _ (.head _))]
 
 private theorem keysStep_mapRefs (cs : TableConstraints)
     (getW : Nat → Option Nat) (getN : Nat → NonNullCols) (getK : Nat → KeySet)
@@ -134,16 +144,24 @@ private theorem keysStep_congr (cs : TableConstraints)
     (hK : ∀ r ∈ n.refs, getK₁ r = getK₂ r) :
     keysStep cs getW₁ getN₁ getK₁ n = keysStep cs getW₂ getN₂ getK₂ n := by
   cases n with
+  | scan _ | values _ _ => rfl
   | tableFunctionScan fn => cases fn <;> rfl
-  | union all _ _ =>
-    simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at hW hN hK
-    cases all <;> simp [keysStep, hW.1, hW.2]
-  | _ =>
-    simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at hW hN hK
+  | union all i j =>
+    have hWi := hW i (.head _)
+    have hWj := hW j (.tail _ (.head _))
+    cases all with
+    | false => dsimp only [keysStep]; rw [hWi, hWj]
+    | true => rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+    dsimp only [keysStep]; try rw [hK i (.head _)]
+  | join _ _ i j | intersect _ i j | minus _ i j | correlate _ _ _ i j
+  | repeatUnion _ i j | asofJoin _ i j =>
     dsimp only [keysStep]
-    try (first | rfl | rw [hK] | rw [hW.1, hK.1, hK.2] | rw [hW.1, hK.1])
+    try rw [hW i (.head _)]
+    try rw [hK i (.head _)]
+    try rw [hK j (.tail _ (.head _))]
 
 private theorem eqClassStep_mapRefs
     (getW : Nat → Option Nat) (getE : Nat → EqClasses) (f : Nat → Nat) (n : Node) :
@@ -155,10 +173,18 @@ private theorem eqClassStep_congr
     (hW : ∀ r ∈ n.refs, getW₁ r = getW₂ r)
     (hE : ∀ r ∈ n.refs, getE₁ r = getE₂ r) :
     eqClassStep getW₁ getE₁ n = eqClassStep getW₂ getE₂ n := by
-  cases n <;> simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-    forall_eq_or_imp, forall_eq] at hW hE <;>
+  cases n with
+  | scan _ | values _ _ | tableFunctionScan _ => rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+    dsimp only [eqClassStep]; try rw [hE i (.head _)]
+  | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+  | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
     dsimp only [eqClassStep]
-  all_goals first | rfl | rw [hE] | rw [hW.1, hE.1, hE.2] | rw [hE.1]
+    try rw [hW i (.head _)]
+    try rw [hE i (.head _)]
+    try rw [hE j (.tail _ (.head _))]
 
 private theorem fdStep_mapRefs (cs : TableConstraints)
     (getW : Nat → Option Nat) (getF : Nat → FDSet) (f : Nat → Nat) (n : Node) :
@@ -170,10 +196,18 @@ private theorem fdStep_congr (cs : TableConstraints)
     (hW : ∀ r ∈ n.refs, getW₁ r = getW₂ r)
     (hF : ∀ r ∈ n.refs, getF₁ r = getF₂ r) :
     fdStep cs getW₁ getF₁ n = fdStep cs getW₂ getF₂ n := by
-  cases n <;> simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
-    forall_eq_or_imp, forall_eq] at hW hF <;>
+  cases n with
+  | scan _ | values _ _ | tableFunctionScan _ => rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+    dsimp only [fdStep]; try rw [hF i (.head _)]
+  | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+  | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
     dsimp only [fdStep]
-  all_goals first | rfl | rw [hF] | rw [hW.1, hF.1, hF.2] | rw [hF.1]
+    try rw [hW i (.head _)]
+    try rw [hF i (.head _)]
+    try rw [hF j (.tail _ (.head _))]
 
 theorem refRespecting_fusedFacts (cs : TableConstraints) :
     RefRespecting (fusedFactsProperty cs).derive where

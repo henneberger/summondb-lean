@@ -378,36 +378,59 @@ def excludesNegLitEq (a b : Cell) : Bool :=
   if a == .null || b == .null then true
   else decide (a = b)
 
+private def predExcludedNeg (bounds : Nat → ColBounds) : Pred → Bool
+  | .const true | .unknown => true
+  | .isNull e =>
+      match e with
+      | .col c =>
+          match bounds c with
+          | .empty | .allNull => true
+          | _ => false
+      | _ => false
+  | .gt a b =>
+      match a, b with
+      | .col c, .lit v => excludesNegGtLit (bounds c) v
+      | .lit v, .col c => excludesNegLtLit (bounds c) v
+      | _, _ => false
+  | .eq a b =>
+      match a, b with
+      | .col c, .lit v | .lit v, .col c => excludesNegEqLit (bounds c) v
+      | .lit x, .lit y => excludesNegLitEq x y
+      | _, _ => false
+  | _ => false
+
 /-- Statically check whether `p` is unsatisfiable on every row satisfying `bounds`.
 Extends per-column literal exclusion with literal-vs-literal contradiction (`l₁ op l₂`)
 so a residual clause built from a CHECK constraint's constant and the query literal
 (`WHERE y = 2021` against a table whose `CHECK (y = 2020)` is already recorded as bounds)
 is excluded even when both sides are literals. -/
 def predExcluded (bounds : Nat → ColBounds) : Pred → Bool
-  | .const false | .unknown => true
+  | .const b => !b
+  | .unknown => true
   | .and a b => predExcluded bounds a || predExcluded bounds b
   | .or a b => predExcluded bounds a && predExcluded bounds b
-  | .isNull (.col c) =>
-      match bounds c with
-      | .empty | .bounded _ _ false => true
+  | .isNull e =>
+      match e with
+      | .col c =>
+          match bounds c with
+          | .empty | .bounded _ _ false => true
+          | _ => false
       | _ => false
-  | .eq (.col c) (.lit v) | .eq (.lit v) (.col c) => excludesEqLit (bounds c) v
-  | .eq (.lit a) (.lit b) => excludesLitEq a b
-  | .notDistinct (.col c) (.lit v) | .notDistinct (.lit v) (.col c) =>
-      excludesNotDistinctLit (bounds c) v
-  | .gt (.col c) (.lit v) => excludesGtLit (bounds c) v
-  | .gt (.lit v) (.col c) => excludesLtLit (bounds c) v
-  | .neg (.const true) | .neg .unknown => true
-  | .neg (.isNull (.col c)) =>
-      match bounds c with
-      | .empty | .allNull => true
-      | _ => false
-  | .neg (.gt (.col c) (.lit v)) => excludesNegGtLit (bounds c) v
-  | .neg (.gt (.lit v) (.col c)) => excludesNegLtLit (bounds c) v
-  | .neg (.eq (.col c) (.lit v)) | .neg (.eq (.lit v) (.col c)) =>
-      excludesNegEqLit (bounds c) v
-  | .neg (.eq (.lit a) (.lit b)) => excludesNegLitEq a b
-  | _ => false
+  | .eq a b =>
+      match a, b with
+      | .col c, .lit v | .lit v, .col c => excludesEqLit (bounds c) v
+      | .lit x, .lit y => excludesLitEq x y
+      | _, _ => false
+  | .notDistinct a b =>
+      match a, b with
+      | .col c, .lit v | .lit v, .col c => excludesNotDistinctLit (bounds c) v
+      | _, _ => false
+  | .gt a b =>
+      match a, b with
+      | .col c, .lit v => excludesGtLit (bounds c) v
+      | .lit v, .col c => excludesLtLit (bounds c) v
+      | _, _ => false
+  | .neg q => predExcludedNeg bounds q
 
 /-- Soundness of `excludesLitEq`: two literals with a NULL or distinct values are never
 `sqlEq`-true. -/
@@ -748,7 +771,7 @@ theorem predExcluded_sound {t : Table} {bounds : Nat → ColBounds} {p : Pred}
         intro htrue
         have hfalse := (Pred.neg_spec r (.isNull (.col c))).mp htrue
         simp only [Pred.eval, Expr.eval, Option.some.injEq, decide_eq_false_iff_not] at hfalse
-        dsimp only [predExcluded] at hex
+        dsimp only [predExcluded, predExcludedNeg] at hex
         cases hbc : bounds c with
         | empty =>
           have h := hb c; rw [hbc] at h; rw [h] at hr; cases hr
@@ -1018,6 +1041,19 @@ private theorem filter_union_distinct_drop_right {xs ys : Table} {p : Pred}
   rw [FilterLaws.filter_eraseDups, FilterLaws.filter_eraseDups, List.filter_append,
       List.filter_append, hnil, List.filter_nil]
 
+private def unionDistinctArgs? : Node → Option (Nat × Nat)
+  | .union false l r => some (l, r)
+  | _ => none
+
+private theorem unionDistinctArgs?_eq_some {n : Node} {l r : Nat}
+    (h : unionDistinctArgs? n = some (l, r)) : n = .union false l r := by
+  cases n with
+  | union all a b =>
+    cases all with
+    | false => simp only [unionDistinctArgs?, Option.some.injEq, Prod.mk.injEq] at h; rw [h.1, h.2]
+    | true => cases h
+  | _ => cases h
+
 /-- Certified constraint-exclusion expansion (`access.constraint-exclusion`):
 - Prunes statically impossible `VALUES` children and composite `UNION ALL` branch trees
   using certified min/max and null-presence bounds without executing the full filter.
@@ -1026,8 +1062,8 @@ def constraintExclusionRule : Expansion where
   apply g n := match n with
     | .filter p i =>
       let fuel := min g.length 6
-      match prior g i with
-      | .union false l r =>
+      match unionDistinctArgs? (prior g i) with
+      | some (l, r) =>
         let exL := predExcluded (nodeColBounds g fuel l) p
         let exR := predExcluded (nodeColBounds g fuel r) p
         if exL && exR then
@@ -1043,7 +1079,7 @@ def constraintExclusionRule : Expansion where
           | some s => ⟨[.filter p 0, .union false (l + 1) 0, .values s []], 0⟩
           | none => .keep n
         else .keep n
-      | _ =>
+      | none =>
         let (surviving, pruned) := pruneUnionAll g p fuel i
         if !pruned then .keep n
         else
@@ -1063,84 +1099,55 @@ def constraintExclusionRule : Expansion where
       dsimp only
       set fuel := min g.length 6
       have hpe := prior_exec db g i
-      cases hp : prior g i with
-      | union all l r =>
-        cases all with
-        | false =>
-          rw [hp] at hpe
-          have hread : read (tables db g) i =
-              (read (tables db g) l ++ read (tables db g) r).eraseDups := by
-            simpa [Node.exec, setRows] using hpe.symm
-          dsimp only
-          split
-          · next hboth =>
-            simp only [Bool.and_eq_true] at hboth
-            cases hs : inferValuesSchema g fuel i with
+      cases hu : unionDistinctArgs? (prior g i) with
+      | some lr =>
+        rcases lr with ⟨l, r⟩
+        have hp := unionDistinctArgs?_eq_some hu
+        rw [hp] at hpe
+        have hread : read (tables db g) i =
+            (read (tables db g) l ++ read (tables db g) r).eraseDups := by
+          simpa [Node.exec, setRows] using hpe.symm
+        dsimp only
+        split
+        · next hboth =>
+          simp only [Bool.and_eq_true] at hboth
+          cases hs : inferValuesSchema g fuel i with
+          | none => rfl
+          | some s =>
+            have hL := predExcluded_sound (nodeColBounds_holds db g fuel l) hboth.1
+            have hR := predExcluded_sound (nodeColBounds_holds db g fuel r) hboth.2
+            change [] = (read (tables db g) i).filter (test p)
+            rw [hread]
+            symm
+            apply List.filter_eq_nil_iff.mpr
+            intro row hrow
+            rcases List.mem_append.mp (SetEq.mem_eraseDups.mp hrow) with hl | hr
+            · simp [hL row hl]
+            · simp [hR row hr]
+        · split
+          · next hleft =>
+            simp only [Bool.and_eq_true] at hleft
+            cases hs : inferValuesSchema g fuel l with
             | none => rfl
             | some s =>
-              have hL := predExcluded_sound (nodeColBounds_holds db g fuel l) hboth.1
-              have hR := predExcluded_sound (nodeColBounds_holds db g fuel r) hboth.2
-              change [] = (read (tables db g) i).filter (test p)
+              have hL := predExcluded_sound (nodeColBounds_holds db g fuel l) hleft.1
+              change (([] ++ read (tables db (.values s [] :: g)) (r + 1)).eraseDups).filter (test p) =
+                (read (tables db g) i).filter (test p)
               rw [hread]
-              symm
-              apply List.filter_eq_nil_iff.mpr
-              intro row hrow
-              rcases List.mem_append.mp (SetEq.mem_eraseDups.mp hrow) with hl | hr
-              · simp [hL row hl]
-              · simp [hR row hr]
+              simpa [tables_cons, read] using filter_union_distinct_drop_left hL
           · split
-            · next hleft =>
-              simp only [Bool.and_eq_true] at hleft
-              cases hs : inferValuesSchema g fuel l with
+            · next hright =>
+              simp only [Bool.and_eq_true] at hright
+              cases hs : inferValuesSchema g fuel r with
               | none => rfl
               | some s =>
-                have hL := predExcluded_sound (nodeColBounds_holds db g fuel l) hleft.1
-                change (([] ++ read (tables db (.values s [] :: g)) (r + 1)).eraseDups).filter (test p) =
+                have hR := predExcluded_sound (nodeColBounds_holds db g fuel r) hright.1
+                change ((read (tables db (.values s [] :: g)) (l + 1) ++ []).eraseDups).filter (test p) =
                   (read (tables db g) i).filter (test p)
                 rw [hread]
-                simpa [tables_cons, read] using filter_union_distinct_drop_left hL
-            · split
-              · next hright =>
-                simp only [Bool.and_eq_true] at hright
-                cases hs : inferValuesSchema g fuel r with
-                | none => rfl
-                | some s =>
-                  have hR := predExcluded_sound (nodeColBounds_holds db g fuel r) hright.1
-                  change ((read (tables db (.values s [] :: g)) (l + 1) ++ []).eraseDups).filter (test p) =
-                    (read (tables db g) i).filter (test p)
-                  rw [hread]
-                  simpa [tables_cons, read] using filter_union_distinct_drop_right hR
-              · rfl
-        | true =>
-          dsimp only
-          have hprune := pruneUnionAll_sound db g p fuel i
-          cases hpr : pruneUnionAll g p fuel i with
-          | mk surviving pruned =>
-            rw [hpr] at hprune
-            dsimp only at hprune ⊢
-            split
+                simpa [tables_cons, read] using filter_union_distinct_drop_right hR
             · rfl
-            · cases surviving with
-              | nil =>
-                cases hs : inferValuesSchema g fuel i with
-                | none => rfl
-                | some s =>
-                  change [] = (read (tables db g) i).filter (test p)
-                  simpa using hprune
-              | cons b bs =>
-                cases bs with
-                | nil =>
-                  change (read (tables db g) b).filter (test p) =
-                    (read (tables db g) i).filter (test p)
-                  simpa using hprune
-                | cons b₂ rest =>
-                  change (read (tables db (buildUnionAll (b :: b₂ :: rest) ++ g)) 0).filter (test p) =
-                    (read (tables db g) i).filter (test p)
-                  have h0 : read (tables db (buildUnionAll (b :: b₂ :: rest) ++ g)) 0 =
-                      eval db (buildUnionAll (b :: b₂ :: rest) ++ g) := by
-                    cases hbu : buildUnionAll (b :: b₂ :: rest) ++ g <;> rfl
-                  rw [h0, buildUnionAll_eval, hprune]
-      | _ =>
+      | none =>
         dsimp only
         have hprune := pruneUnionAll_sound db g p fuel i
         cases hpr : pruneUnionAll g p fuel i with

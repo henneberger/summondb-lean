@@ -142,11 +142,11 @@ theorem indexedRewrite_contract :
     (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).map
         (fun hit => hit.val) = some expectedRows ∧
     expectedRows = joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") := by
-  have heq : expectedRows = joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") := by decide
-  refine ⟨by decide, by decide, ?_, heq⟩
+  have heq : expectedRows = joinRows .inner onPred (pfpDb "pfp") (pfpDb "pfp") := by decide +kernel
+  refine ⟨by decide +kernel, by decide +kernel, ?_, heq⟩
   cases h : Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp") with
   | none =>
-    have : (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).isSome = true := by decide
+    have : (Serving.indexedRewrite [.number, .number] onPred (pfpDb "pfp") (pfpDb "pfp")).isSome = true := by decide +kernel
     simp [h] at this
   | some hit =>
     simp [hit.property, heq]
@@ -182,8 +182,8 @@ theorem regression :
         some [[.number, .number, .number, .number]] ∧
     (⟨simplifiedGraph, [0]⟩ : MultiRoot).validate pfpSources =
         some [[.number, .number, .number, .number]] := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- `DAG`-level regression on the concrete database: evaluating the two graphs yields the
 independently computed expected table, and the expected table is *not* the empty table
@@ -193,7 +193,7 @@ theorem eval_regression :
     DAG.eval pfpDb simplifiedGraph = expectedRows ∧
     (expectedRows.isEmpty = false) ∧
     expectedRows.length = 13 := by
-  refine ⟨by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-! ## Negative boundaries — the rewrite must not over-fire
 
@@ -240,7 +240,7 @@ theorem negative_controls :
     test simplifiedPred [10, 1, 10, 1] = true ∧
     -- near miss 4: trailing conjunct outside the registered arm — no rewrite
     Serving.rewrite extraConjunctPred = none := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-! ## Planner boundary — the rewrite is *not* a scheduled optimizer rule
 

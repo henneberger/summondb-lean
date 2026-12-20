@@ -71,7 +71,7 @@ theorem regression :
     viaLive.selectRows conjunction = expected ∧
     lookupMisses rows = true ∧
     bitmapOfPred conjunction rows = [true, true, false, false, true, false, false] := by
-  decide
+  decide +kernel
 
 /-- Restriction pushdown contract, proved for every DB row set and every predicate:
 evaluation on the candidate set produced by the posting lookup equals the full scan
@@ -106,7 +106,7 @@ theorem backend_executes_restricted :
     let db : DB := fun _ => rows
     (plan.eval db) = [expected, rows, expected] ∧
     (access.encoded rows).isSome = true := by
-  decide
+  decide +kernel
 
 /-- Near misses and boundaries, all decided: an empty table yields no candidates and
 no survivors; the conjunction with a NULL test keeps NULL rows rejected; the residual
@@ -116,7 +116,7 @@ theorem boundaries :
     bitmapOfPred conjunction [] = [] ∧
     bitmapOfPred (.and tenant (.isNull (.col 1))) rows = [false, false, false, false, false, true, false] ∧
     rows.filter (test notes) = [[42, 1], [42, 2], [7, 3], [.null, 4], [42, 2]] := by
-  decide
+  decide +kernel
 
 /-- Data with a NULL in the selective column and a duplicate surviving row: the
 restricted evaluation drops NULLs and preserves duplicate order. -/
@@ -124,7 +124,7 @@ theorem nulls_and_duplicates :
     viaBitmap.selectRows conjunction = expected ∧
     viaBitmap.selectRows notes = [[42, 1], [42, 2], [7, 3], [.null, 4], [42, 2]] ∧
     viaBitmap.selectRows tenant = [[42, 1], [42, 2], [42, 2], [42, .null]] := by
-  decide
+  decide +kernel
 
 #guard lookupMisses rows
 #guard viaBitmap.selectRows conjunction == expected
@@ -139,7 +139,7 @@ set_option maxRecDepth 8192 in
 /-- The production optimizer registry contains no rule with this topic's id; the
 topic is covered by the storage primitive above. -/
 theorem no_rewrite_rule : (standardRegistry.rules.map (·.id)).contains "col.and-restriction-pushdown" = false := by
-  decide
+  decide +kernel
 
 def evidence : Evidence :=
   ⟨"col.and-restriction-pushdown", ``FilterAccess.selectRows, ``restriction_pushdown,

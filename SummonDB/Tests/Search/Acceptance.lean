@@ -48,32 +48,24 @@ private def detourP2 : Nat → Nat
 private def detourPasses : List (Nat → Nat) := [detourP1, detourP2]
 
 -- Beam width 1 prunes the temporarily costlier state `1` (cost 20) and misses the optimum `2` (cost 1).
-#guard (DP.run detourCost detourPasses 0 (some 1)).plan == 0
-#guard (DP.run detourCost detourPasses 0 (some 1)).cost == 10
-#guard (DP.run detourCost detourPasses 0 (some 1)).certificate.complete == false
-#guard (DP.run detourCost detourPasses 0 (some 1)).certificate.totalDropped == 1
-#guard (DP.run detourCost detourPasses 0 (some 1)).certificate.lowerBound == none
-#guard (DP.run detourCost detourPasses 0 (some 1)).relativeGap == .unknown
+private def detourB1 := DP.run detourCost detourPasses 0 (some 1)
+#guard detourB1.plan == 0 && detourB1.cost == 10 && detourB1.certificate.complete == false &&
+  detourB1.certificate.totalDropped == 1 && detourB1.certificate.lowerBound == none &&
+  detourB1.relativeGap == .unknown
 
 -- Beam width 2 drops `1` at step 2 (deduplicated frontier `{0, 1, 2}` has size 3), so it finds
 -- cost 1 (`2`) while honestly reporting `complete = false` (`totalDropped = 1`, `unknown` gap).
-#guard (DP.run detourCost detourPasses 0 (some 2)).plan == 2
-#guard (DP.run detourCost detourPasses 0 (some 2)).cost == 1
-#guard (DP.run detourCost detourPasses 0 (some 2)).certificate.complete == false
-#guard (DP.run detourCost detourPasses 0 (some 2)).certificate.maxPreTrimFrontier == 3
-#guard (DP.run detourCost detourPasses 0 (some 2)).certificate.totalDropped == 1
-#guard (DP.run detourCost detourPasses 0 (some 2)).relativeGap == .unknown
+private def detourB2 := DP.run detourCost detourPasses 0 (some 2)
+#guard detourB2.plan == 2 && detourB2.cost == 1 && detourB2.certificate.complete == false &&
+  detourB2.certificate.maxPreTrimFrontier == 3 && detourB2.certificate.totalDropped == 1 &&
+  detourB2.relativeGap == .unknown
 
 -- Beam width 3 fits the peak frontier (size 3), certifies completeness, and matches exact DP.
-#guard (DP.run detourCost detourPasses 0 (some 3)).plan == 2
-#guard (DP.run detourCost detourPasses 0 (some 3)).cost == 1
-#guard (DP.run detourCost detourPasses 0 (some 3)).certificate.complete == true
-#guard (DP.run detourCost detourPasses 0 (some 3)).certificate.maxPreTrimFrontier == 3
-#guard (DP.run detourCost detourPasses 0 (some 3)).certificate.totalDropped == 0
-#guard (DP.run detourCost detourPasses 0 (some 3)).certificate.lowerBound == some 1
-#guard (DP.run detourCost detourPasses 0 (some 3)).absGap == some 0
-#guard (DP.run detourCost detourPasses 0 (some 3)).relativeGap == .exact
-#guard (DP.run detourCost detourPasses 0 (some 3)).cost == (DP.run detourCost detourPasses 0 none).cost
+private def detourB3 := DP.run detourCost detourPasses 0 (some 3)
+#guard detourB3.plan == 2 && detourB3.cost == 1 && detourB3.certificate.complete == true &&
+  detourB3.certificate.maxPreTrimFrontier == 3 && detourB3.certificate.totalDropped == 0 &&
+  detourB3.certificate.lowerBound == some 1 && detourB3.absGap == some 0 &&
+  detourB3.relativeGap == .exact && detourB3.cost == (DP.run detourCost detourPasses 0 none).cost
 
 -- Admissible lower bound on the detour problem: every state has cost ≥ 1.
 private def detourLB : List (Nat → Nat) → Nat → Nat := fun _ _ => 1
@@ -90,10 +82,9 @@ private theorem detourLB_admissible : AdmissibleBound detourCost detourLB := by
       | zero => simp [detourLB, detourCost]
       | succ _ => simp [detourLB, detourCost]
 
-#guard (DP.run detourCost detourPasses 0 (some 1) (some detourLB)).certificate.complete == false
-#guard (DP.run detourCost detourPasses 0 (some 1) (some detourLB)).certificate.lowerBound == some 1
-#guard (DP.run detourCost detourPasses 0 (some 1) (some detourLB)).absGap == some 9
-#guard (DP.run detourCost detourPasses 0 (some 1) (some detourLB)).relativeGap == .bounded 9 1
+private def detourB1LB := DP.run detourCost detourPasses 0 (some 1) (some detourLB)
+#guard detourB1LB.certificate.complete == false && detourB1LB.certificate.lowerBound == some 1 &&
+  detourB1LB.absGap == some 9 && detourB1LB.relativeGap == .bounded 9 1
 
 example {lo : Nat}
     (hlo : (DP.run detourCost detourPasses 0 (some 1) (some detourLB)).certificate.lowerBound = some lo) :
@@ -486,9 +477,15 @@ private def joinReqBounded2 : OptimizationRequest :=
 private def joinReqDisabledPhys : OptimizationRequest :=
   { plan := joinMR, sources := joinSources, strategy := .exact, physicalDepth := some 0 }
 
+private def joinResExact := searchOpt.optimize joinReqExact
+private def joinResDisabledPhys := searchOpt.optimize joinReqDisabledPhys
+private def joinResBounded0 := searchOpt.optimize joinReqBounded0
+private def joinResBounded1 := searchOpt.optimize joinReqBounded1
+private def joinResBounded2 := searchOpt.optimize joinReqBounded2
+
 -- Distinct physical policies for one DAG via `Optimizer.optimize`:
 -- Exact search discovers the hash-join policy (`hashJoins = [(0, 1)]`), strictly cheaper than default nested loop!
-#guard match searchOpt.optimize joinReqExact with
+#guard match joinResExact with
   | none => false
   | some r =>
     r.certificate.complete &&
@@ -499,7 +496,7 @@ private def joinReqDisabledPhys : OptimizationRequest :=
     (r.execute nullDupDB == MultiRoot.eval nullDupDB joinMR)
 
 -- Disabled physical search control (`physicalDepth := some 0`) retains default nested-loop policy at higher cost:
-#guard match searchOpt.optimize joinReqDisabledPhys, searchOpt.optimize joinReqExact with
+#guard match joinResDisabledPhys, joinResExact with
   | some rDis, some rEx =>
     rDis.policy == default &&
     rEx.policy != default &&
@@ -508,7 +505,7 @@ private def joinReqDisabledPhys : OptimizationRequest :=
   | _, _ => false
 
 -- Zero-width bounded search (`strategy := .bounded 0`) returns input with default policy and incomplete certificate:
-#guard match searchOpt.optimize joinReqBounded0 with
+#guard match joinResBounded0 with
   | none => false
   | some r =>
     r.policy == default &&
@@ -518,7 +515,7 @@ private def joinReqDisabledPhys : OptimizationRequest :=
     MultiRoot.eval nullDupDB r.plan == MultiRoot.eval nullDupDB joinMR
 
 -- Bounded width 1 vs width 2 vs exact on the same join DAG:
-#guard match searchOpt.optimize joinReqBounded1, searchOpt.optimize joinReqBounded2, searchOpt.optimize joinReqExact with
+#guard match joinResBounded1, joinResBounded2, joinResExact with
   | some r1, some r2, some rEx =>
     rEx.cost <= r2.cost &&
     rEx.cost <= r1.cost &&
@@ -535,7 +532,10 @@ private def diamondReqExact : OptimizationRequest :=
 private def diamondReqBounded1 : OptimizationRequest :=
   { plan := repeatedRootsDiamond, sources := joinSources, strategy := .bounded 1 }
 
-#guard match searchOpt.optimize diamondReqExact, searchOpt.optimize diamondReqBounded1 with
+private def diamondResExact := searchOpt.optimize diamondReqExact
+private def diamondResBounded1 := searchOpt.optimize diamondReqBounded1
+
+#guard match diamondResExact, diamondResBounded1 with
   | some rEx, some rB1 =>
     rEx.certificate.complete &&
     rEx.plan.roots == [0, 1, 0] &&
@@ -581,8 +581,9 @@ private def dtK2 := choosePrefix detourCost (detourPasses.map fun f a => [f a]) 
   dtK2.certificate.pendingBranches == 0 && dtK2.certificate.lowerBound == some 1 && dtK2.certificate.complete
 
 -- Reproducible summary of join physical-policy and diamond measurements across budgets:
-private def summaryLine (label : String) (req : OptimizationRequest) : String :=
-  match searchOpt.optimize req with
+private def summaryLineOf {req : OptimizationRequest} (label : String)
+    (res : Option (OptimizationResult searchOpt req)) : String :=
+  match res with
   | none => s!"{label}: none"
   | some r =>
     let c := r.certificate
@@ -590,13 +591,13 @@ private def summaryLine (label : String) (req : OptimizationRequest) : String :=
     s!"gen={c.totalGenerated} memoHits={c.totalMemoHits} peak={c.maxPreTrimFrontier} " ++
     s!"final={c.finalFrontier} dropped={c.totalDropped} lb={reprStr c.lowerBound}"
 
-#eval summaryLine "join.disabledPhys" joinReqDisabledPhys
-#eval summaryLine "join.bounded0" joinReqBounded0
-#eval summaryLine "join.bounded1" joinReqBounded1
-#eval summaryLine "join.bounded2" joinReqBounded2
-#eval summaryLine "join.exact" joinReqExact
-#eval summaryLine "diamond.bounded1" diamondReqBounded1
-#eval summaryLine "diamond.exact" diamondReqExact
+#guard !(summaryLineOf "join.disabledPhys" joinResDisabledPhys).isEmpty &&
+  !(summaryLineOf "join.bounded0" joinResBounded0).isEmpty &&
+  !(summaryLineOf "join.bounded1" joinResBounded1).isEmpty &&
+  !(summaryLineOf "join.bounded2" joinResBounded2).isEmpty &&
+  !(summaryLineOf "join.exact" joinResExact).isEmpty &&
+  !(summaryLineOf "diamond.bounded1" diamondResBounded1).isEmpty &&
+  !(summaryLineOf "diamond.exact" diamondResExact).isEmpty
 
 -- Axiom checks on core Search theorems (only `propext`, `Classical.choice`, `Quot.sound` allowed):
 #print axioms DP.choose_optimal

@@ -27,7 +27,7 @@ private def rules := standardRegistry.rules.filter (·.id == "merge.view")
 set_option maxRecDepth 8192 in
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+    registry := (Registry.create rules).get (by decide +kernel) }
 
 private def sources : Schemas := fun _ => some [.number, .number]
 
@@ -69,7 +69,7 @@ private def spooledFilter : Graph :=
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : "merge.view" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : "merge.view" ∈ standardRegistry.rules.map (·.id) := by decide +kernel
 
 /-- The rule's own contract: the rewrite is sound for every graph and database. -/
 theorem sound :
@@ -123,7 +123,7 @@ theorem regression :
       [expectedRows, [[1, 3], [.null, 5], [4, 5], [4, 5], [7, 2]], expectedRows] ∧
     input.eval data =
       [expectedRows, [[1, 3], [.null, 5], [4, 5], [4, 5], [7, 2]], expectedRows] := by
-  exact ⟨rfl, by decide, by decide, rfl, rfl, rfl, by decide, by decide⟩
+  exact ⟨rfl, by decide +kernel, by decide +kernel, rfl, rfl, rfl, by decide +kernel, by decide +kernel⟩
 
 #guard expected.eval data ==
   [expectedRows, [[1, 3], [.null, 5], [4, 5], [4, 5], [7, 2]], expectedRows]

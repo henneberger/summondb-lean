@@ -10,11 +10,15 @@ defaultTargets = [
   "SummonCost",
   "SummonRewrite",
   "SummonRules",
+  "SummonCatalog",
   "SummonSearch",
   "SummonPhysical",
   "SummonStorage",
   "SummonStream",
+  "SummonDialects",
+  "SummonFactorization",
   "SummonOptimizer",
+  "SummonAdapters",
   "SummonVerification",
   "SummonTests",
 ]
@@ -65,6 +69,11 @@ roots = ["SummonDB.Rules"]
 globs = ["SummonDB.Rules.+"]
 
 [[lean_lib]]
+name = "SummonCatalog"
+roots = ["SummonDB.Catalog"]
+globs = ["SummonDB.Catalog.+"]
+
+[[lean_lib]]
 name = "SummonSearch"
 roots = ["SummonDB.Search"]
 globs = ["SummonDB.Search.+"]
@@ -73,6 +82,11 @@ globs = ["SummonDB.Search.+"]
 name = "SummonOptimizer"
 roots = ["SummonDB.Optimizer"]
 globs = ["SummonDB.Optimizer.*"]
+
+[[lean_lib]]
+name = "SummonAdapters"
+roots = ["SummonDB.Adapters"]
+globs = ["SummonDB.Adapters.+"]
 
 [[lean_lib]]
 name = "SummonVerification"
@@ -98,6 +112,16 @@ globs = ["SummonDB.Storage.+"]
 name = "SummonStream"
 roots = ["SummonDB.Stream"]
 globs = ["SummonDB.Stream.+"]
+
+[[lean_lib]]
+name = "SummonDialects"
+roots = ["SummonDB.Dialects"]
+globs = ["SummonDB.Dialects.+"]
+
+[[lean_lib]]
+name = "SummonFactorization"
+roots = ["SummonDB.Factorization"]
+globs = ["SummonDB.Factorization.+"]
 
 [[require]]
 name = "mathlib"

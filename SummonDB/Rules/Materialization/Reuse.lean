@@ -214,12 +214,24 @@ def lookupParam : Expansion where
       · rfl
     · rfl
 
+private def filterArgs? : Node → Option (Pred × Nat)
+  | .filter p a => some (p, a)
+  | _ => none
+
+private theorem filterArgs?_eq_some {n : Node} {p : Pred} {a : Nat}
+    (h : filterArgs? n = some (p, a)) : n = .filter p a := by
+  cases n with
+  | filter p' a' =>
+    simp only [filterArgs?, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1, h.2]
+  | _ => cases h
+
 /-- Share a broad sink, keeping both residuals to preserve overlap and order. -/
 def coalesce : Expansion where
   apply g n := match n with
     | .union true i j =>
-      match prior g i, prior g j with
-      | .filter p a, .filter q b =>
+      match filterArgs? (prior g i), filterArgs? (prior g j) with
+      | some (p, a), some (q, b) =>
         if a = b ∧ p ≠ q then
           ⟨[.union true 0 1, .filter p 1, .filter q 0, .tableSpool 0, .filter (.or p q) a], 0⟩
         else .keep n
@@ -230,12 +242,14 @@ def coalesce : Expansion where
     · next i j =>
       split
       · next p a q b hi hj =>
+        have hi' := filterArgs?_eq_some hi
+        have hj' := filterArgs?_eq_some hj
         split
         · next h =>
           let t := DAG.read (tables db g) a
           let s := t.filter (test (.or p q))
           change s.filter (test p) ++ s.filter (test q) = DAG.read (tables db g) i ++ DAG.read (tables db g) j
-          rw [← prior_exec db g i, hi, ← prior_exec db g j, hj, ← h.1]
+          rw [← prior_exec db g i, hi', ← prior_exec db g j, hj', ← h.1]
           simp only [s, t, Node.exec, List.filter_filter]
           congr 1 <;> apply List.filter_congr <;> intro r _ <;> rw [Pred.test_or] <;>
             cases test p r <;> cases test q r <;> rfl

@@ -82,8 +82,8 @@ theorem noop_shape :
     projRow beforeRow = projRow afterRow ∧
     beforeRow ≠ afterRow ∧
     Delta.filterNoopUpdates projectedPair = [] := by
-  refine ⟨by decide, by decide, ?_⟩
-  decide
+  refine ⟨by decide +kernel, by decide +kernel, ?_⟩
+  decide +kernel
 
 /-- The general Z-set law behind `stream.noop-update-filter`: consolidation is weight
 preserving and canonical, so dropping zero-weight and opposite-weight entries never changes
@@ -161,7 +161,7 @@ theorem batchwise_agrees (p : Pred) (s : Snapshot) :
   · have hnil : Delta.filterNoopUpdates projectedPair = [] := noop_update_cancels.2.2.1
     simp [FilterView.step, hnil, Delta.filterPred]
   · have h : Delta.filterNoopUpdates (projectedPair ++ realChange) =
-        Delta.filterNoopUpdates realChange := by decide
+        Delta.filterNoopUpdates realChange := by decide +kernel
     rw [h]
 
 /-- The consecutive `Delta.filterNoopUpdates` mechanism commutes with concatenation up to
@@ -184,7 +184,7 @@ theorem regression_near_miss :
     Delta.filterNoopUpdates (Delta.insert [.num 1] ++ Delta.delete [.num 1]) = [] ∧
     Delta.filterNoopUpdates [] = [] ∧
     Delta.filterNoopUpdates dupPair = [⟨[.num 1], 1⟩] := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- `NULL`-relevant near miss: a pair agreeing on a `NULL` projected column cancels, while a
 `NULL` versus non-`NULL` difference does not. -/
@@ -192,13 +192,13 @@ theorem regression_nulls :
     Delta.filterNoopUpdates nullNoop = [] ∧
     Delta.weight (Delta.filterNoopUpdates nullReal) [.null, .num 1] = -1 ∧
     Delta.weight (Delta.filterNoopUpdates nullReal) [.num 0, .num 1] = 1 := by
-  refine ⟨by decide, by decide, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- Batch-level exactness: the cancelled events inside `batch` disappear and the survivor is
 the consolidation of `realChange` alone. -/
 theorem batch_exact :
     Delta.filterNoopUpdates batch = Delta.filterNoopUpdates realChange := by
-  decide
+  decide +kernel
 
 /-! ### Executable checks (positive and negative boundary inputs) -/
 

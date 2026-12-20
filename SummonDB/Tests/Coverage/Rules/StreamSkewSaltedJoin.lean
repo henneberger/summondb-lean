@@ -62,7 +62,7 @@ private def expectedRoots : List Table :=
 private def expectedSchemas : List Schema :=
   [[.number, .number], [.number, .number], [.number], [.number, .number]]
 
-theorem expectedJoin_correct : joinRows .inner eq leftData rightData = expectedJoin := by decide
+theorem expectedJoin_correct : joinRows .inner eq leftData rightData = expectedJoin := by decide +kernel
 
 private def opt : Optimizer := {stats := {rows := fun _ => 100}}
 
@@ -81,8 +81,8 @@ theorem expectedSalted_value :
     hot.salt leftData = 4 ∧ cold.salt leftData = 1 ∧
     saltedReplicatedJoin (hot.salt leftData) rowBucket eq leftData rightData = expectedSalted4 ∧
     expectedSalted4 = expectedJoin := by
-  refine ⟨by decide, by decide, ?_, by decide⟩
-  rw [saltedReplicatedJoin_eq (by decide) rowBucket eq leftData rightData, expectedJoin_correct]
+  refine ⟨by decide +kernel, by decide +kernel, ?_, by decide +kernel⟩
+  rw [saltedReplicatedJoin_eq (by decide +kernel) rowBucket eq leftData rightData, expectedJoin_correct]
   rfl
 
 /-! ## Bag equivalence of the salted + replicated join (production theorem) -/
@@ -109,7 +109,7 @@ theorem maintenance_join_equiv (m : Maintenance) (l r : Table) :
 theorem salt_boundary (l r : Table) :
     saltedReplicatedJoin 1 rowBucket eq l r = joinRows .inner eq l r ∧
     saltedReplicatedJoin 0 rowBucket eq l r = [] := by
-  refine ⟨saltedReplicatedJoin_eq (by decide) rowBucket eq l r, ?_⟩
+  refine ⟨saltedReplicatedJoin_eq (by decide +kernel) rowBucket eq l r, ?_⟩
   simp [saltedReplicatedJoin]
 
 /-! ## The actual `offer` salted fallback, isolated from all serving fast paths -/
@@ -156,7 +156,7 @@ theorem offer_value :
       some ⟨expectedSalted4,
         (expectedJoin_correct.trans (rfl : expectedJoin = expectedSalted4)).symm⟩ := by
   unfold db
-  rw [offer_salted_fallback hot leftData rightData (by decide)]
+  rw [offer_salted_fallback hot leftData rightData (by decide +kernel)]
   simp only [Option.some.injEq, Subtype.mk.injEq]
   exact expectedSalted_value.2.2.1
 
@@ -233,8 +233,8 @@ theorem regression :
     saltedReplicatedJoin 3 rowBucket eq [[.null]] [[.null]] = [] ∧
     saltedReplicatedJoin 3 rowBucket eq [[1], [1], [1]] [[1], [.null]] =
       [[1, 1], [1, 1], [1, 1]] := by
-  refine ⟨by decide, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals (rw [saltedReplicatedJoin_eq (by decide)]; decide)
+  refine ⟨by decide +kernel, by decide +kernel, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals (rw [saltedReplicatedJoin_eq (by decide +kernel)]; decide)
 
 /-- The served-table regression at the `offer` boundary. -/
 theorem regression_offer :

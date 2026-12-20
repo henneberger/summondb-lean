@@ -104,8 +104,8 @@ theorem regression :
     (joinRows .inner after (data "l") (data "r")).length = 12 ∧
     -- multi-root DAG evaluates identically under the substitution
     planBefore.eval data = planAfter.eval data := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, ?_, by decide, by decide,
-    by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, ?_, by decide +kernel, by decide +kernel,
+    by decide +kernel⟩
   intro r
   exact sameParam aEx bEx kCell r
 
@@ -123,7 +123,7 @@ theorem rewrite_certificate_exists :
     ∃ q : {q : Pred // ∀ r, test q r = test before r},
       rewrite before = some q ∧ q.val = after := by
   refine ⟨⟨after, fun r => (sameParam aEx bEx kCell r).symm⟩, ?_, rfl⟩
-  decide
+  decide +kernel
 
 /-- Boundary: the same-parameter predicate rejects every NULL row (3VL UNKNOWN → filtered),
     so the substitution cannot resurrect a NULL match. -/
@@ -131,14 +131,14 @@ theorem null_boundary_rejected :
     test before [.null, 7] = false ∧ test after [.null, 7] = false ∧
     test before [7, .null] = false ∧ test after [7, .null] = false ∧
     test before [.null, .null] = false ∧ test after [.null, .null] = false := by
-  decide
+  decide +kernel
 
 /-- Boundary: a conforming row where both columns hold the parameter is accepted by both
     forms, and a row equating the parameter on one side only is accepted by neither. -/
 theorem positive_boundary_accepted :
     test before [7, 7] = true ∧ test after [7, 7] = true ∧
     test before [7, 5] = false ∧ test after [7, 5] = false := by
-  decide
+  decide +kernel
 
 #guard rewrite before != none
 #guard rewrite diffLitBefore == none

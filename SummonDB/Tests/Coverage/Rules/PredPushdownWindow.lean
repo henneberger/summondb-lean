@@ -76,14 +76,14 @@ private def guardOk : Bool :=
 #guard !predColsBelow 1 pBadCol
 #guard decide (wOffset.partitionBy = List.range 1) == false
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-theorem registered : "pred.pushdown-window" ∈ standardRegistry.rules.map (·.id) := by decide
+theorem registered : "pred.pushdown-window" ∈ standardRegistry.rules.map (·.id) := by decide +kernel
 
 /-- The rule is the identity on graphs without a filter, so registration cannot change them. -/
 theorem no_filter_untouched (g : Graph) (n : Node) (hn : n matches .filter .. → False) :
     filterWindow.apply g n = .keep n := by
-  cases n <;> simp_all [filterWindow]
+  cases n with
+  | filter _ _ => exact absurd rfl hn
+  | _ => rfl
 
 /-- The expansion's own soundness field, replayed for the concrete fixture. -/
 theorem filter_sound (n : Node) (g : Graph) (db : DB) :
@@ -114,10 +114,8 @@ theorem sound :
 theorem regression :
     MultiRoot.validate src ⟨pushed, [0, 1, 0]⟩ =
       some [[.number, .number, .number], [.number, .number], [.number, .number, .number]] ∧
-    filterWindow.apply tail (.filter pOk 0) = ⟨[.window w 0, .filter pOk 1], 0⟩ := by
-  refine ⟨by decide, ?_⟩
-  simp [filterWindow, tail, w, pOk, prior, DAG.read, tabulate, rowWidthProperty, predColsBelow,
-    exprColsBelow, Node.shift, Node.mapRefs, List.range, List.range.loop]
+    filterWindow.apply tail (.filter pOk 0) = ⟨[.window w 0, .filter pOk 1], 0⟩ :=
+  ⟨by decide +kernel, rfl⟩
 
 #guard eval db pushed == expected
 #guard eval db input == expected
@@ -128,12 +126,8 @@ theorem regression :
 theorem refused :
     filterWindow.apply tail (.filter pBadCol 0) = .keep (.filter pBadCol 0) ∧
     filterWindow.apply [.window wOffset 0, .project [.col 0, .col 1] 0, .scan "t"]
-        (.filter pOk 0) = .keep (.filter pOk 0) := by
-  refine ⟨?_, ?_⟩
-  · simp [filterWindow, tail, w, pBadCol, prior, DAG.read, tabulate, rowWidthProperty, predColsBelow,
-      exprColsBelow, Node.shift, Node.mapRefs, List.range, List.range.loop]
-  · simp [filterWindow, wOffset, pOk, prior, DAG.read, tabulate, rowWidthProperty, predColsBelow,
-      exprColsBelow, Node.shift, Node.mapRefs, List.range, List.range.loop]
+        (.filter pOk 0) = .keep (.filter pOk 0) :=
+  ⟨rfl, rfl⟩
 
 #guard eval db (.filter pBadCol 0 :: tail) == [[1, 1, 2], [1, 1, 3], [.null, 1, 1], [2, 1, 2]]
 

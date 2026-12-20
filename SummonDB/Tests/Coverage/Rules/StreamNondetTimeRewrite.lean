@@ -37,14 +37,14 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 /-- The advertised topic ID is absent from the standard registry: it was never registered. -/
 theorem not_registered :
-    ("stream.nondet-time-rewrite" ∈ standardRegistry.rules.map (·.id)) = false := by decide
+    ("stream.nondet-time-rewrite" ∈ standardRegistry.rules.map (·.id)) = false := by decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 /-- Filtering the real registry for that ID yields nothing. -/
 theorem no_nondet_stream_rule :
     (standardRegistry.rules.map (·.id)).filter (fun s => s == "stream.nondet-time-rewrite") = [] := by
-  decide
+  decide +kernel
 
 /-! ## 2. Concrete bucket fixtures -/
 
@@ -53,10 +53,10 @@ private def bucketRows : Table :=
   [[.num 3, .num 7], [.num 3, .num 7], [.num 5, .num 2]]
 
 private def b3 : TimeBucket :=
-  { stamp := 3, rows := [[.num 3, .num 7], [.num 3, .num 7]], aligned := by decide }
+  { stamp := 3, rows := [[.num 3, .num 7], [.num 3, .num 7]], aligned := by decide +kernel }
 
 private def b5 : TimeBucket :=
-  { stamp := 5, rows := [[.num 5, .num 2]], aligned := by decide }
+  { stamp := 5, rows := [[.num 5, .num 2]], aligned := by decide +kernel }
 
 /-- Two buckets served at `now = 7`, `age = 4`, so the cutoff is `7 - 4 = 3`. -/
 private def rolling : Rolling := ⟨7, 4, [b3, b5]⟩
@@ -81,14 +81,14 @@ theorem rolling_refines_row_filter :
     ∃ out : { o : Table // o = bucketRows.filter (test originalPred) },
       rolling.select servingPred (rolling.buckets.flatMap TimeBucket.rows) = some out ∧
       out.val = [[.num 5, .num 2]] := by
-  refine ⟨⟨[[.num 5, .num 2]], by decide⟩, ?_, rfl⟩
+  refine ⟨⟨[[.num 5, .num 2]], by decide +kernel⟩, ?_, rfl⟩
   have hcutoff : rolling.now - rolling.age = 3 := by
     change ((7 : Int) : ℚ) - ((4 : Int) : ℚ) = ((3 : Int) : ℚ)
     rw [← Rat.intCast_sub]
     rfl
   have hpred : servingPred = .gt (.col 0) (.lit (.num (rolling.now - rolling.age))) := by
     rw [hcutoff]; rfl
-  have htab : rolling.buckets.flatMap TimeBucket.rows = bucketRows := by decide
+  have htab : rolling.buckets.flatMap TimeBucket.rows = bucketRows := by decide +kernel
   change (if h : _ then some _ else none) = some _
   rw [dif_pos (by exact ⟨hpred, htab⟩)]
   apply congrArg some
@@ -97,7 +97,7 @@ theorem rolling_refines_row_filter :
   rw [show rolling.now = 7 from rfl, show rolling.age = 4 from rfl]
   simp only [rolling, b3, b5, TimeBucket.select, List.flatMap_cons, List.flatMap_nil, List.append_nil]
   rw [show (7 : ℚ) - 4 = 3 from hcutoff]
-  decide
+  decide +kernel
 
 /-! ## 4. Executable guards: exact behavior via `#guard` -/
 
@@ -140,7 +140,7 @@ theorem rolling_refines_row_filter :
 #guard ((⟨7, 4, []⟩ : Rolling).select servingPred []).map (·.val) == some []
 
 -- A bucket row with a NULL payload column is still selectable (NULLs only in payload).
-#guard (({ stamp := 5, rows := [[.num 5, .null]], aligned := by decide } : TimeBucket).select 7 4) ==
+#guard (({ stamp := 5, rows := [[.num 5, .null]], aligned := by decide +kernel } : TimeBucket).select 7 4) ==
     [[.num 5, .null]]
 
 -- `TimeBucket.build` is the deterministic rollup admission check: it rejects an unaligned
@@ -199,10 +199,10 @@ private def edgeRows : Table :=
   [[.num 2], [.num 3], [.num 4], [.num 4], [.num 9]]
 
 private def edgeBuckets : List TimeBucket :=
-  [ { stamp := 2, rows := [[.num 2]], aligned := by decide }
-  , { stamp := 3, rows := [[.num 3]], aligned := by decide }
-  , { stamp := 4, rows := [[.num 4], [.num 4]], aligned := by decide }
-  , { stamp := 9, rows := [[.num 9]], aligned := by decide } ]
+  [ { stamp := 2, rows := [[.num 2]], aligned := by decide +kernel }
+  , { stamp := 3, rows := [[.num 3]], aligned := by decide +kernel }
+  , { stamp := 4, rows := [[.num 4], [.num 4]], aligned := by decide +kernel }
+  , { stamp := 9, rows := [[.num 9]], aligned := by decide +kernel } ]
 
 private def edgeRolling : Rolling := ⟨9, 5, edgeBuckets⟩
 
@@ -223,7 +223,7 @@ theorem regression :
     rw [← Rat.intCast_sub]
     rfl
   have hr : edgeRolling.now - edgeRolling.age = 4 := hcutoff
-  refine ⟨?_, by decide, ?_, ?_⟩
+  refine ⟨?_, by decide +kernel, ?_, ?_⟩
   · simp [edgeRolling, edgeBuckets, TimeBucket.select, hcutoff]; decide
   · simp [edgeBuckets, TimeBucket.select, hcutoff]; decide
   · simp [Rolling.select, hr, edgeRolling, edgeBuckets, TimeBucket.select, hcutoff]; decide
@@ -242,6 +242,6 @@ theorem regression :
 theorem no_now_builtin :
     Builtin.dateBucket 3600 ≠ Builtin.affine 1 0 ∧
     Builtin.dateBucket 3600 ≠ Builtin.isTrue := by
-  decide
+  decide +kernel
 
 end SummonDB.Tests.Coverage.StreamNondetTimeRewrite

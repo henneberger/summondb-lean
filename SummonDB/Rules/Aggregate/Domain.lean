@@ -206,13 +206,34 @@ def expandMeasure : Expansion where
       · rfl
     · rfl
 
+private def sortOneArgs? : Node → Option (List SortKey × Nat × Nat)
+  | .sort ks a (some 1) s => some (ks, a, s)
+  | _ => none
+
+private theorem sortOneArgs?_eq_some {n : Node} {ks : List SortKey} {a s : Nat}
+    (h : sortOneArgs? n = some (ks, a, s)) : n = .sort ks a (some 1) s := by
+  cases n with
+  | sort ks' a' f' s' =>
+    cases f' with
+    | none => cases h
+    | some k =>
+      cases k with
+      | zero => cases h
+      | succ k' =>
+        cases k' with
+        | zero =>
+          simp only [sortOneArgs?, Option.some.injEq, Prod.mk.injEq] at h
+          rw [h.1, h.2.1, h.2.2]
+        | succ _ => cases h
+  | _ => cases h
+
 /-- Ordered discrete percentiles represented by two one-row rank slices
     use one stable sorted producer, including when ties straddle the ranks. -/
 def fuseRanks : Expansion where
   apply g n := match n with
     | .join .inner (.const true) i j =>
-      match prior g i, prior g j with
-      | .sort ks a (some 1) s, .sort ls b (some 1) t =>
+      match sortOneArgs? (prior g i), sortOneArgs? (prior g j) with
+      | some (ks, a, s), some (ls, b, t) =>
         if s = t ∧ ks = ls ∧ ks ≠ [] ∧ a ≠ b then
           ⟨[.join .inner (.const true) 0 1, .sort [] a (some 1) 1,
             .sort [] b (some 1) 0, .sort ks 0 none s],0⟩
@@ -224,11 +245,13 @@ def fuseRanks : Expansion where
     · next i j =>
       split
       · next ks a s ls b t hi hj =>
+        have hi' := sortOneArgs?_eq_some hi
+        have hj' := sortOneArgs?_eq_some hj
         split
         · next h =>
           obtain ⟨hs,hk,_,_⟩ := h
           subst t ls
-          simp only [Node.exec, ← prior_exec db g i, hi, ← prior_exec db g j, hj]
+          simp only [Node.exec, ← prior_exec db g i, hi', ← prior_exec db g j, hj']
           rfl
         · rfl
       · rfl

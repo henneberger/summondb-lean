@@ -5,6 +5,8 @@ import SummonDB.Rules.Join.Elimination
 import SummonDB.Rules.Join.UniqueElim
 import SummonDB.Rules.Join.Transitive
 import SummonDB.Rules.JoinOrder.Enumeration
+import SummonDB.Rules.JoinOrder.InnerComm
+import SummonDB.Rules.Join.SemiReduce
 
 namespace SummonDB.DAG
 
@@ -17,7 +19,7 @@ def joinCandidateRules : List Rule :=
       fun | .join .. => true | _ => false⟩ emptyJoinPass,
    .ofExpansion ⟨"join.empty-anti-bypass", "join", cleanupPhases, 27,
       fun | .join .anti .. | .join .semi .. => true | _ => false⟩ emptyAntiBypassExpansion,
-   .ofExpansion ⟨"join.cross-to-inner", "join", cleanupPhases, 28,
+   .ofExpansion ⟨"join.cross-to-inner", "join", [.normalize, .explore, .cleanup], 28,
       fun | .filter .. => true | _ => false⟩ crossToInnerRule.expand,
    .ofExpansion ⟨"join.single-row-values", "join", cleanupPhases, 29,
       fun | .join .inner .. => true | _ => false⟩ singleRowValuesExpansion,
@@ -28,7 +30,8 @@ def joinCandidateRules : List Rule :=
    .ofExpansion ⟨"join.transitive-filter", "join", [.explore], 22,
       fun | .join .inner .. => true | _ => false⟩ transitiveFilterExpansion,
    .ofExpansion ⟨"join.redundant-distinct", "join", [.explore], 33,
-      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ dropExistenceDistinct]
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ dropExistenceDistinct,
+   semiReduceRule]
 
 /-- Candidate wave-09 exact join-order exploration rules for Coordinator 00 to enable together. -/
 def joinOrderCandidateRules : List Rule :=
@@ -37,6 +40,7 @@ def joinOrderCandidateRules : List Rule :=
    .ofExpansion ⟨"order.outer-reorder", "join-order", [.explore], 31,
       fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiAntiReorderExpansion,
    .ofExpansion ⟨"order.semi-right-comm", "join-order", [.explore], 32,
-      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiRightCommExpansion]
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiRightCommExpansion,
+   innerCommRule]
 
 end SummonDB.DAG

@@ -60,14 +60,14 @@ set_option maxRecDepth 4096 in
 /-- The dictionary of `cells` is injective (no duplicate entries, no `.null` entry) and
 every code is in bounds. -/
 theorem codec_injective_and_valid :
-    dc.codec.checkInjective = true ∧ dc.checkCodes = true := by decide
+    dc.codec.checkInjective = true ∧ dc.checkCodes = true := by decide +kernel
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
 /-- Dictionary encoding is lossless: `decodeAll` reproduces the forward column exactly,
 and the dictionary entries are precisely the distinct non-NULL values in first-seen order. -/
 theorem dictionary_roundtrip :
-    dc.decodeAll = cells := by decide
+    dc.decodeAll = cells := by decide +kernel
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
@@ -76,7 +76,7 @@ presence flag from the codes) yields exactly the distinct values of the column, 
 the expected explicit table. -/
 theorem index_only_distinct_eq_distinct :
     dictDistinct = expectedDistinct ∧
-    dictDistinct = cells.eraseDups := by decide
+    dictDistinct = cells.eraseDups := by decide +kernel
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
@@ -93,7 +93,7 @@ theorem regression :
     badCodec.checkInjective = false ∧
     outOfBoundsColumn.checkCodes = false ∧
     dc.codec.checkInjective = true ∧
-    dc.checkCodes = true := by decide
+    dc.checkCodes = true := by decide +kernel
 
 -- Positive boundary witnesses: non-empty dictionary with NULLs and duplicates.
 #guard dc.codec.checkInjective && dc.checkCodes

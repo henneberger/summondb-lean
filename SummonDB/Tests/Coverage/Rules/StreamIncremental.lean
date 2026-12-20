@@ -85,7 +85,7 @@ private def maintenance : Maintenance :=
 
 set_option maxRecDepth 4096 in
 /-- `stream.incremental` is *not* a registered rule id; the real registry has no such entry. -/
-theorem not_a_rule : "stream.incremental" ∉ standardRegistry.rules.map (·.id) := by decide
+theorem not_a_rule : "stream.incremental" ∉ standardRegistry.rules.map (·.id) := by decide +kernel
 
 set_option maxRecDepth 4096 in
 /-- The registry is non-empty and its streaming family is exactly the six stream rewrites. -/
@@ -94,7 +94,7 @@ theorem stream_family_witness :
     (streamCandidateRules.map (·.id)) =
       ["stream.filter-fuse", "stream.calc-fuse", "stream.exchange-elide",
        "stream.calc-trivial", "stream.streamjoin-on-pushdown",
-       "stream.left-join-redundant-outer-on-elim"] := by decide
+       "stream.left-join-redundant-outer-on-elim"] := by decide +kernel
 
 /-! ## Semantics of the delta rules (production theorems) -/
 
@@ -215,8 +215,8 @@ theorem regression :
       [[1, 3], [3, 1]] ∧
     (⟨graph, roots⟩ : MultiRoot).validate sources =
       some [[.number], [.number]] := by
-  refine ⟨by decide, by decide, by decide, ?_, by decide, by decide, by decide, by decide,
-    by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel⟩
   -- bag equivalence of the commit snapshot and the explicit table
   rw [Snapshot.perm_iff_count_row]
   intro r

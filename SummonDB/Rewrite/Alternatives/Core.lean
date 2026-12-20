@@ -2,20 +2,21 @@ import SummonDB.Rewrite.Proofs.Refinement
 import SummonDB.Rewrite.Contracts.Plan
 import SummonDB.Rewrite.Composition
 import SummonDB.Rewrite.Scalar
+import SummonDB.DAG.BagReplacement
 
 namespace SummonDB.DAG
 variable {s : Schemas}
 
 structure Alternative (input : CertifiedPlan s) where
   output : CertifiedPlan s
-  refinement : Refines (fun _ => True) .exact output.dag input.dag
+  refinement : Refines (fun _ => True) .bag output.dag input.dag
   schemaEq : output.schemas = input.schemas
 
 namespace Alternative
 variable {p : CertifiedPlan s}
 
-theorem preserves (a : Alternative p) : a.output.dag.Equivalent p.dag :=
-  Refines.exact_iff.mp a.refinement
+theorem preserves (a : Alternative p) : Refines (fun _ => True) .bag a.output.dag p.dag :=
+  a.refinement
 
 theorem roots_length_eq (a : Alternative p) :
     a.output.dag.roots.length = p.dag.roots.length :=
@@ -56,33 +57,42 @@ theorem thenDo_assoc (a : Alternative p) (b : Alternative a.output) (c : Alterna
 theorem thenDo_output (a : Alternative p) (b : Alternative a.output) :
     (a.thenDo b).output = b.output := rfl
 
-theorem thenDo_eval (a : Alternative p) (b : Alternative a.output) (db : DB) :
-    (a.thenDo b).output.dag.eval db = p.dag.eval db :=
-  (a.thenDo b).preserves db
+theorem thenDo_eval (a : Alternative p) (b : Alternative a.output) :
+    Refines (fun _ => True) .bag (a.thenDo b).output.dag p.dag :=
+  (a.thenDo b).preserves
 
 theorem thenDo_schemas (a : Alternative p) (b : Alternative a.output) :
     (a.thenDo b).output.schemas = p.schemas :=
   (a.thenDo b).schemaEq
 
-def certify (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag) :
-    Option (Alternative p) :=
+def certifyBag (p : CertifiedPlan s) (out : MultiRoot)
+    (h : Refines (fun _ => True) .bag out p.dag) : Option (Alternative p) :=
   if out = p.dag then none else
     let a := p.analysis.refresh out
     if ht : a.validate = some p.schemas then
-      some ⟨⟨out, p.schemas, a, a.validate_eq.symm.trans ht⟩, Refines.of_equivalent h, rfl⟩
+      some ⟨⟨out, p.schemas, a, a.validate_eq.symm.trans ht⟩, h, rfl⟩
     else none
 
-theorem certify_isSome (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag) :
-    (certify p out h).isSome ↔ out ≠ p.dag ∧ out.validate s = some p.schemas := by
-  unfold certify
+theorem certifyBag_isSome (p : CertifiedPlan s) (out : MultiRoot)
+    (h : Refines (fun _ => True) .bag out p.dag) :
+    (certifyBag p out h).isSome ↔ out ≠ p.dag ∧ out.validate s = some p.schemas := by
+  unfold certifyBag
   split
   · simp_all
   · dsimp only
     split <;> rename_i he <;> rw [Analysis.validate_eq] at he <;> simp_all
 
+def certify (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag) :
+    Option (Alternative p) :=
+  certifyBag p out (Refines.of_equivalent h)
+
+theorem certify_isSome (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag) :
+    (certify p out h).isSome ↔ out ≠ p.dag ∧ out.validate s = some p.schemas :=
+  certifyBag_isSome p out (Refines.of_equivalent h)
+
 theorem certify_eq_none_of_eq (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag)
     (heq : out = p.dag) : certify p out h = none := by
-  simp [certify, heq]
+  simp [certify, certifyBag, heq]
 
 theorem certify_eq_none_of_validate_ne (p : CertifiedPlan s) (out : MultiRoot)
     (h : out.Equivalent p.dag) (hne : out.validate s ≠ some p.schemas) :
@@ -123,11 +133,20 @@ def certifyTyped (p : CertifiedPlan s) (out : MultiRoot)
 theorem certify_of_typed (p : CertifiedPlan s) (out : MultiRoot)
     (h : out.Equivalent p.dag) (hne : out ≠ p.dag) (ht : out.validate s = some p.schemas) :
     certify p out h = some (certifyTyped p out h ht) := by
-  unfold certify certifyTyped
+  unfold certify certifyBag certifyTyped
   rw [if_neg hne]
   have ha : (p.analysis.refresh out).validate = some p.schemas := by
     rw [Analysis.validate_eq]; exact ht
   simp [ha]
+
+def proposeBag (p : CertifiedPlan s) (out : MultiRoot)
+    (h : Refines (fun _ => True) .bag out p.dag) : Option (Alternative p) :=
+  certifyBag p out.trim.prune
+    ((Refines.of_equivalent (fun db => (MultiRoot.prune_correct db _).trans
+      (MultiRoot.trim_correct db _))).trans h)
+
+def fromBagPass (p : CertifiedPlan s) (r : BagPass) : Option (Alternative p) :=
+  proposeBag p (r.run p.dag) (r.preserves p.dag)
 
 def propose (p : CertifiedPlan s) (out : MultiRoot) (h : out.Equivalent p.dag) :=
   certify p out.trim.prune (fun db => (MultiRoot.prune_correct db _).trans

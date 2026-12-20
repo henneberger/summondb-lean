@@ -78,19 +78,19 @@ disjunction's truth value per disjunct. -/
 private def expectedUnionOfJoins : Table := expectedKey1 ++ expectedKey2
 
 theorem union_of_joins_matches_bag :
-    joinRows .inner pOr lhs rhs = expectedOr := by decide
+    joinRows .inner pOr lhs rhs = expectedOr := by decide +kernel
 
 /-- The catalog's proposed rewrite — split into two equi-joins and `UNION ALL` them, then
 apply the disjointness residual — is **not** bag-equivalent to the original OR join. -/
 theorem union_of_joins_not_equivalent :
-    joinRows .inner pOr lhs rhs ≠ (expectedUnionOfJoins.filter (test pDisjoint)) := by decide
+    joinRows .inner pOr lhs rhs ≠ (expectedUnionOfJoins.filter (test pDisjoint)) := by decide +kernel
 
 /-- Restricting the *second* branch by the disjointness residual still differs, because
 the first branch keeps both `k1`- and `k2`-only rows but the residual drops the shared
 `3` from the second branch entirely — leaving multiplicity 1 where the OR join has 2. -/
 theorem residual_union_not_equivalent :
     joinRows .inner pOr lhs rhs ≠
-      (expectedKey1 ++ expectedKey2.filter (test pDisjoint)) := by decide
+      (expectedKey1 ++ expectedKey2.filter (test pDisjoint)) := by decide +kernel
 
 /-- The genuinely sound "disjoint split" identity, which the intended rule would need to
 obtain: splitting on `p ∧ ¬q` and `q` (or `p` and `q ∧ ¬p`) does preserve *filter
@@ -121,7 +121,7 @@ theorem or_split_regression :
     -- A k1-only match is dropped by the residual because k1 and k1' are non-null and equal
     test pDisjoint [1, 1, 1, 91] = false ∧
     -- the union-of-joins expectation is *not* what the OR join produces
-    joinRows .inner pOr lhs rhs ≠ expectedUnionOfJoins := by decide
+    joinRows .inner pOr lhs rhs ≠ expectedUnionOfJoins := by decide +kernel
 
 /-! ## The real production streaming join rules (positive and negative guards)
 
@@ -134,7 +134,7 @@ private def dedupRules := streamFamily.filter (·.id == "stream.eq-class-neq-ded
 
 private def dedupOpt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create dedupRules).get (by decide) }
+    registry := (Registry.create dedupRules).get (by decide +kernel) }
 
 /-- A join `ON` conjunction with a duplicated negated column equality on the same
 equivalence-class pair (catches the `stream.eq-class-neq-dedup` trigger). -/
@@ -160,13 +160,13 @@ private def request (plan : MultiRoot) (strategy : Strategy) (enabled : Bool) :
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered :
-    "stream.eq-class-neq-dedup" ∈ standardRegistry.rules.map (·.id) := by decide
+    "stream.eq-class-neq-dedup" ∈ standardRegistry.rules.map (·.id) := by decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 /-- The topic's intended rule id is genuinely **not** in the production registry. -/
 theorem noRegistration :
-    "stream.or-join-to-union" ∉ standardRegistry.rules.map (·.id) := by decide
+    "stream.or-join-to-union" ∉ standardRegistry.rules.map (·.id) := by decide +kernel
 
 /-- Positive and negative boundary contract for the real production rule: the duplicate
 negated equality is dropped exactly when a sibling equality ties its columns, and the
@@ -185,8 +185,8 @@ theorem dedup_regression :
         (Rules.Stream.eqClassNeqDedupExpansion.toPass "stream.eq-class-neq-dedup")
         ⟨[.join .inner pOr 0 1, .scan "l", .scan "r"], [0, 1, 0]⟩) =
       ⟨[.join .inner pOr 0 1, .scan "l", .scan "r"], [0, 1, 0]⟩) := by
-  refine ⟨by decide, by trivial, ?_⟩
-  decide
+  refine ⟨by decide +kernel, by trivial, ?_⟩
+  decide +kernel
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := dedupOpt.optimize (request dupNeqPlan strategy enabled) | return false

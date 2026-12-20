@@ -60,7 +60,7 @@ private def limited : FeedbackSnapshot :=
   {initialGrant := 6400
    grantController := {minGrant := 1, maxGrant := 100000, hBounds := by decide}}
 
-private def joinPolicy : Physical.Policy := {hashJoins := [(0, 1)]}
+private def joinPolicy : Physical.Policy := {decisions := [(0, .hashJoin 1)]}
 
 private def larger := limited.withUpdatedGrant
   {planSignature := Optimizer.planSignature joinQuery.plan joinPolicy, statsEpoch := 0, grantBytes := 10000}

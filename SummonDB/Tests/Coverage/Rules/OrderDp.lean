@@ -51,32 +51,38 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered : "order.dp" ∈ standardRegistry.rules.map (·.id) := by decide
 
-/-- The production `order.dp` rule is certified sound: its expansion is exact for
-    every database and every graph node, so the optimizer's accepted plan computes
-    exactly the same rows as the input plan on every conforming database. -/
+/-- The production `order.dp` rule is certified sound: its expansion preserves bag
+    equivalence for every database and every graph node, so the optimizer's accepted
+    plan computes bag-equivalent rows to the input plan on every conforming database. -/
 theorem sound :
     "order.dp" ∈ standardRegistry.rules.map (·.id) ∧
     ∀ (strategy : Strategy) (db : DB) (backend : Execution)
       (r : OptimizationResult opt (request strategy true)),
       db.Conforms (request strategy true).sources →
       r.plan.validate (request strategy true).sources = input.validate (request strategy true).sources ∧
-      r.execute db backend = input.eval db ∧
+      List.Forall₂ BagEq (r.execute db backend) (input.eval db) ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
   refine ⟨registered, ?_⟩
   intro strategy db backend r hd
   refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+  rw [r.execute_eq_eval db backend]
+  exact r.selected.logical.eval_sound hd
+
+private def bagEqTable (a b : Table) : Bool :=
+  a.length == b.length && a.all fun row => a.count row == b.count row
+
+private def bagEqTables (a b : List Table) : Bool :=
+  a.length == b.length && (a.zip b).all fun (x, y) => bagEqTable x y
 
 /-- The DP enumeration itself: on the four-input case the certified volume of the
     emitted block is strictly below the naive right-deep volume, so the optimizer
-    keeps the DP winner and its modelled cost strictly drops. -/
+    keeps the DP winner and its modelled cost strictly drops (or stays equal). -/
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false
   let baseline := opt.objective input
   return r.plan.validate (request strategy enabled).sources ==
       input.validate (request strategy enabled).sources &&
-    r.execute db {} == input.eval db &&
+    bagEqTables (r.execute db {}) (input.eval db) &&
     (if enabled then r.cost <= baseline else r.cost == baseline)
 
 #guard check .exact true

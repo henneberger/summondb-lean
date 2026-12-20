@@ -1,3 +1,4 @@
+import SummonDB.DAG.References
 import SummonDB.Metadata.Width
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rewrite.Registry.Core
@@ -232,5 +233,87 @@ def JoinWidthTopicRule : Rule :=
     ⟨"stream.join-state-prune", "stream", [.explore], 45,
       fun | .join .semi .. | .join .anti .. => true | _ => false⟩
     joinWidthPruneExpansion
+
+/-- If the left width is not known, the absolute column bound is still
+    sufficient for every possible left row. Include the scan filter's columns. -/
+private theorem filteredRight (k : JoinKind) (hk : k = .semi ∨ k = .anti)
+    (p q : Pred) (l r : Table) (n : Nat)
+    (hp : predWidthBound p ≤ n) (hq : predWidthBound q ≤ n) :
+    joinRows k p l ((r.map (project (prefixCols n))).filter (test q)) =
+      joinRows k p l (r.filter (test q)) := by
+  have f : test q ∘ project (prefixCols n) = test q := by
+    funext b
+    exact test_append_prefixCols [] b n q (predColsBelow_of_widthBound_le _ _ (by simpa))
+  rw [List.filter_map, f]
+  have e (a : Row) : ((r.filter (test q)).map (project (prefixCols n))).filter
+      (fun b => test p (a ++ b)) =
+      ((r.filter (test q)).filter (fun b => test p (a ++ b))).map (project (prefixCols n)) := by
+    rw [List.filter_map]
+    congr 1
+    apply List.filter_congr
+    intro b _
+    exact test_append_prefixCols a b n p (predColsBelow_of_widthBound_le _ _ (by omega))
+  rcases hk with rfl|rfl <;> simp only [joinRows, limitRows, e, isEmpty_map]
+
+private def pruneFiltered (sources : Schemas) (g : Graph) (k : JoinKind)
+    (p : Pred) (i j : Nat) : Replacement :=
+  let keep := Replacement.keep (.join k p i j)
+  match prior g j with
+  | .filter q t =>
+    let n := max (predWidthBound p) (predWidthBound q)
+    match prior g t, read (tabulate (Node.schema sources) g) t with
+    | .scan _, some schema =>
+      if 0 < n ∧ n < schema.length then
+        ⟨[.join k p (i+2) 0, .filter q 0, .project (prefixCols n) t],0⟩
+      else keep
+    | _, _ => keep
+  | _ => keep
+
+def filteredJoinWidth (sources : Schemas) : Expansion where
+  apply g node := match node with
+    | .join k p i j => if k = .semi ∨ k = .anti then pruneFiltered sources g k p i j else .keep node
+    | _ => .keep node
+  sound db g node := by
+    cases node with
+    | join k p i j =>
+      dsimp only
+      split
+      · next hk =>
+        unfold pruneFiltered
+        dsimp only
+        split
+        · next q t h =>
+          split
+          · split
+            · simp only [Node.exec]
+              rw [← prior_exec db g j, h]
+              exact filteredRight k hk p q _ _ _ (le_max_left ..) (le_max_right ..)
+            · rfl
+          · rfl
+        · rfl
+      · rfl
+    | _ => rfl
+
+def filteredJoinWidthRule : Rule :=
+  .ofPass ⟨"join.prune-filtered-right", "join", [.explore], 46,
+    fun | .join .semi .. | .join .anti .. => true | _ => false⟩
+    (fun sources => (filteredJoinWidth sources).toPass "join.prune-filtered-right")
+
+/-- Fuse only an explicit, exclusive prefix projection from the selected DAG. -/
+def scanPrefixes (m : MultiRoot) (sources : Schemas) (canProject : String → Bool) :
+    List (Nat × Nat × Nat) :=
+  let g := m.graph
+  g.zipIdx.filterMap fun (node,i) => do
+    let .project es child := node | none
+    let j := i+1+child
+    let .scan name ← g[j]? | none
+    guard (canProject name && refCount g m.roots j == 1)
+    guard (!es.isEmpty && es == prefixCols es.length && es.length ≤ (← sources name).length)
+    return (i,j,es.length)
+
+theorem scanPrefix_sound (xs : Table) (n : Nat) :
+    xs.map (project (prefixCols n)) =
+      xs.map (fun r => (List.range n).map (Row.atCol r)) := by
+  simp [prefixCols, project, Function.comp_def, Expr.eval]
 
 end SummonDB.DAG

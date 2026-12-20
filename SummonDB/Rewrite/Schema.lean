@@ -13,8 +13,18 @@ theorem node_schema_mapRefs (sources : Schemas) (n : Node) (f : Nat → Nat)
 theorem node_schema_congr (sources : Schemas) (n : Node) (a b : Nat → Option Schema)
     (h : ∀ i ∈ n.refs, a i = b i) :
     n.schema sources a = n.schema sources b := by
-  cases n <;> simp [Node.refs] at h <;> simp_all [Node.schema]
-  rename_i fn; cases fn <;> rfl
+  cases n with
+  | scan _ | values _ _ => rfl
+  | tableFunctionScan fn => cases fn <;> rfl
+  | filter _ i | project _ i | «calc» _ _ i | aggregate _ i | sort _ _ _ i
+  | window _ i | exchange _ i | sortExchange _ _ i | uncollect _ _ i
+  | snapshot _ _ _ i | tableSpool i | matchRows _ i | tableModify _ _ i =>
+    dsimp only [Node.schema]
+    rw [h i (.head _)]
+  | join _ _ i j | union _ i j | intersect _ i j | minus _ i j
+  | correlate _ _ _ i j | repeatUnion _ i j | asofJoin _ i j =>
+    dsimp only [Node.schema]
+    rw [h i (.head _), h j (.tail _ (.head _))]
 
 theorem read_drop_tabulate {α : Type} [Inhabited α] (xs : List α) (k : Nat) :
     read (xs.drop k) 0 = read xs k := by

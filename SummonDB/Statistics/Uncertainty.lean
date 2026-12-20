@@ -150,11 +150,11 @@ theorem CardInterval.join_wf (k : JoinKind) (l r : CardInterval) (est : Nat) :
     (CardInterval.join k l r est).WF := by
   cases k <;> exact CardInterval.ofBounds_wf _ _ _
 
-/-- Compositional `CardInterval` propagation over a single `DAG.Node`, reusing
-`DAG.joinEstimate` and `DAG.Node.cardinality` for point estimates. -/
+/-- Compositional `CardInterval` propagation over a single `DAG.Node`, using
+`DAG.Node.planStats` (so comprehensive `StatsProvider` refinements apply). -/
 def propagateNodeInterval (s : Stats) (base : String → CardInterval)
     (child : Nat → CardInterval) (n : DAG.Node) : CardInterval :=
-  let est := n.cardinality s (fun i => (child i).estimate)
+  let est := (n.planStats s (fun i => { rows := (child i).estimate })).rows
   match n with
   | .values _ t => CardInterval.exact t.length
   | .tableFunctionScan f => CardInterval.exact f.size

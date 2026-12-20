@@ -1,3 +1,4 @@
+import SummonDB.Metadata.Properties.MatchBounds
 import SummonDB.Statistics.Provider.Core
 import SummonDB.Semantics.Substitution
 
@@ -44,11 +45,74 @@ def localRows (sp : StatsProvider) (p : Pred) : FragmentProfile → Nat
         defaultSelectivityBp := sp.defaultSelectivityBp }
       (localStats.baseFilterInterval t.name p).estimate
 
+/-- Numeric ranges and date ranges share the same interpolation model. -/
+def statNumber : Cell → Option ℚ
+  | .scalar (.date d) => some d
+  | x => x.number?
+
+private def rangeFraction (c : ColumnStats) (v : Cell) (less : Bool) : Option ℚ := do
+  let x ← statNumber v
+  let lo ← c.lower
+  let hi ← c.upper
+  if hi < lo then none else
+    if hi == lo then return if (if less then lo < x else x < lo) then 1 else 0
+    let f := if less then x-lo else hi-x
+    return min 1 (max 0 (f / (hi-lo)))
+
+/-- Back off to column bounds and NDV when the storage engine supplies no histogram.
+    Conjunction and disjunction use an independence estimate. -/
+def columnFraction (cols : Nat → ColumnStats) : Pred → Option ℚ
+  | .const b => some (if b then 1 else 0)
+  | .eq (.col i) (.lit v) | .eq (.lit v) (.col i) => do
+    if v == .null then return 0
+    let c := cols i
+    if let some x := statNumber v then
+      if c.lower.any (x < ·) || c.upper.any (· < x) then return 0
+    return 1 / (max 1 (← c.distinct) : Nat)
+  | .gt (.col i) (.lit v) => rangeFraction (cols i) v false
+  | .gt (.lit v) (.col i) => rangeFraction (cols i) v true
+  | .neg p => return 1 - (← columnFraction cols p)
+  | .and p q => do
+    let a ← columnFraction cols p
+    let b ← columnFraction cols q
+    return a*b
+  | .or p q => do
+    let a ← columnFraction cols p
+    let b ← columnFraction cols q
+    return a+b-a*b
+  | _ => none
+
+-- Intersect cuts on the same column before combining unrelated predicates.
+-- For example, A >= lo AND A < hi has selectivity CDF(hi) - CDF(lo).
+private def cut : Pred → Option (Nat × Bool)
+  | .gt (.col i) (.lit _) | .neg (.gt (.lit _) (.col i)) => some (i,true)
+  | .gt (.lit _) (.col i) | .neg (.gt (.col i) (.lit _)) => some (i,false)
+  | _ => none
+
+private def conjunction (cols : Nat → ColumnStats) (ps : List Pred) : Option ℚ := do
+  let mut ranges : List (Nat × ℚ × ℚ) := []
+  let mut other : ℚ := 1
+  for p in ps do
+    let f ← columnFraction cols p
+    if let some (i, lower) := cut p then
+      let (a,b) := (ranges.lookup i).getD (0,1)
+      let interval := if lower then (max a (1-f),b) else (a,min b f)
+      ranges := (i,interval) :: ranges.filter (·.1 != i)
+    else
+      other := other * f
+  return ranges.foldl (fun acc (_,a,b) => acc * max 0 (b-a)) other
+
+def columnRows (cols : Nat → ColumnStats) (p : Pred) (rows : Nat) : Option Nat := do
+  let estimate := rows * (← conjunction cols (DAG.splitConjuncts p))
+  return if estimate ≤ 0 then 0 else min rows (max 1 (estimate.num.toNat / estimate.den))
+
 def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
     (fallback : Nat) : Nat := Id.run do
   let some (name, q) := sourcePredicate input p | return fallback
   if let some bp := sp.support.selectivityBp? q then return input.rows * bp / 10000
-  let fallback := sp.base.kept q input.rows
+  let fallback := match columnRows (sp.base.columns name) q input.rows with
+    | some rows => rows
+    | none => sp.base.kept q input.rows
   let total := sp.rows name
   if total == 0 then return fallback
   let parts := sp.fragments name

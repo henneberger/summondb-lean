@@ -167,7 +167,7 @@ theorem regression :
     RleColumn.encode flatRows = runs ∧
     RleColumn.encode splitRuns.expand = [((.num 5), 6)] ∧
     RleColumn.encode ([.num 1, .num 1, .num 2, .num 1]) =
-      [((.num 1), 2), ((.num 2), 1), ((.num 1), 1)] := by decide
+      [((.num 1), 2), ((.num 2), 1), ((.num 1), 1)] := by decide +kernel
 
 def evidence : Evidence :=
   ⟨"col.rle-exec", ``RleColumn.rleFilter, ``sound, ``RleColumn.logicalLength, ``regression,

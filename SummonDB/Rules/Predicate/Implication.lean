@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Folding
 import SummonDB.Rules.Predicate.Range
 
 namespace SummonDB
@@ -251,5 +252,83 @@ theorem Pred.implies_sound (p q : Pred) (r : Row)
     rw [isContradiction_sound p r hc] at hp
     contradiction
   · exact impliesPos_sound p q r hi hp
+
+/-- Remove a common factor in filter context. Never descend through NOT,
+    which distinguishes UNKNOWN from FALSE. -/
+private def without (q : Pred) : Pred → Pred
+  | .and a b => .and (without q a) (without q b)
+  | .or a b => if q == .or a b then .const true else .or (without q a) (without q b)
+  | p => if q == p then .const true else p
+
+private theorem acceptOr (p q : Pred) (r : Row) :
+    test (.or p q) r = (test p r || test q r) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.or_eq_true, testTrue_iff, Pred.or_spec]
+
+private theorem without_sound (q p : Pred) (r : Row) (h : test q r = true) :
+    test (without q p) r = test p r := by
+  induction p <;> simp only [without, test_and, acceptOr, *]
+  all_goals split
+  all_goals first | rfl | simp_all [beq_iff_eq, acceptOr, show test (.const true) r = true from rfl]
+
+private def candidates : Pred → List Pred
+  | .or p _ => candidates p
+  | p => p.conjuncts
+
+private def factorList : List Pred → Pred → Pred
+  | [], p => p
+  | q :: qs, p =>
+    if impliesAtom q p then .and q (factorList qs (without q p))
+    else factorList qs p
+
+private theorem factorList_sound (qs : List Pred) (p : Pred) (r : Row) :
+    test (factorList qs p) r = test p r := by
+  induction qs generalizing p with
+  | nil => rfl
+  | cons q qs ih =>
+    simp only [factorList]
+    split
+    · next h =>
+      rw [test_and, ih]
+      by_cases hq : test q r = true
+      · simp [hq, without_sound q p r hq]
+      · have hp : test p r ≠ true := fun hp => hq (impliesAtom_sound q p r h hp)
+        simp [hq, hp]
+    · exact ih _
+
+def Pred.factorFilter (p : Pred) : Pred :=
+  match p with
+  | .or .. => factorList (candidates p) p
+  | _ => p
+
+theorem Pred.factorFilter_sound (p : Pred) (r : Row) :
+    test p.factorFilter r = test p r := by
+  cases p <;> first | rfl | exact factorList_sound _ _ _
+
+/-- An OR may span relations while each branch constrains the same input.
+    Keep the original residual. Push only conditions certified for every branch. -/
+def Pred.localCondition (keep : Pred → Bool) : Pred → Pred
+  | .or a b => (Pred.or (a.localCondition keep) (b.localCondition keep)).reduce
+  | p =>
+    let q := (p.conjuncts.filter keep).foldr Pred.and (.const true)
+    if p.implies q then q.reduce else .const true
+
+theorem Pred.localCondition_sound (keep : Pred → Bool) (r : Row) (p : Pred)
+    (hp : test p r = true) : test (p.localCondition keep) r = true := by
+  induction p with
+  | or a b ha hb =>
+    simp only [localCondition, test, reduce_eval]
+    apply (testTrue_iff _ _).mpr
+    apply (Pred.or_spec r _ _).mpr
+    rcases (Pred.or_spec r _ _).mp ((testTrue_iff _ _).mp hp) with h | h
+    · exact .inl ((testTrue_iff _ _).mp (ha ((testTrue_iff _ _).mpr h)))
+    · exact .inr ((testTrue_iff _ _).mp (hb ((testTrue_iff _ _).mpr h)))
+  | _ =>
+    simp only [localCondition]
+    split
+    · next h =>
+      have ht := Pred.implies_sound _ _ r h hp
+      simpa only [test, reduce_eval] using ht
+    · rfl
 
 end SummonDB

@@ -81,7 +81,7 @@ theorem registration_scope :
     residentIndex.Matches dimRows ∧
     (extractEquiSpec factSchema.length keyPred).rightCols = [0] ∧
     (extractEquiSpec factSchema.length keyPred).eligible = true := by
-  exact ⟨by decide, EquiIndex.build_matches [0] dimRows, by decide, by decide⟩
+  exact ⟨by decide +kernel, EquiIndex.build_matches [0] dimRows, by decide +kernel, by decide +kernel⟩
 
 /-- The physical selector publishes a cost no worse than the nested loop, and the
 index-lookup branch is the chosen one for this witness. -/
@@ -94,7 +94,7 @@ theorem selector :
       estimateInnerJoinCost {} factRows.length dimRows.length keyPred .nestedLoop := by
   have hle := selectInnerJoin_le {} { hasRightIndex := fun cols => cols == [0] }
     factSchema factRows.length dimRows.length keyPred
-  exact ⟨by decide, hle⟩
+  exact ⟨by decide +kernel, hle⟩
 
 /-- Lookup fast path: on a schema-conforming replicated dimension with a matching resident
 index, `realize` selects `.indexLookup` and `execInnerJoin` probes the resident index
@@ -119,12 +119,12 @@ theorem lookup_sound :
   dsimp only
   have hreal :
       realize (extractEquiSpec factSchema.length keyPred) (some residentIndex) none 4 =
-        .indexLookup (extractEquiSpec factSchema.length keyPred) := by decide
-  refine ⟨EquiIndex.build_matches [0] dimRows, hreal, ?_, ?_, by decide, by decide, by decide,
+        .indexLookup (extractEquiSpec factSchema.length keyPred) := by decide +kernel
+  refine ⟨EquiIndex.build_matches [0] dimRows, hreal, ?_, ?_, by decide +kernel, by decide +kernel, by decide +kernel,
     ?_⟩
   · rw [hreal]
     exact execInnerJoin_indexLookup_fastPath factSchema keyPred residentIndex factRows dimRows
-      (by decide) (by decide) rfl
+      (by decide +kernel) (by decide +kernel) rfl
   · exact execInnerJoin_correct factSchema.length keyPred factRows dimRows (some residentIndex)
       (fun idx h => by
         cases h; exact EquiIndex.build_matches [0] dimRows)

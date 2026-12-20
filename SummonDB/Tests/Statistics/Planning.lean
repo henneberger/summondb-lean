@@ -131,4 +131,20 @@ private def emptyRootReq : OptimizationRequest :=
   let some r := optFresh.optimize emptyRootReq | return false
   return runPhysical r feedbackDB == []
 
+-- Start with the large scan in the first product on either side.
+private def orderFor (big : String) : Option Bool := do
+  let o : Optimizer := {stats := {rows := fun s => if s == big then 10000 else 2}}
+  let top : Graph := if big == "a" then
+    [.join .inner (.const true) 0 3, .join .inner (.const true) 0 1]
+    else [.join .inner (.const true) 1 0, .join .inner (.const true) 1 2]
+  let plan : MultiRoot := ⟨top ++ [
+    .scan "a", .scan "b", .scan "c"], [0]⟩
+  let disabled := (o.registry.rules.map (·.id)).filter (· != "order.dp")
+  let r ← o.optimize {plan, sources := fun _ => some [.number], disabled}
+  guard r.certificate.complete
+  return r.cost < o.objective plan
+
+#guard orderFor "a" == some true
+#guard orderFor "c" == some true
+
 end SummonDB.Tests.Statistics.Planning

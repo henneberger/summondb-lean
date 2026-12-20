@@ -83,7 +83,7 @@ theorem bitmap_algebra_words :
     bitmapRowIds usOrDesktopMask = [0, 3, 5, 7] ∧
     popcount usMask = 4 ∧
     popcount usMobileMask = 2 ∧
-    popcount usOrDesktopMask = 4 := by decide
+    popcount usOrDesktopMask = 4 := by decide +kernel
 
 #guard bitmapAnd usMask mobileMask == usMobileMask
 #guard bitmapOr usMask desktopMask == usOrDesktopMask
@@ -108,7 +108,7 @@ theorem index_selects :
     access.selectRows predOr = expectedOr ∧
     access.selectRows isUS = rows.filter (test isUS) ∧
     applyBitmap usMask rows = rows.filter (test isUS) :=
-  ⟨by decide, by decide, by decide, applyBitmap_ofPred isUS rows⟩
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, applyBitmap_ofPred isUS rows⟩
 
 #guard access.selectRows predAnd == expectedAnd
 #guard access.selectRows predOr == expectedOr
@@ -125,7 +125,7 @@ theorem lookup_certified :
     (lookup isUS).map (·.val) = some usMask ∧
     (lookup isUS).map (·.val) = some (bitmapOfPred isUS rows) ∧
     (lookup (.eq (.col 1) (.lit (.text "desktop")))).map (·.val) = some desktopMask := by
-  decide
+  decide +kernel
 
 #guard (lookup isUS).map (·.val) == some usMask
 #guard (lookup isMobile).map (·.val) == some mobileMask
@@ -141,7 +141,7 @@ set_option maxRecDepth 4096 in
 theorem index_counts :
     countUSorCA = some 6 ∧
     countDesktop = some 2 ∧
-    (rows.filter (test (.or isUS isCA))).length = 6 := by decide
+    (rows.filter (test (.or isUS isCA))).length = 6 := by decide +kernel
 
 #guard countUSorCA == some 6
 #guard countDesktop == some 2
@@ -151,7 +151,7 @@ theorem index_counts_exact :
     (countIndexed index (.or isUS isCA)).map (·.val) =
       some ((rows.filter (test (.or isUS isCA))).length) := by
   cases h : countIndexed index (.or isUS isCA) with
-  | none => exact absurd h (by decide)
+  | none => exact absurd h (by decide +kernel)
   | some c => exact congrArg some c.property
 
 /-! ## Inclusion-exclusion on the index counts -/
@@ -163,7 +163,7 @@ theorem inclusion_exclusion_counts :
     popcount (bitmapAnd usMask caMask) = 0 ∧
     popcount (bitmapOr usMask caMask) = 6 ∧
     popcount (bitmapOr usMask caMask) + popcount (bitmapAnd usMask caMask) =
-      popcount usMask + popcount caMask := by decide
+      popcount usMask + popcount caMask := by decide +kernel
 
 #guard popcount (bitmapOr usMask caMask) + popcount (bitmapAnd usMask caMask) ==
   popcount usMask + popcount caMask
@@ -188,7 +188,7 @@ theorem boundaries :
     -- 'DE' at row 6 is in no bitmap: a near miss for the IN list
     usMask[6]! = false ∧ caMask[6]! = false ∧
     crossColumn = [true, true, false, false, true, false, false, true] ∧
-    crossColumn.length = rows.length := by decide
+    crossColumn.length = rows.length := by decide +kernel
 
 #guard usMask[2]! == false
 #guard (bitmapOr usMask caMask)[6]! == false
@@ -203,7 +203,7 @@ set_option maxRecDepth 4096 in
 theorem unindexed_lookup_misses :
     lookup unindexed = none ∧
     access.selectRows unindexed = rows.filter (test unindexed) ∧
-    access.selectRows unindexed = [] := by decide
+    access.selectRows unindexed = [] := by decide +kernel
 
 #guard lookup unindexed == none
 #guard access.selectRows unindexed == []
@@ -222,7 +222,7 @@ theorem empty_table :
     emptyAccess.selectRows isUS = [] ∧
     (countIndexed emptyLookup isUS).map (·.val) = some 0 ∧
     bitmapAnd (bitmapOfPred isUS emptyRows) (bitmapOfPred isMobile emptyRows) = [] := by
-  decide
+  decide +kernel
 
 #guard emptyAccess.selectRows isUS == []
 #guard (countIndexed emptyLookup isUS).map (·.val) == some 0
@@ -244,7 +244,7 @@ theorem live_delete_vector :
     bitmapRowIds liveAnd = [0] ∧
     applyBitmap liveAnd rows = expectedAnd.take 1 ∧
     applyBitmap liveAnd rows = [[.text "US", .text "mobile"]] := by
-  decide
+  decide +kernel
 
 #guard bitmapRowIds (bitmapNot deleted) == [0, 1, 2, 4, 5, 6]
 #guard bitmapRowIds liveAnd == [0]
@@ -280,7 +280,7 @@ theorem regression :
     (MultiRoot.eval data input).length = 2 ∧
     (MultiRoot.eval data input)[0]! = access.selectRows predAnd ∧
     (MultiRoot.eval data input)[1]! = access.selectRows predAnd := by
-  refine ⟨rfl, rfl, by decide, by decide, ?_, ?_, ?_⟩
+  refine ⟨rfl, rfl, by decide +kernel, by decide +kernel, ?_, ?_, ?_⟩
   · simp [MultiRoot.eval, evalRoots, input, graph]
   · simp [MultiRoot.eval, evalRoots, input, graph, indexed_correct predAnd, tables, DAG.read, tabulate, Node.exec, data]
   · simp [MultiRoot.eval, evalRoots, input, graph, indexed_correct predAnd, tables, DAG.read, tabulate, Node.exec, data]
@@ -290,7 +290,7 @@ theorem regression :
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 8, selectivity := fun _ => 1000 },
-    registry := (Registry.create []).get (by decide) }
+    registry := (Registry.create []).get (by decide +kernel) }
 private def checkE2E (strategy : Strategy) : Bool := Id.run do
   let req : OptimizationRequest :=
     { plan := input, sources := fun _ => some [.scalar .text, .scalar .text], strategy }

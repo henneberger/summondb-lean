@@ -12,11 +12,13 @@ def joinRules : List Rule :=
   [.ofExpansion ⟨"join.reduce", "join", cleanupPhases, 30,
      fun | .join .. => true | _ => false⟩ joinReduceRule]
 
-def joinFamily : List Rule :=
+def joinFamilyWith (ordering : List Rule) : List Rule :=
   joinRules ++
     joinCandidateRules ++
     joinOrderCandidateRules ++
-    orderStrategyRules ++
+    ordering ++
     [cteFilterRule, temporalRule, SelfTopicRule]
+
+def joinFamily := joinFamilyWith orderStrategyRules
 
 end SummonDB.DAG

@@ -44,13 +44,45 @@ private theorem orderedTags (keys : List SortKey) (x y : Cell)
 /-- A table is already in the requested order. In particular, a nonempty sort
 with an offset or a fetch bound is retained when its input is ordered: the sort
 is redundant while the requested offset/fetch still executes. -/
+private inductive OrderedBranch
+  | vals (s : Schema) (rows : Table)
+  | tagged (x : Cell) (es : List Expr) (src : Nat)
+  | other
+
+private def classifyBranch : Node → OrderedBranch
+  | .values s rows => .vals s rows
+  | .project (.lit x :: es) src => .tagged x es src
+  | _ => .other
+
+private theorem classifyBranch_vals {n : Node} {s : Schema} {rows : Table}
+    (h : classifyBranch n = .vals s rows) : n = .values s rows := by
+  cases n with
+  | values s' rows' => cases h; rfl
+  | project es _ =>
+    cases es with
+    | nil => cases h
+    | cons e _ => cases e <;> cases h
+  | _ => cases h
+
+private theorem classifyBranch_tagged {n : Node} {x : Cell} {es : List Expr} {src : Nat}
+    (h : classifyBranch n = .tagged x es src) : n = .project (.lit x :: es) src := by
+  cases n with
+  | project es' src' =>
+    cases es' with
+    | nil => cases h
+    | cons e rest =>
+      cases e with
+      | lit x' => cases h; rfl
+      | _ => cases h
+  | _ => cases h
+
 private def orderedInput (g : Graph) (i : Nat) (keys : List SortKey) : Bool :=
   match prior g i with
   | .values _ rows => orderRows keys rows == rows
   | .union true a b =>
-    match prior g a, prior g b with
-    | .values _ xs, .values _ ys => orderRows keys (xs ++ ys) == xs ++ ys
-    | .project (.lit x :: _) _, .project (.lit y :: _) _ => taggedOrder keys x y
+    match classifyBranch (prior g a), classifyBranch (prior g b) with
+    | .vals _ xs, .vals _ ys => orderRows keys (xs ++ ys) == xs ++ ys
+    | .tagged x _ _, .tagged y _ _ => taggedOrder keys x y
     | _, _ => false
   | _ => false
 
@@ -67,10 +99,12 @@ private theorem orderedInput_sound (db : DB) (g : Graph) (i : Nat) (keys : List 
       read (tables db g) a ++ read (tables db g) b
     split at h
     · next _ _ _ _ ha hb =>
-      rw [← prior_exec db g a, ← prior_exec db g b, ha, hb]
+      rw [← prior_exec db g a, ← prior_exec db g b,
+        classifyBranch_vals ha, classifyBranch_vals hb]
       exact eq_of_beq h
     · next x es src y fs dst ha hb =>
-      rw [← prior_exec db g a, ← prior_exec db g b, ha, hb]
+      rw [← prior_exec db g a, ← prior_exec db g b,
+        classifyBranch_tagged ha, classifyBranch_tagged hb]
       exact orderedTags keys x y es fs (read (tables db g) src) (read (tables db g) dst) h
     · contradiction
   · contradiction

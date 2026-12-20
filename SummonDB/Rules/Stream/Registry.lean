@@ -18,13 +18,13 @@ def streamCandidateRules : List Rule :=
       fun | .exchange .. => true | _ => false⟩ Rules.Stream.exchangeElideRule
   , .ofExpansion ⟨"stream.calc-trivial", "stream", cleanupPhases, 63,
       fun | .calc .. => true | _ => false⟩ Rules.Stream.calcTrivialRule
-  , .ofExpansion ⟨"stream.streamjoin-on-pushdown", "stream", [.explore], 64,
-      fun | .join .inner (.and ..) .. => true | _ => false⟩ Rules.Stream.onPushRule
+  , .ofPass ⟨"stream.streamjoin-on-pushdown", "stream", [.explore], 29,
+      fun | .join .inner (.and ..) .. => true | _ => false⟩ (fun _ => Rules.Stream.onPushPass)
   , .ofExpansion ⟨"stream.left-join-redundant-outer-on-elim", "stream", cleanupPhases, 65,
       fun | .filter .. => true | _ => false⟩ Rules.Stream.leftRedundantRule ]
 
 def streamFamily : List Rule :=
   streamCandidateRules ++
-    [InequalityTopicRule, JoinWidthTopicRule, ConstantAntiTopicRule]
+    [InequalityTopicRule, JoinWidthTopicRule, filteredJoinWidthRule, ConstantAntiTopicRule]
 
 end SummonDB.DAG

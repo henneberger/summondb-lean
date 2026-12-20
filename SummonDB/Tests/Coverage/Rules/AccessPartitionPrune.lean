@@ -115,7 +115,7 @@ private theorem regression :
     -- Every concrete key lands on its pinned decision.
     windowDecisions.all
         (fun d => decideSegment (Segment.ofRows [d.1] [0]) marchWindow == d.2) = true := by
-  decide
+  decide +kernel
 
 /-! ## Near misses through `#guard` ─────────────────────────────────────────── -/
 
@@ -155,7 +155,7 @@ private theorem metrics_contract :
       windowMetrics.2.rowsOutput = (sales.flatMap (fun part => pruneScan part marchWindow)).length := by
   refine ⟨scanSegmentsWithMetrics_rows_partition _ _, scanSegmentsWithMetrics_bytes_le _ _, ?_⟩
   rw [windowMetrics, scanSegmentsWithMetrics_rowsOutput]
-  decide
+  decide +kernel
 
 /-! ## The real executor's segment decode path ───────────────────────────────── -/
 

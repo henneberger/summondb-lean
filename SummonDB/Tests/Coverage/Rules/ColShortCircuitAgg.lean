@@ -46,7 +46,7 @@ theorem registered_counts :
     -- column 1 has its own NULL cell and the same row count
     metaCountStar 1 segs = some 8 ∧
     metaCountNull 1 segs = some 1 ∧
-    metaCountNonNull 1 segs = some 7 := by decide
+    metaCountNonNull 1 segs = some 7 := by decide +kernel
 
 theorem certified_counts_eq_exact :
     (∀ s ∈ segs, s.checkCountsAt 0 = true) →
@@ -88,7 +88,7 @@ theorem counts_boundary_regression :
     countStarChecked 0 [stale] = 2 ∧
     -- missing zone map for the requested column: metadata gives none, fallback is exact
     metaCountStar 5 segs = none ∧
-    countStarChecked 5 segs = 8 := by decide
+    countStarChecked 5 segs = 8 := by decide +kernel
 
 -- Guard-level witnesses exercising the same primitive on the fixture.
 #guard metaCountStar 0 segs == some 8

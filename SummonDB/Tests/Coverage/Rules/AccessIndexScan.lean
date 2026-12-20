@@ -76,14 +76,14 @@ private def expected : Table := [[5, 2]]
 theorem not_a_registered_rule :
     "access.index-scan" ∉ (accessRules.map (·.id)) ∧
     accessRules.map (·.id) = ["access.values-filter", "access.prewhere-split"] := by
-  decide
+  decide +kernel
 
 /-- The real registration point of the chosen access path is `ExtPolicy.indexFilter`,
     reachable from `eligibleDecisions` for a sargable filter. -/
 theorem filter_is_index_eligible :
     (extractPointLookup p).eligible = true ∧
     (extractPointLookup p).cols = [0] := by
-  decide
+  decide +kernel
 
 /-! ## Point-lookup soundness against `List.filter (test p)` -/
 
@@ -142,7 +142,7 @@ theorem concrete_regression :
     tbl.filter (test p) = expected ∧
     -- empty data: full scan wins or ties when n = 0
     (selectAccessPath {} caps 0 0 p).path = .fullScan := by
-  decide
+  decide +kernel
 
 /-! ## `#guard` checks (independent of the `decide` proofs above) -/
 

@@ -170,4 +170,30 @@ theorem multiPartition_sound (a : Aggregate) (ps : List Table) :
 
 end AggState
 
+theorem sharedTotal_sound (e : Expr) (xs : Table) :
+    AggState.finish (.avg e) (AggState.init (.sum e) xs) = (Aggregate.avg e).eval xs :=
+  AggState.finish_init (.avg e) xs
+
+
+theorem Aggregate.sum_scale (e : Expr) (k : ℚ) (xs : Table) :
+    (Aggregate.sum (.mul e (.lit (.num k)))).eval xs =
+      ((Aggregate.sum e).eval xs).map (· * k) := by
+  have scale : numbers (.mul e (.lit (.num k))) xs = (numbers e xs).map (· * k) := by
+    unfold numbers
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      have point : ((e.mul (.lit (.num k))).eval x).number? =
+          (e.eval x).number?.map (· * k) := by
+        simp only [Expr.eval, Cell.arith]
+        cases (e.eval x).number? <;> rfl
+      simp only [List.filterMap_cons, point, ih]
+      cases (e.eval x).number? <;> rfl
+  have dist (ys : List ℚ) : (ys.map (· * k)).sum = ys.sum * k := by
+    induction ys with
+    | nil => simp
+    | cons y ys ih => simp [ih,add_mul]
+  simp [Aggregate.eval, scale, finishSum, dist]
+  split <;> simp
+
 end SummonDB

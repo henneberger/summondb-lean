@@ -51,23 +51,28 @@ theorem initStream_sound (s : DB)
   exact ⟨⟨DBSnapshot.valid_ofDB s, fun _ => Snapshot.weight_ofTable _⟩,
     fun i => attach_ready _ _ i (seeded s r.plan.graph i)⟩
 
+theorem materialized_eq_eval {s : State} (hs : Sound r.plan s) :
+    r.materialized s = r.plan.eval s.db :=
+  roots_exact hs
+
 theorem materialized_correct {s : State} (hs : Sound r.plan s) :
-    r.materialized s = q.plan.eval s.db :=
-  (roots_exact hs).trans (r.sound _)
+    List.Forall₂ BagEq (r.materialized s) (q.plan.eval s.db) := by
+  rw [r.materialized_eq_eval hs, ← r.execute_eq_eval s.db]
+  exact r.execute_correct s.db
 
 theorem maintain_correct {s : State} {d : DBDelta} (hs : Sound r.plan s)
     (hd : DBSnapshot.Applicable d s.input) :
     Sound r.plan (r.maintain s d) ∧
-    r.materialized (r.maintain s d) = q.plan.eval (applyDB s.db d) :=
+    List.Forall₂ BagEq (r.materialized (r.maintain s d)) (q.plan.eval (applyDB s.db d)) :=
   ⟨step_sound hs hd, r.materialized_correct (step_sound hs hd)⟩
 
 theorem initialize_preserves_order (db : DB) :
     r.materialized (r.initStream db) = r.execute db :=
-  (r.materialized_correct (r.initStream_sound db)).trans (r.execute_correct db).symm
+  (r.materialized_eq_eval (r.initStream_sound db)).trans (r.execute_eq_eval db).symm
 
 theorem prefix_correct (db : DB) (ds : List DBDelta) (hv : ValidFrom (DBSnapshot.ofDB db) ds) :
     r.materialized (run r.plan (r.initStream db) ds) = r.execute (ds.foldl applyDB db) := by
-  rw [r.materialized_correct (prefix_sound (r.initStream_sound db) ds hv).1, run_db, execute_correct]
+  rw [r.materialized_eq_eval (prefix_sound (r.initStream_sound db) ds hv).1, run_db, execute_eq_eval]
   rfl
 
 /-- Only the checked path constructs these cuts. The plan travels with its state. -/
@@ -102,7 +107,8 @@ def commitBatch (saved : Saved) (b : DBSP.Batch) := r.restore saved [b]
 theorem restore_correct {saved next : Saved} {bs : List DBSP.Batch}
     (ok : r.restore saved bs = some next) :
     next.plan = r.plan ∧ next.cut = replay r.plan saved.cut (bs.map (restrictBatch r.plan)) ∧
-    r.materialized next.cut.state = q.plan.eval next.cut.state.db ∧
+    r.materialized next.cut.state = r.plan.eval next.cut.state.db ∧
+    List.Forall₂ BagEq (r.materialized next.cut.state) (q.plan.eval next.cut.state.db) ∧
     next.version.extendsHistory saved.version := by
   unfold restore at ok
   split at ok <;> try contradiction
@@ -113,7 +119,7 @@ theorem restore_correct {saved next : Saved} {bs : List DBSP.Batch}
   have hs : Sound r.plan saved.cut.state := h ▸ saved.sound
   obtain ⟨hc, heq⟩ := checkedReplay_sound hs he
   cases ok
-  refine ⟨rfl, heq, r.materialized_correct hc, ?_⟩
+  refine ⟨rfl, heq, r.materialized_eq_eval hc, r.materialized_correct hc, ?_⟩
   unfold Saved.version
   rw [h]
   exact checkedReplay_frontier he
@@ -123,8 +129,8 @@ theorem restore_order {saved next : Saved} {bs : List DBSP.Batch}
     r.materialized next.cut.state = r.execute
       ((accepted saved.cut.frontier.committed (bs.map (restrictBatch r.plan))).foldl
         applyDB saved.cut.state.db) := by
-  obtain ⟨_, he, hr, _⟩ := r.restore_correct ok
-  rw [hr, he, replay_order, execute_correct]
+  obtain ⟨_, he, hr, _, _⟩ := r.restore_correct ok
+  rw [hr, he, replay_order, execute_eq_eval]
 
 theorem resume_correct {start saved next : Saved} {xs ys : List DBSP.Batch}
     (first : r.restore start xs = some saved) (second : r.restore saved ys = some next) :
@@ -136,8 +142,8 @@ theorem publish_correct {saved next : Saved} {bs : List DBSP.Batch}
     (ok : r.restore saved bs = some next) (capacity : Nat) (w : Write) (old : Version) :
     publish capacity w old next.version = old ∨
     publish capacity w old next.version =
-      ⟨r.plan, next.cut.frontier, q.plan.eval next.cut.state.db⟩ := by
-  obtain ⟨hp, _, he, _⟩ := r.restore_correct ok
+      ⟨r.plan, next.cut.frontier, r.plan.eval next.cut.state.db⟩ := by
+  obtain ⟨hp, _, he, _, _⟩ := r.restore_correct ok
   unfold publish
   split
   · right
@@ -151,8 +157,8 @@ theorem publish_resumed {saved next : Saved} {bs : List DBSP.Batch}
     (fits : next.version.rows.flatten.length ≤ capacity)
     (fresh : saved.version.frontier.committed.length < next.version.frontier.committed.length) :
     publish capacity .acknowledged saved.version next.version =
-      ⟨r.plan, next.cut.frontier, q.plan.eval next.cut.state.db⟩ := by
-  obtain ⟨hp, _, he, history⟩ := r.restore_correct ok
+      ⟨r.plan, next.cut.frontier, r.plan.eval next.cut.state.db⟩ := by
+  obtain ⟨hp, _, he, _, history⟩ := r.restore_correct ok
   unfold publish
   rw [if_pos (by simp only [bne_iff_ne, ne_eq, reduceCtorEq, not_false_eq_true,
     decide_eq_true_eq, Bool.and_eq_true, fits, fresh, history, and_self])]

@@ -86,7 +86,7 @@ theorem registered :
         "stream.append-only-promotion" = false ∧
       DAG.standardRegistry.rules.all
         (fun r => r.id != "stream.append-only-promotion") = true := by
-  decide
+  decide +kernel
 
 /-! ### Structural properties of the promotion classifier -/
 
@@ -134,48 +134,48 @@ theorem empty_changes_append (c : Commit) (h : c.changes = []) : c.mode byKey = 
 
 /-! ### Concrete classifier outcomes, including boundary and near-miss inputs -/
 
-theorem empty_append_control : emptyBatch.mode byKey = .append := by decide
-theorem insert_only_append : insertOnly.mode byKey = .append := by decide
-theorem mixed_not_append : mixed.mode byKey ≠ .append := by decide
-theorem cancel_mode : cancel.mode byKey = .append := by decide
-theorem noop_append : noop.mode byKey = .append := by decide
-theorem mixed_mode_retract : mixed.mode byKey = .upsert := by decide
-theorem cancel_changes_nil : cancel.changes = [] := by decide
-theorem dedup_hit : replay.mode byKey = .append := by decide
-theorem dedup_keep : dedupKeep.mode byKey = .append := by decide
+theorem empty_append_control : emptyBatch.mode byKey = .append := by decide +kernel
+theorem insert_only_append : insertOnly.mode byKey = .append := by decide +kernel
+theorem mixed_not_append : mixed.mode byKey ≠ .append := by decide +kernel
+theorem cancel_mode : cancel.mode byKey = .append := by decide +kernel
+theorem noop_append : noop.mode byKey = .append := by decide +kernel
+theorem mixed_mode_retract : mixed.mode byKey = .upsert := by decide +kernel
+theorem cancel_changes_nil : cancel.changes = [] := by decide +kernel
+theorem dedup_hit : replay.mode byKey = .append := by decide +kernel
+theorem dedup_keep : dedupKeep.mode byKey = .append := by decide +kernel
 
 /-- Without keys the classifier cannot promote an update-only commit to keyed upsert:
 the keyed path requires a non-empty key list. -/
-theorem mixed_no_keys_retract : mixed.mode [] = .retract := by decide
+theorem mixed_no_keys_retract : mixed.mode [] = .retract := by decide +kernel
 
 /-- Replayed batch ids are suppressed for at-least-once delivery, so the commit still
 promotes but contributes exactly one insert per distinct batch id. -/
-theorem replay_changes_dedup : replay.changes = Delta.insert [3] := by decide
-theorem dedupKeep_changes : dedupKeep.changes = Delta.insert [4] ++ Delta.insert [3] := by decide
+theorem replay_changes_dedup : replay.changes = Delta.insert [3] := by decide +kernel
+theorem dedupKeep_changes : dedupKeep.changes = Delta.insert [4] ++ Delta.insert [3] := by decide +kernel
 
 theorem append_insert_sink :
-    insertOnly.sink byKey = [[2], [1], [4], [3]] := by decide
+    insertOnly.sink byKey = [[2], [1], [4], [3]] := by decide +kernel
 
 theorem append_insert_sink_drop :
-    (insertOnly.sink byKey).drop 2 = [[4], [3]] := by decide
+    (insertOnly.sink byKey).drop 2 = [[4], [3]] := by decide +kernel
 
 theorem append_empty_sink :
-    emptyBatch.sink byKey = [[2], [1]] := by decide
+    emptyBatch.sink byKey = [[2], [1]] := by decide +kernel
 
 theorem nonappend_sink_current :
-    mixed.sink byKey = [[5], [3], [2]] := by decide
+    mixed.sink byKey = [[5], [3], [2]] := by decide +kernel
 
 theorem noop_sink_unchanged :
-    noop.sink byKey = [[2], [1]] := by decide
+    noop.sink byKey = [[2], [1]] := by decide +kernel
 
 theorem cancel_sink_unchanged :
-    cancel.sink byKey = [[2], [1]] := by decide
+    cancel.sink byKey = [[2], [1]] := by decide +kernel
 
 theorem replay_sink :
-    replay.sink byKey = [[2], [1], [3]] := by decide
+    replay.sink byKey = [[2], [1], [3]] := by decide +kernel
 
 theorem dedupKeep_sink :
-    dedupKeep.sink byKey = [[2], [1], [4], [3]] := by decide
+    dedupKeep.sink byKey = [[2], [1], [4], [3]] := by decide +kernel
 
 /-- **Positive boundary**: inserting a row value already present in the base is still a
 net insertion and therefore still append-only eligible (the bag grows). -/
@@ -183,7 +183,7 @@ theorem insert_existing_row_still_append :
     ({ base := base, batches := [⟨1, Delta.insert [1]⟩] } : Commit).mode byKey = .append
       ∧ ({ base := base, batches := [⟨1, Delta.insert [1]⟩] } : Commit).sink byKey =
           [[2], [1], [1]] := by
-  decide
+  decide +kernel
 
 /-- **Negative boundary**: a retraction, even bundled with inserts, forbids promotion. -/
 theorem insert_plus_delete_not_append :
@@ -191,7 +191,7 @@ theorem insert_plus_delete_not_append :
         byKey ≠ .append
       ∧ ({ base := base, batches := [⟨1, Delta.insert [3]⟩, ⟨2, Delta.delete [2]⟩] } : Commit).sink
         byKey = [[3], [1]] := by
-  decide
+  decide +kernel
 
 /-- **Near miss**: `NULL` key values disqualify the keyed upsert path, so a pure
 single-row upsert falls back to `.retract` instead of a keyed replacement. -/
@@ -199,15 +199,15 @@ theorem null_key_upsert_falls_back :
     nullKeyUpdate.mode byKey = .retract ∧
       nullKeyUpdate.sink byKey = nullKeyUpdate.current.toTable ∧
       (nullKeyUpdate.sink byKey != [[1], [7]]) = true := by
-  decide
+  decide +kernel
 
 /-- **Near miss**: duplicate keys in the base snapshot forbid the keyed upsert path. -/
 theorem duplicate_key_base_falls_back :
     dupKeyBase.mode byKey = .retract ∧ dupKeyBase.sink byKey = dupKeyBase.current.toTable := by
-  decide
+  decide +kernel
 
 /-- **Near miss**: an out-of-range key expression makes the keyed path invalid. -/
-theorem out_of_range_key_not_upsert : mixed.mode [.col 5] = .retract := by decide
+theorem out_of_range_key_not_upsert : mixed.mode [.col 5] = .retract := by decide +kernel
 
 /-! ### Empty data -/
 
@@ -216,12 +216,12 @@ theorem empty_base_append :
         = .append
       ∧ ({ base := Snapshot.ofTable [], batches := [⟨1, Delta.insert [3]⟩] } : Commit).sink byKey
         = [[3]] := by
-  decide
+  decide +kernel
 
 /-- An empty base plus an empty batch promotes with an empty table. -/
 theorem empty_all :
     ({ base := Snapshot.ofTable [], batches := [] } : Commit).mode byKey = .append
-      ∧ ({ base := Snapshot.ofTable [], batches := [] } : Commit).sink byKey = [] := by decide
+      ∧ ({ base := Snapshot.ofTable [], batches := [] } : Commit).sink byKey = [] := by decide +kernel
 
 /-! ### Multi-root / shared-consumer view of the promoted source -/
 
@@ -275,7 +275,7 @@ theorem promotion_regression :
       emptyBatch.sink byKey = [[2], [1]] ∧
       mixed.sink byKey = [[5], [3], [2]] ∧
       nullKeyUpdate.sink byKey = [[7], [1]] := by
-  decide
+  decide +kernel
 
 /-- The classifier agrees with the explicit expected outcomes on the same commits. -/
 theorem promotion_regression_modes :
@@ -288,7 +288,7 @@ theorem promotion_regression_modes :
       mixed.mode byKey = .upsert ∧
       nullKeyUpdate.mode byKey = .retract ∧
       dupKeyBase.mode byKey = .retract := by
-  decide
+  decide +kernel
 
 /-- Where promotion happened, the sink equals the base prefix plus the materialized
 committed rows — the property that makes append-only eligibility usable. -/
@@ -298,7 +298,7 @@ theorem promoted_prefix_plus_tail :
       [[2], [1]] ++ [[4], [3]] ∧
       (replay.sink byKey).drop replay.base.toTable.length = [[3]] ∧
       (dedupKeep.sink byKey).drop dedupKeep.base.toTable.length = [[4], [3]] := by
-  decide
+  decide +kernel
 
 /-- Promoted commits never carry a non-positive net weight, and the flag is exactly the
 append-only eligibility predicate. -/
@@ -306,13 +306,13 @@ theorem promotion_shapes :
     [insertOnly, replay, dedupKeep, cancel, noop, emptyBatch, mixed, nullKeyUpdate,
       dupKeyBase].all (fun c =>
         (c.mode byKey == .append) == c.changes.all (·.weight > 0)) = true := by
-  decide
+  decide +kernel
 
 /-! ### Guards: real Optimizer.optimize + Execution.stream across every strategy -/
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 4, selectivity := fun _ => 1000 },
-    registry := (Registry.create []).get (by decide) }
+    registry := (Registry.create []).get (by decide +kernel) }
 
 private def checkCommit (strategy : Strategy) (c : Commit) (expected : Table) : Bool := Id.run do
   let req : OptimizationRequest :=

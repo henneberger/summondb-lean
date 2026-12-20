@@ -34,7 +34,7 @@ set_option maxHeartbeats 2000000 in
 theorem regression :
     input.validate sources = some [[.number], [.number], [.number]] ∧
     input.eval data = [[[2], [2], [5]], [[1], [.null], [2], [2], [5]], [[2], [2], [5]]] := by
-  decide
+  decide +kernel
 
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
   let some r := opt.optimize (request strategy enabled) | return false

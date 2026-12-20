@@ -38,13 +38,13 @@ private def rules := normalizationRules.filter (·.id == "scalar.normalize") ++
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+    registry := (Registry.create rules).get (by decide +kernel) }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered :
     ("scalar.normalize" ∈ standardRegistry.rules.map (·.id)) ∧
-    ("scalar.nonnull-simplify" ∈ standardRegistry.rules.map (·.id)) := by decide
+    ("scalar.nonnull-simplify" ∈ standardRegistry.rules.map (·.id)) := by decide +kernel
 
 /-! ### The production laws the missing rule would rest on -/
 
@@ -65,7 +65,7 @@ theorem filter_context_strip_eq (r : Row) :
       .neg (.isNull (.col 0)) ∧
     test (Pred.reduceFilter (.eq (.col 0) (.col 0))) r =
       test (.eq (.col 0) (.col 0)) r := by
-  refine ⟨by decide, Pred.reduceFilter_test _ r⟩
+  refine ⟨by decide +kernel, Pred.reduceFilter_test _ r⟩
 
 /-- Filter-context vs three-valued semantics: in `WHERE`, `¬ isNull a` and `a = a`
 agree on filter acceptance for every row, yet on a `NULL` row their three-valued
@@ -74,7 +74,7 @@ theorem filter_context_ne_and_not_false (r : Row) :
     test (Pred.neg (.isNull (.col 0))) r = test (.eq (.col 0) (.col 0)) r ∧
     Pred.eval [.null] (.eq (.col 0) (.col 0)) ≠
       Pred.eval [.null] (Pred.neg (.isNull (.col 0))) := by
-  refine ⟨Pred.selfEqToNotNull_test (.eq (.col 0) (.col 0)) r, by decide⟩
+  refine ⟨Pred.selfEqToNotNull_test (.eq (.col 0) (.col 0)) r, by decide +kernel⟩
 
 /-- Certified non-null context: with the column certified non-null, the *exact three-valued*
 simplification is available, and it is the `Value`-preserving form (not merely
@@ -83,7 +83,7 @@ theorem nonnull_strip_is_three_valued (r : Row) (hnn : Row.atCol r 0 ≠ .null) 
     Pred.eval r (Pred.simplifyNonNull [0] (.eq (.col 0) (.col 0))) =
         Pred.eval r (.eq (.col 0) (.col 0)) ∧
     Pred.simplifyNonNull [0] (.eq (.col 0) (.col 0)) = .const true := by
-  refine ⟨Pred.simplifyNonNull_eval [0] r (fun c hc => ?_) _, by decide⟩
+  refine ⟨Pred.simplifyNonNull_eval [0] r (fun c hc => ?_) _, by decide +kernel⟩
   simp only [List.mem_singleton] at hc
   subst hc
   exact hnn
@@ -91,7 +91,7 @@ theorem nonnull_strip_is_three_valued (r : Row) (hnn : Row.atCol r 0 ≠ .null) 
 /-- Near miss: without the non-null certificate the *same* rewrite is NOT performed. -/
 theorem nonnull_strip_near_miss :
     Pred.simplifyNonNull [] (.eq (.col 0) (.col 0)) = .eq (.col 0) (.col 0) ∧
-    Pred.simplifyNonNull [1] (.eq (.col 0) (.col 0)) = .eq (.col 0) (.col 0) := by decide
+    Pred.simplifyNonNull [1] (.eq (.col 0) (.col 0)) = .eq (.col 0) (.col 0) := by decide +kernel
 
 /-- The registered non-null pass is exact on a DAG with an explicit `IS NULL` guard, i.e.
 the `UNKNOWN`-rejecting filter the topic relies on is what establishes the certificate. -/
@@ -137,7 +137,7 @@ theorem regression :
     input.eval data = [expected, expected] ∧
     Pred.selfEqToNotNull (.eq (.col 0) (.col 0)) = .neg (.isNull (.col 0)) ∧
     Pred.simplifyNonNull [0] (.isNull (.col 0)) = .const false ∧
-    Pred.simplifyNonNull [1] (.isNull (.col 0)) = .isNull (.col 0) := by decide
+    Pred.simplifyNonNull [1] (.isNull (.col 0)) = .isNull (.col 0) := by decide +kernel
 
 #guard (input.validate sources) == some [[.number], [.number]]
 #guard (input.eval data) == [expected, expected]

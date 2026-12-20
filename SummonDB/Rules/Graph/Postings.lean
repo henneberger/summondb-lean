@@ -272,6 +272,18 @@ private theorem probe_eq (xs edges : Table) (hw : xs.all (fun x => x.length == 1
   intro b _
   exact (edgeTest v b).symm
 
+private def valuesArgs? : Node → Option (Schema × Table)
+  | .values s rows => some (s, rows)
+  | _ => none
+
+private theorem valuesArgs?_eq_some {n : Node} {s : Schema} {rows : Table}
+    (h : valuesArgs? n = some (s, rows)) : n = .values s rows := by
+  cases n with
+  | values s' rows' =>
+    simp only [valuesArgs?, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1, h.2]
+  | _ => cases h
+
 /-- Feed an ordered branch of bound IDs directly to a single outgoing-edge
 index. Parallel edges and repeated IDs both retain their multiplicity. -/
 def cartesianSeek : Expansion where
@@ -279,8 +291,8 @@ def cartesianSeek : Expansion where
     | .filter p i =>
       match prior g i with
       | .join .inner (.const true) l r =>
-        match prior g l, prior g r with
-        | .values sl xs, .values sr edges =>
+        match valuesArgs? (prior g l), valuesArgs? (prior g r) with
+        | some (sl, xs), some (sr, edges) =>
           if p == fromId && xs.all (fun x => x.length == 1) then
             .keep (.values (sl ++ sr) (probe xs edges))
           else .keep n
@@ -296,13 +308,15 @@ def cartesianSeek : Expansion where
       · next l r hi =>
         split
         · next sl xs sr edges hl hr =>
+          have hl' := valuesArgs?_eq_some hl
+          have hr' := valuesArgs?_eq_some hr
           split
           · next h =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
             simp only [Replacement.result, Replacement.keep, List.cons_append, List.nil_append,
               tables_cons, Node.exec, probe_eq xs edges h.2, h.1]
-            rw [← prior_exec db g i, hi, Node.exec, ← prior_exec db g l, hl,
-              ← prior_exec db g r, hr]
+            rw [← prior_exec db g i, hi, Node.exec, ← prior_exec db g l, hl',
+              ← prior_exec db g r, hr']
             simp [DAG.read, Node.exec, joinRows, List.filter_filter, test, Pred.eval, Truth.accept]
           · rfl
         · split

@@ -42,15 +42,33 @@ private theorem appendLeftDeep_sound (db : DB) (g : Graph) (acc : Graph) (ks : L
       read (tables db (acc ++ g)) 0 ++ (read (tables db g) k ++ ks.flatMap (read (tables db g)))
     rw [read_append db acc g k, List.append_assoc]
 
+private def isEmptyValues : Node → Bool
+  | .values _ [] => true
+  | _ => false
+
+private def unionAllArgs? : Node → Option (Nat × Nat)
+  | .union true a b => some (a, b)
+  | _ => none
+
+private theorem unionAllArgs?_eq_some {n : Node} {a b : Nat}
+    (h : unionAllArgs? n = some (a, b)) : n = .union true a b := by
+  cases n with
+  | union all x y =>
+    cases all with
+    | true => simp only [unionAllArgs?, Option.some.injEq, Prod.mk.injEq] at h; rw [h.1, h.2]
+    | false => cases h
+  | _ => cases h
+
 private def flattenUnionAll (g : Graph) (i j : Nat) : Replacement :=
   let original := Replacement.keep (.union true i j)
-  match prior g i, prior g j with
-  | .values _ [], _ => original
-  | _, .union true a b =>
-    match unionAllLeaves g 1 a ++ unionAllLeaves g 1 b with
-    | [] => original
-    | first :: rest => ⟨appendLeftDeep [.union true i first] rest, 0⟩
-  | _, _ => original
+  if isEmptyValues (prior g i) then original
+  else
+    match unionAllArgs? (prior g j) with
+    | some (a, b) =>
+      match unionAllLeaves g 1 a ++ unionAllLeaves g 1 b with
+      | [] => original
+      | first :: rest => ⟨appendLeftDeep [.union true i first] rest, 0⟩
+    | none => original
 
 private theorem flattenUnionAll_sound (db : DB) (g : Graph) (i j : Nat) :
     (flattenUnionAll g i j).result db g =
@@ -59,23 +77,27 @@ private theorem flattenUnionAll_sound (db : DB) (g : Graph) (i j : Nat) :
   dsimp only
   split
   · rfl
-  · next a b hj _ =>
-    cases hleaves : unionAllLeaves g 1 a ++ unionAllLeaves g 1 b with
-    | nil => rfl
-    | cons first rest =>
-      change read (tables db (appendLeftDeep [.union true i first] rest ++ g)) 0 =
-        read (tables db g) i ++ read (tables db g) j
-      rw [appendLeftDeep_sound]
-      change (read (tables db g) i ++ read (tables db g) first) ++
-          rest.flatMap (read (tables db g)) =
-        read (tables db g) i ++ read (tables db g) j
-      rw [List.append_assoc]
-      have hflat : read (tables db g) first ++ rest.flatMap (read (tables db g)) =
-          (first :: rest).flatMap (read (tables db g)) := rfl
-      rw [hflat, ← hleaves, List.flatMap_append,
-        unionAllLeaves_sound, unionAllLeaves_sound, ← prior_exec db g j, hj]
-      rfl
-  · rfl
+  · cases hu : unionAllArgs? (prior g j) with
+    | none => rfl
+    | some ab =>
+      rcases ab with ⟨a, b⟩
+      have hj := unionAllArgs?_eq_some hu
+      dsimp only
+      cases hleaves : unionAllLeaves g 1 a ++ unionAllLeaves g 1 b with
+      | nil => rfl
+      | cons first rest =>
+        change read (tables db (appendLeftDeep [.union true i first] rest ++ g)) 0 =
+          read (tables db g) i ++ read (tables db g) j
+        rw [appendLeftDeep_sound]
+        change (read (tables db g) i ++ read (tables db g) first) ++
+            rest.flatMap (read (tables db g)) =
+          read (tables db g) i ++ read (tables db g) j
+        rw [List.append_assoc]
+        have hflat : read (tables db g) first ++ rest.flatMap (read (tables db g)) =
+            (first :: rest).flatMap (read (tables db g)) := rfl
+        rw [hflat, ← hleaves, List.flatMap_append,
+          unionAllLeaves_sound, unionAllLeaves_sound, ← prior_exec db g j, hj]
+        rfl
 
 def flattenUnionAllRule : Expansion where
   apply g n := match n with

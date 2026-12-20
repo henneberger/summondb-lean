@@ -24,7 +24,7 @@ private def rules : List Rule := graphRules.filter (·.id == "graph.anchor")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
-    registry := (Registry.create rules).get (by decide) }
+    registry := (Registry.create rules).get (by decide +kernel) }
 
 private def sources : Schemas := fun _ => some [.number, .scalar .text]
 
@@ -72,12 +72,12 @@ private def expected99 : Table := []
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered :
-    "graph.anchor" ∈ graphRules.map (·.id) := by decide
+    "graph.anchor" ∈ graphRules.map (·.id) := by decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem registered_standard :
-    "graph.anchor" ∈ standardRegistry.rules.map (·.id) := by decide
+    "graph.anchor" ∈ standardRegistry.rules.map (·.id) := by decide +kernel
 
 set_option maxHeartbeats 2000000 in
 /-- All-database semantics: the registered rule's selected plan is equivalent to its input,
@@ -127,12 +127,12 @@ private def plainRoot (id : Cell) : MultiRoot :=
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
 theorem scanPlan_valid : (plainRoot 7).validate sources = some [[.number, .scalar .text]] := by
-  decide
+  decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
 theorem valuesPlan_valid : valuesRoot.validate sources = some [[.number, .scalar .text]] := by
-  decide
+  decide +kernel
 
 #guard (plainRoot 7).eval data == [expected7]
 #guard (plainRoot 1).eval data == [expected1]

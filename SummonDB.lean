@@ -1,7 +1,6 @@
 import SummonDB.Optimizer
 import SummonDB.IR
 import SummonDB.Statistics.Collection
-import SummonDB.Statistics.Propagation
 import SummonDB.Semantics.Predicates
 import SummonDB.Metadata.Properties
 import SummonDB.DAG.References

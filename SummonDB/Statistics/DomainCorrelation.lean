@@ -1,5 +1,4 @@
 import SummonDB.Statistics.Extended
-import SummonDB.Statistics.Propagation
 import SummonDB.Statistics.Relationships
 import SummonDB.Statistics.Profile
 
@@ -1189,51 +1188,6 @@ theorem collectExpressionDistribution_col_eq (t : Table) (col numBuckets mcvLimi
     collectColumnDistribution nonNullCount nonNullNDV collectFreqs nonNullCells nullCount
     lowerNum? upperNum?
   simp [hcells, hnums]
-
-/-- Compatibility with `Propagation.Expr.stats` on literal expressions over non-empty tables:
-collected NDV matches `(Expr.stats s src (.lit v)).distinct`. -/
-theorem collectExpressionDistribution_lit_ndv_compat
-    (s : Stats) (src : String) (t : Table) (hne : t ≠ []) (v : Cell)
-    (numBuckets mcvLimit epoch : Nat) :
-    some (collectExpressionDistribution t (.lit v) numBuckets mcvLimit epoch).dist.ndv =
-      (Expr.stats s src (.lit v)).distinct := by
-  unfold collectExpressionDistribution
-    collectColumnDistribution Expr.stats
-  dsimp only
-  rw [nonNullNDV_eq_dedup]
-  unfold nonNullCells columnCells
-  cases hv : v == .null
-  · have hne_null : v ≠ .null := by simpa using hv
-    have hmap :
-        (((t.map fun r => [Expr.eval r (.lit v)]).map fun r => Row.atCol r 0).filter (· != .null)) =
-        t.map fun _ => v := by
-      induction t with
-      | nil => simp
-      | cons r rs ih => simp [Expr.eval, Row.atCol, hne_null, ih]
-    rw [hmap]
-    cases t with
-    | nil => exact absurd rfl hne
-    | cons r rs =>
-      have hdedup : ((r :: rs).map fun _ => v).dedup = [v] := by
-        clear hne hmap
-        induction rs with
-        | nil => simp
-        | cons r2 rs2 ih' =>
-          have hmem : v ∈ v :: List.map (fun _ => v) rs2 := List.mem_cons_self ..
-          change (v :: (v :: List.map (fun _ => v) rs2)).dedup = [v]
-          rw [List.dedup_cons_of_mem hmem]
-          exact ih'
-      rw [hdedup]
-      simp
-  · have hnull : v = .null := by simpa using hv
-    subst hnull
-    have hmap :
-        (((t.map fun r => [Expr.eval r (.lit .null)]).map fun r => Row.atCol r 0).filter (· != .null)) = [] := by
-      induction t with
-      | nil => simp
-      | cons r rs ih => simp [Expr.eval, Row.atCol, ih]
-    rw [hmap]
-    simp
 
 /-!
 ## #21 Transform-Specific Distributions (`bucket`, `trunc`, `extract`, `hash`)

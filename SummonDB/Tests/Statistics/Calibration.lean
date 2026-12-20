@@ -369,4 +369,17 @@ private def advFb := FeedbackStore.empty.record "skewed" (.eq (.col 0) (.lit 1))
 private def advProv := { provider with feedback := advFb }
 #guard (advProv.filterInterval "skewed" (.eq (.col 0) (.lit 1))) == CardInterval.exact 15
 
+private def joinInput : PlanStats :=
+  { rows := 100000, origins := some [some ("s",0), some ("s",1)] }
+private def joinStats : Stats :=
+  { rows := fun _ => 100000, columns := fun _ _ =>
+      { distinct := some 100000, lower := some 0, upper := some 100000 } }
+private def mixedJoin : Pred := .and (.gt (.lit 25000) (.col 3)) (.eq (.col 2) (.col 0))
+#guard provider.joinRows? joinStats joinInput joinInput .inner mixedJoin == some 25000
+#guard provider.joinRows? joinStats joinInput joinInput .anti mixedJoin == some 75000
+
+-- A tenfold increase in pair multiplicity must not erase the anti side.
+#guard provider.joinRows? joinStats joinInput { joinInput with rows := 1000000 }
+  .anti mixedJoin == some 75000
+
 end SummonDB.Tests.Statistics.Calibration

@@ -75,7 +75,7 @@ theorem footer_certificate :
     seg3.checkCountsAt 0 = true ∧
     -- NULL-bearing segment: bounds are `[NULL]`, hasNull, 1 row, 1 NULL.
     seg2.zones = [(0, { bounds := none, hasNull := true,
-                        rowCount := 1, nullCount := 1 })] := by decide
+                        rowCount := 1, nullCount := 1 })] := by decide +kernel
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
@@ -107,7 +107,7 @@ theorem metadata_fold :
     concatSegments segs = [[1], [4], [.null]] ∧
     (concatSegments staleSegs).length = 5 ∧
     (concatSegments segs).countP (fun r => Row.atCol r 0 == .null) = 1 ∧
-    (concatSegments segs).countP (fun r => Row.atCol r 0 != .null) = 2 := by decide
+    (concatSegments segs).countP (fun r => Row.atCol r 0 != .null) = 2 := by decide +kernel
 
 /-- No column data page is read: the metadata fold depends only on the footers, so
 replacing every segment's rows with `[]` leaves all three folds unchanged. -/
@@ -150,7 +150,7 @@ private def provider : CountsProvider :=
         some ⟨segs, h, fun s hs => by
           subst hc
           have : s = seg1 ∨ s = seg2 ∨ s = seg3 := by simpa [segs] using hs
-          rcases this with rfl | rfl | rfl <;> exact (Segment.checkCountsAt_iff _ _).1 (by decide)⟩
+          rcases this with rfl | rfl | rfl <;> exact (Segment.checkCountsAt_iff _ _).1 (by decide +kernel)⟩
       else none
     else none
 
@@ -218,6 +218,6 @@ private def request (strategy : Strategy) : OptimizationRequest :=
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem no_metadata_rule :
-    "col.metadata-agg" ∉ rules.map (·.id) := by decide
+    "col.metadata-agg" ∉ rules.map (·.id) := by decide +kernel
 
 end SummonDB.Tests.Coverage.ColMetadataAgg

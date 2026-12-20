@@ -2183,79 +2183,81 @@ def ColumnCorrelation.Holds (corr : ColumnCorrelation) (rows : Table) : Prop :=
   | .transform c1 c2 t =>
     ∀ r ∈ rows, Row.atCol r c2 = t.eval (Row.atCol r c1)
 
+private def ColumnCorrelation.inferPredLeaf (corr : ColumnCorrelation) (p : Pred) : Pred :=
+  match corr with
+  | .transform c1 c2 t => inferTransformedPred t c1 c2 p
+  | .le c1 c2 =>
+    match p with
+    | .gt (.col c) (.lit v) => if c == c1 then .gt (.col c2) (.lit v) else .const true
+    | .gt (.lit v) (.col c) => if c == c2 then .gt (.lit v) (.col c1) else .const true
+    | _ =>
+      match p.eqLit? with
+      | some (.col c, v) =>
+        if v == .null then .const true
+        else if c == c1 then .neg (.gt (.lit v) (.col c2))
+        else if c == c2 then .neg (.gt (.col c1) (.lit v))
+        else .const true
+      | _ => .const true
+  | .lt c1 c2 =>
+    match p with
+    | .gt (.col c) (.lit v) => if c == c1 then .gt (.col c2) (.lit v) else .const true
+    | .gt (.lit v) (.col c) => if c == c2 then .gt (.lit v) (.col c1) else .const true
+    | _ =>
+      match p.eqLit? with
+      | some (.col c, v) =>
+        if v == .null then .const true
+        else if c == c1 then .gt (.col c2) (.lit v)
+        else if c == c2 then .gt (.lit v) (.col c1)
+        else .const true
+      | _ => .const true
+  | .eq c1 c2 =>
+    match p with
+    | .gt (.col c) (.lit v) =>
+      if c == c1 then .gt (.col c2) (.lit v)
+      else if c == c2 then .gt (.col c1) (.lit v)
+      else .const true
+    | .gt (.lit v) (.col c) =>
+      if c == c1 then .gt (.lit v) (.col c2)
+      else if c == c2 then .gt (.lit v) (.col c1)
+      else .const true
+    | .isNull (.col c) =>
+      if c == c1 then .isNull (.col c2)
+      else if c == c2 then .isNull (.col c1)
+      else .const true
+    | _ =>
+      match p.eqLit? with
+      | some (.col c, v) =>
+        if c == c1 then .notDistinct (.col c2) (.lit v)
+        else if c == c2 then .notDistinct (.col c1) (.lit v)
+        else .const true
+      | _ => .const true
+  | .offsetBounds c1 c2 lo hi =>
+    match p with
+    | .gt (.col c) (.lit (.scalar (.num v))) =>
+      if c == c1 then .gt (.col c2) (.lit (.num (v + lo)))
+      else if c == c2 then .gt (.col c1) (.lit (.num (v - hi)))
+      else .const true
+    | .gt (.lit (.scalar (.num v))) (.col c) =>
+      if c == c2 then .gt (.lit (.num (v - lo))) (.col c1)
+      else if c == c1 then .gt (.lit (.num (v + hi))) (.col c2)
+      else .const true
+    | _ =>
+      match p.eqLit? with
+      | some (.col c, .scalar (.num v)) =>
+        if c == c1 then
+          .and (.neg (.gt (.lit (.num (v + lo))) (.col c2)))
+               (.neg (.gt (.col c2) (.lit (.num (v + hi)))))
+        else if c == c2 then
+          .and (.neg (.gt (.lit (.num (v - hi))) (.col c1)))
+               (.neg (.gt (.col c1) (.lit (.num (v - lo)))))
+        else .const true
+      | _ => .const true
+
 /-- Derive a cross-column pruning predicate from a `ColumnCorrelation` and query predicate `p`. -/
 def ColumnCorrelation.inferPred (corr : ColumnCorrelation) : Pred → Pred
   | .and a b => .and (corr.inferPred a) (corr.inferPred b)
   | .or a b => .or (corr.inferPred a) (corr.inferPred b)
-  | p =>
-    match corr with
-    | .transform c1 c2 t => inferTransformedPred t c1 c2 p
-    | .le c1 c2 =>
-      match p with
-      | .gt (.col c) (.lit v) => if c == c1 then .gt (.col c2) (.lit v) else .const true
-      | .gt (.lit v) (.col c) => if c == c2 then .gt (.lit v) (.col c1) else .const true
-      | _ =>
-        match p.eqLit? with
-        | some (.col c, v) =>
-          if v == .null then .const true
-          else if c == c1 then .neg (.gt (.lit v) (.col c2))
-          else if c == c2 then .neg (.gt (.col c1) (.lit v))
-          else .const true
-        | _ => .const true
-    | .lt c1 c2 =>
-      match p with
-      | .gt (.col c) (.lit v) => if c == c1 then .gt (.col c2) (.lit v) else .const true
-      | .gt (.lit v) (.col c) => if c == c2 then .gt (.lit v) (.col c1) else .const true
-      | _ =>
-        match p.eqLit? with
-        | some (.col c, v) =>
-          if v == .null then .const true
-          else if c == c1 then .gt (.col c2) (.lit v)
-          else if c == c2 then .gt (.lit v) (.col c1)
-          else .const true
-        | _ => .const true
-    | .eq c1 c2 =>
-      match p with
-      | .gt (.col c) (.lit v) =>
-        if c == c1 then .gt (.col c2) (.lit v)
-        else if c == c2 then .gt (.col c1) (.lit v)
-        else .const true
-      | .gt (.lit v) (.col c) =>
-        if c == c1 then .gt (.lit v) (.col c2)
-        else if c == c2 then .gt (.lit v) (.col c1)
-        else .const true
-      | .isNull (.col c) =>
-        if c == c1 then .isNull (.col c2)
-        else if c == c2 then .isNull (.col c1)
-        else .const true
-      | _ =>
-        match p.eqLit? with
-        | some (.col c, v) =>
-          if c == c1 then .notDistinct (.col c2) (.lit v)
-          else if c == c2 then .notDistinct (.col c1) (.lit v)
-          else .const true
-        | _ => .const true
-    | .offsetBounds c1 c2 lo hi =>
-      match p with
-      | .gt (.col c) (.lit (.scalar (.num v))) =>
-        if c == c1 then .gt (.col c2) (.lit (.num (v + lo)))
-        else if c == c2 then .gt (.col c1) (.lit (.num (v - hi)))
-        else .const true
-      | .gt (.lit (.scalar (.num v))) (.col c) =>
-        if c == c2 then .gt (.lit (.num (v - lo))) (.col c1)
-        else if c == c1 then .gt (.lit (.num (v + hi))) (.col c2)
-        else .const true
-      | _ =>
-        match p.eqLit? with
-        | some (.col c, .scalar (.num v)) =>
-          if c == c1 then
-            .and (.neg (.gt (.lit (.num (v + lo))) (.col c2)))
-                 (.neg (.gt (.col c2) (.lit (.num (v + hi)))))
-          else if c == c2 then
-            .and (.neg (.gt (.lit (.num (v - hi))) (.col c1)))
-                 (.neg (.gt (.col c1) (.lit (.num (v - lo)))))
-          else .const true
-        | _ => .const true
+  | p => corr.inferPredLeaf p
 
 private theorem inferEqLit_le_sound {c1 c2 : Nat} {p : Pred} {r : Row}
     (hle : cellLe (Row.atCol r c1) (Row.atCol r c2) = true)
@@ -2450,7 +2452,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | col c =>
         cases b with
         | lit v =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases hc : c = c1
           · subst hc; simp only [beq_self_eq_true, ↓reduceIte]
             exact test_gt_of_cellGt (cellGt_of_cellLe_of_cellGt hle hgt)
@@ -2459,7 +2461,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | lit v =>
         cases b with
         | col c =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases hc : c = c2
           · subst hc; simp only [beq_self_eq_true, ↓reduceIte]
             exact test_gt_of_cellGt (cellGt_of_cellGt_of_cellLe hgt hle)
@@ -2473,7 +2475,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | col c =>
         cases b with
         | lit v =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases hc : c = c1
           · subst hc; simp only [beq_self_eq_true, ↓reduceIte]
             exact test_gt_of_cellGt (cellGt_trans' hlt hgt)
@@ -2482,7 +2484,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | lit v =>
         cases b with
         | col c =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases hc : c = c2
           · subst hc; simp only [beq_self_eq_true, ↓reduceIte]
             exact test_gt_of_cellGt (cellGt_trans' hgt hlt)
@@ -2496,7 +2498,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | col c =>
         cases b with
         | lit v =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases h1 : c = c1
           · subst h1; simp only [beq_self_eq_true, ↓reduceIte]
             apply test_gt_of_cellGt; simp only [Expr.eval, ← heqc]; exact hgt
@@ -2509,7 +2511,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       | lit v =>
         cases b with
         | col c =>
-          simp only [ColumnCorrelation.inferPred]
+          simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
           by_cases h1 : c = c1
           · subst h1; simp only [beq_self_eq_true, ↓reduceIte]
             apply test_gt_of_cellGt; simp only [Expr.eval, ← heqc]; exact hgt
@@ -2531,7 +2533,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
           | scalar av =>
             cases av with
             | num qv =>
-              simp only [ColumnCorrelation.inferPred]
+              simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
               by_cases h1 : c = c1
               · subst h1; simp only [beq_self_eq_true, ↓reduceIte]
                 apply test_gt_of_cellGt
@@ -2558,7 +2560,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
           | scalar av =>
             cases av with
             | num qv =>
-              simp only [ColumnCorrelation.inferPred]
+              simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
               by_cases h2 : c = c2
               · subst h2; simp only [beq_self_eq_true, ↓reduceIte]
                 apply test_gt_of_cellGt
@@ -2581,9 +2583,9 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
           cases v with
           | scalar av =>
             cases av with
-            | num _ => simp [ColumnCorrelation.inferPred, Pred.eqLit?]; rfl
-            | _ => simp [ColumnCorrelation.inferPred, Pred.eqLit?]; rfl
-          | _ => simp [ColumnCorrelation.inferPred, Pred.eqLit?]; rfl
+            | num _ => simp [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf, Pred.eqLit?]; rfl
+            | _ => simp [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf, Pred.eqLit?]; rfl
+          | _ => simp [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf, Pred.eqLit?]; rfl
       | _ => exact inferEqLit_offset_sound h1eq h2eq hlo hhi hp
   | isNull e =>
     cases corr with
@@ -2595,7 +2597,7 @@ private theorem inferAtom_corr_sound (corr : ColumnCorrelation) (p : Pred) (r : 
       have heqc := hcorr r (List.mem_cons_self ..)
       cases e with
       | col c =>
-        simp only [ColumnCorrelation.inferPred]
+        simp only [ColumnCorrelation.inferPred, ColumnCorrelation.inferPredLeaf]
         have hnull : Row.atCol r c = .null := by
           have hp' := (testTrue_iff _ r).mp hp
           rw [Pred.eval] at hp'

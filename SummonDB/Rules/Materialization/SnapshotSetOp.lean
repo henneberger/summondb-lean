@@ -244,6 +244,19 @@ theorem snapshotSimplify_validate (sources : Schemas) (g : Graph) (s : Schema)
 
 /-! ## 2. Set-Operation Idempotence, Empty Elimination & Flattening (`merge.setop-flatten`) -/
 
+private def unionDistinctArgs? : Node → Option (Nat × Nat)
+  | .union false a b => some (a, b)
+  | _ => none
+
+private theorem unionDistinctArgs?_eq_some {n : Node} {a b : Nat}
+    (h : unionDistinctArgs? n = some (a, b)) : n = .union false a b := by
+  cases n with
+  | union all x y =>
+    cases all with
+    | false => simp only [unionDistinctArgs?, Option.some.injEq, Prod.mk.injEq] at h; rw [h.1, h.2]
+    | true => cases h
+  | _ => cases h
+
 /-- Certified set-operation simplification and flattening:
     - `intersect true i i` → `.bypass i`
     - `intersect false i i` / `union false i i` → `.bypass i` when `i` is `Nodup`
@@ -276,14 +289,12 @@ def setOpReuseRule : Expansion where
       else if fj.1.isEmpty && (all || fi.2) then .bypass i
       else if !all && i == j && fi.2 then .bypass i
       else if !all then
-        match prior g i with
-        | .union false a b =>
+        match unionDistinctArgs? (prior g i), unionDistinctArgs? (prior g j) with
+        | some (a, b), _ =>
           { nodes := [.union false 0 (j + 1), .union true a b], output := 0 }
-        | _ =>
-          match prior g j with
-          | .union false a b =>
-            { nodes := [.union false (i + 1) 0, .union true a b], output := 0 }
-          | _ => .keep n
+        | none, some (a, b) =>
+          { nodes := [.union false (i + 1) 0, .union true a b], output := 0 }
+        | none, none => .keep n
       else .keep n
     | _ => .keep n
   sound := by
@@ -378,53 +389,32 @@ def setOpReuseRule : Expansion where
             · next _ _ _ hnotall =>
               have hf : all = false := by cases all <;> simp_all
               subst hf
-              cases hpi : prior g i with
-              | union uall a b =>
-                cases uall with
-                | false =>
-                  simp only [hpi]
-                  have hi_eq : DAG.read (tables db g) i =
-                      (DAG.read (tables db g) a ++ DAG.read (tables db g) b).eraseDups := by
-                    rw [← prior_exec db g i, hpi]
+              cases hui : unionDistinctArgs? (prior g i) with
+              | some ab =>
+                rcases ab with ⟨a, b⟩
+                have hpi := unionDistinctArgs?_eq_some hui
+                have hi_eq : DAG.read (tables db g) i =
+                    (DAG.read (tables db g) a ++ DAG.read (tables db g) b).eraseDups := by
+                  rw [← prior_exec db g i, hpi]
+                  rfl
+                change ((DAG.read (tables db g) a ++ DAG.read (tables db g) b) ++
+                    DAG.read (tables db g) j).eraseDups =
+                  (DAG.read (tables db g) i ++ DAG.read (tables db g) j).eraseDups
+                rw [hi_eq, Rules.Recursion.eraseDups_append_left]
+              | none =>
+                cases huj : unionDistinctArgs? (prior g j) with
+                | some ab =>
+                  rcases ab with ⟨a2, b2⟩
+                  have hpj := unionDistinctArgs?_eq_some huj
+                  have hj_eq : DAG.read (tables db g) j =
+                      (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2).eraseDups := by
+                    rw [← prior_exec db g j, hpj]
                     rfl
-                  change ((DAG.read (tables db g) a ++ DAG.read (tables db g) b) ++
-                      DAG.read (tables db g) j).eraseDups =
+                  change (DAG.read (tables db g) i ++
+                      (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2)).eraseDups =
                     (DAG.read (tables db g) i ++ DAG.read (tables db g) j).eraseDups
-                  rw [hi_eq, Rules.Recursion.eraseDups_append_left]
-                | true =>
-                  simp only [hpi]
-                  cases hpj : prior g j with
-                  | union uall2 a2 b2 =>
-                    cases uall2 with
-                    | false =>
-                      simp only [hpj]
-                      have hj_eq : DAG.read (tables db g) j =
-                          (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2).eraseDups := by
-                        rw [← prior_exec db g j, hpj]
-                        rfl
-                      change (DAG.read (tables db g) i ++
-                          (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2)).eraseDups =
-                        (DAG.read (tables db g) i ++ DAG.read (tables db g) j).eraseDups
-                      rw [hj_eq, Rules.Recursion.eraseDups_append_right]
-                    | true => simp only [hpj]; rfl
-                  | _ => simp only [hpj]; rfl
-              | _ =>
-                simp only [hpi]
-                cases hpj : prior g j with
-                | union uall2 a2 b2 =>
-                  cases uall2 with
-                  | false =>
-                    simp only [hpj]
-                    have hj_eq : DAG.read (tables db g) j =
-                        (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2).eraseDups := by
-                      rw [← prior_exec db g j, hpj]
-                      rfl
-                    change (DAG.read (tables db g) i ++
-                        (DAG.read (tables db g) a2 ++ DAG.read (tables db g) b2)).eraseDups =
-                      (DAG.read (tables db g) i ++ DAG.read (tables db g) j).eraseDups
-                    rw [hj_eq, Rules.Recursion.eraseDups_append_right]
-                  | true => simp only [hpj]; rfl
-                | _ => simp only [hpj]; rfl
+                  rw [hj_eq, Rules.Recursion.eraseDups_append_right]
+                | none => rfl
             · rfl
     | _ => rfl
 
@@ -579,28 +569,16 @@ theorem setOpReuse_typed : setOpReuseRule.Typed := by
         · split
           · next _ _ _ hnotall =>
             have hf : all = false := by cases all <;> simp_all
-            cases hpi : prior g i with
-            | union uall a b =>
-              cases uall with
-              | false =>
-                simp only [hpi]
-                exact hflatLeft a b hf hpi
-              | true =>
-                simp only [hpi]
-                cases hpj : prior g j with
-                | union uall2 a2 b2 =>
-                  cases uall2 with
-                  | false => simp only [hpj]; exact hflatRight a2 b2 hf hpj
-                  | true => simp only [hpj]; exact Replacement.keep_typed _ _ _ hv hs
-                | _ => simp only [hpj]; exact Replacement.keep_typed _ _ _ hv hs
-            | _ =>
-              simp only [hpi]
-              cases hpj : prior g j with
-              | union uall2 a2 b2 =>
-                cases uall2 with
-                | false => simp only [hpj]; exact hflatRight a2 b2 hf hpj
-                | true => simp only [hpj]; exact Replacement.keep_typed _ _ _ hv hs
-              | _ => simp only [hpj]; exact Replacement.keep_typed _ _ _ hv hs
+            cases hui : unionDistinctArgs? (prior g i) with
+            | some ab =>
+              rcases ab with ⟨a, b⟩
+              exact hflatLeft a b hf (unionDistinctArgs?_eq_some hui)
+            | none =>
+              cases huj : unionDistinctArgs? (prior g j) with
+              | some ab =>
+                rcases ab with ⟨a2, b2⟩
+                exact hflatRight a2 b2 hf (unionDistinctArgs?_eq_some huj)
+              | none => exact Replacement.keep_typed _ _ _ hv hs
           · exact Replacement.keep_typed _ _ _ hv hs
   | _ => exact Replacement.keep_typed _ _ _ hv hs
 

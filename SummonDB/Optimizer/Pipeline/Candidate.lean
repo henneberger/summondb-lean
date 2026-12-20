@@ -1,6 +1,9 @@
 import SummonDB.Search.Memo.Key
-import SummonDB.Optimizer.Request.Core
+import SummonDB.Optimizer.Request.Types
+import SummonDB.Optimizer.Objective
+import SummonDB.Physical.Availability
 import SummonDB.Search.Exploration.Alternatives
+import SummonDB.Rewrite.Scheduling.HEP
 
 namespace SummonDB.Optimizer
 open DAG
@@ -9,8 +12,9 @@ structure Candidate (o : Optimizer) (q : OptimizationRequest) (input : Certified
   logical : Alternative input
   policy : Physical.Policy
   estimates : Physical.Estimates o.stats o.weights o.sizing logical.output.dag
-  eligible : List (Nat × Nat)
-  eligible_eq : eligible = estimates.eligible q.maxBuildRows logical.output.analysis
+  eligible : List (Nat × Physical.Decision)
+  eligible_eq : eligible = estimates.availableDecisions logical.output.analysis
+    q.maxBuildRows q.access q.streamAggregates
   resources : Cost.ResourceVector
   resources_eq : resources = o.adjustResources logical.output.dag policy
     (o.withUpdates logical.output.dag policy estimates (estimates.resources policy))
@@ -48,7 +52,8 @@ def prepare (o : Optimizer) (q : OptimizationRequest) {p : CertifiedPlan q.sourc
     (a : Alternative p) (e : Physical.Estimates o.stats o.weights o.sizing a.output.dag) :
     Candidate o q p :=
   let rs := o.adjustResources a.output.dag default (o.withUpdates a.output.dag default e (e.resources default))
-  ⟨a, default, e, e.eligible q.maxBuildRows a.output.analysis, rfl, rs, rfl, o.prices.price rs, rfl⟩
+  ⟨a, default, e, e.availableDecisions a.output.analysis q.maxBuildRows q.access q.streamAggregates,
+    rfl, rs, rfl, o.prices.price rs, rfl⟩
 
 def initial (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sources) :=
   prepare o q (Alternative.identity p) (.build _ _ _ p.dag)
@@ -63,16 +68,14 @@ def implement (x : Candidate o q input) (p : Physical.Policy) : Candidate o q in
   {x with policy := p, resources := rs, resources_eq := rfl, price := o.prices.price rs, price_eq := rfl}
 
 def physical (i : Nat) (x : Candidate o q input) :=
-  (Physical.extend x.eligible q.maxBuildRows i x.policy).map x.implement
+  (Physical.extExtend x.eligible q.maxBuildRows i x.policy).map x.implement
 
 def logicalStep (r : Rule) (x : Candidate o q input) :=
   (r.follow x.logical).map x.rewrite
 
-private def physicalDepth (q : OptimizationRequest) : Nat :=
-  q.physicalDepth.getD (q.plan.graph.countP fun
-    | .join k .. | .correlate k .. => Physical.supportsEquiHash k
-    | .filter (.or ..) _ => true
-    | _ => false)
+def physicalDepth (q : OptimizationRequest) : Nat :=
+  q.physicalDepth.getD (Physical.maxPhysicalDecisions q.plan +
+    q.plan.graph.countP fun | .correlate .. => true | _ => false)
 
 /-- Recheck structural identity, schema and current physical eligibility before
     installing a cached policy. No hash or statistics equality is assumed. -/
@@ -81,13 +84,13 @@ private def restore (x : Candidate o q input) (entry : PreparedPlan) :
   guard (entry.disabled == q.disabled && entry.rules == o.registry.rules.map (·.id))
   if h : entry.input = input.dag then
     let a ← if he : entry.output = input.dag then some (Alternative.identity input)
-      else Alternative.certify input entry.output (by rw [← h]; exact entry.sound)
+      else Alternative.certifyBag input entry.output (by rw [← h]; exact entry.sound)
     guard (q.requirements.allows a.output.dag)
     let y := x.rewrite a
     let policy := entry.policy
     if policy = default then return y
     guard (policy.maxBuildRows == q.maxBuildRows)
-    guard (decide (policy.hashJoins.Sublist (y.eligible.take (physicalDepth q))))
+    guard (decide (policy.decisions.Sublist (y.eligible.take (physicalDepth q))))
     return y.implement policy
   else none
 

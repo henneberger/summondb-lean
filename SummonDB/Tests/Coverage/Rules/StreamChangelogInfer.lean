@@ -224,7 +224,7 @@ theorem regression :
     (replayTwice.sink byKey == [[2], [1], [3], [3]]) &&
     -- empty commit: vacuously insert-only, changelog is the empty base
     (emptyCommit.mode byKey == .append) &&
-    (emptyCommit.sink byKey == []) = true := by decide
+    (emptyCommit.sink byKey == []) = true := by decide +kernel
 
 /-! ### Guards: optimizer identity over the real streaming changelog plan -/
 

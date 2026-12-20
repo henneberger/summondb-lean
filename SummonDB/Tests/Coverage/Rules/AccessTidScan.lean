@@ -90,7 +90,7 @@ theorem selected_positions :
     index.gather pointIds = expectedPointRows ∧
     index.gather rangeIds = expectedRangeRows ∧
     index.gather [0] = [[0, 0]] ∧ index.gather [6] = [[0, 4]] := by
-  decide
+  decide +kernel
 
 /-- **Out-of-range identifiers.** A physical position at or past the end of the heap
 never errors and never yields a neighbouring row — it fetches the empty row, so an
@@ -100,7 +100,7 @@ theorem gather_out_of_range :
     index.gather [7] = [[]] ∧ index.gather [8] = [[]] ∧
     index.gather [100] = [[]] ∧ index.gather [6, 7] = [[0, 4], []] ∧
     index.gather [6] = [[0, 4]] := by
-  decide
+  decide +kernel
 
 /-- **NULLs, duplicates and near misses.** The NULL row occupies a real position and is
 reachable by identifier, yet no restriction's position list mentions it; the duplicated
@@ -115,7 +115,7 @@ theorem null_duplicates_and_near_misses :
       (bitmapOfPred rangePred heap)[i]! == false) ∧
     bitmapRowIds (bitmapOfPred absentPred heap) = [] ∧
     outOfRange.all (fun i => index.gather [i] == [[]]) := by
-  decide
+  decide +kernel
 
 /-- **Empty data.** An empty heap has no physical positions, and gathering an empty
 position list yields no rows. -/
@@ -123,7 +123,7 @@ theorem empty_heap :
     bitmapRowIds (bitmapOfPred pointPred ([] : Table)) = [] ∧
     bitmapRowIds (bitmapOfPred rangePred ([] : Table)) = [] ∧
     index.gather ([] : List Nat) = [] := by
-  decide
+  decide +kernel
 
 /-- **Shared consumers and repeated roots.** Two consumers of the same heap observe the
 same physical positions, a repeated root keeps its count and order, and the fetched
@@ -135,7 +135,7 @@ theorem shared_consumers :
     [index.gather pointIds, index.gather rangeIds].map List.length = [2, 3] ∧
     index.gather pointIds == heap.filter (test pointPred) ∧
     index.gather rangeIds == heap.filter (test rangePred) := by
-  decide
+  decide +kernel
 
 /-! ## Regression: one executable check over the explicit expectations -/
 
@@ -154,7 +154,7 @@ private def contract : Bool :=
   index.gather rangeIds == heap.filter (test rangePred)
 
 /-- The regression is backed by a proved statement rather than a lone computation. -/
-theorem contract_holds : contract = true := by decide
+theorem contract_holds : contract = true := by decide +kernel
 
 #guard contract
 

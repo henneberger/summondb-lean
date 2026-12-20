@@ -37,7 +37,7 @@ private def scopeId : String := "col.synthetic-source"
 set_option maxRecDepth 8192 in
 theorem notRegistered :
     ¬ (scopeId ∈ standardRegistry.rules.map (·.id)) := by
-  decide
+  decide +kernel
 
 /- Near misses: the two storage rules that *are* registered, plus the empty
 filter for the column-family ids. -/
@@ -47,7 +47,7 @@ theorem productionRegistry :
     ("storage.calc-prewhere-order" ∈ standardRegistry.rules.map (·.id)) ∧
     (standardRegistry.rules.filter (·.id == scopeId)).isEmpty = true ∧
     ¬ ("col.blockloader-expr-pushdown" ∈ standardRegistry.rules.map (·.id)) := by
-  decide
+  decide +kernel
 
 /-! ### The narrow three-field log projection (`ts`, `host`, `status_code`) -/
 
@@ -265,7 +265,7 @@ theorem regression :
       [[.num 1702, .null, .null]] ∧
     unaligned.check = false ∧
     (lateMatSegmentChecked unaligned (.const true) full).2.fallbacks = 1 := by
-  decide
+  decide +kernel
 
 /-- Narrow projection: the returned rows are exactly the two requested fields of
 the reconstructed documents, i.e. `_source` elision changes neither width nor
@@ -275,6 +275,6 @@ theorem narrow_only :
       expectedNarrow ∧
     (project narrow ((ColumnarBatch.ofRows narrowData width).toRows.headD [])) =
       expectedNarrow.headD [] := by
-  decide
+  decide +kernel
 
 end SummonDB.Tests.Coverage.ColSyntheticSource

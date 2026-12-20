@@ -40,7 +40,7 @@ theorem offer_mem_generate {r : Rule} {s : Schemas} {p : CertifiedPlan s} {a : A
   · cases h
 
 theorem offer_preserves {r : Rule} {s : Schemas} {p : CertifiedPlan s} {a : Alternative p}
-    (_ : a ∈ r.offer p) : a.output.dag.Equivalent p.dag :=
+    (_ : a ∈ r.offer p) : Refines (fun _ => True) .bag a.output.dag p.dag :=
   a.preserves
 
 theorem offer_schemas {r : Rule} {s : Schemas} {p : CertifiedPlan s} {a : Alternative p}
@@ -85,6 +85,18 @@ def ofExpansion (d : RuleDescriptor) (e : Expansion) : Rule where
     let ids := matchingIds p.dag.graph d.accepts
     if ids.length ≤ 1 then all.toList else
       all.toList ++ ids.filterMap fun i => Alternative.fromPass p (e.toPass d.id (some i))
+
+def ofBagPass (d : RuleDescriptor) (make : Schemas → BagPass) : Rule where
+  toRuleDescriptor := d
+  generate {s} p := (Alternative.fromBagPass p (make s)).toList
+
+def ofBagExpansion (d : RuleDescriptor) (e : BagExpansion) : Rule where
+  toRuleDescriptor := d
+  generate p :=
+    let all := Alternative.fromBagPass p (e.toBagPass d.id)
+    let ids := matchingIds p.dag.graph d.accepts
+    if ids.length ≤ 1 then all.toList else
+      all.toList ++ ids.filterMap fun i => Alternative.fromBagPass p (e.toBagPass d.id (some i))
 
 private theorem option_toList_length_le_one {α : Type} (o : Option α) : o.toList.length ≤ 1 := by
   cases o <;> simp

@@ -16,12 +16,19 @@ inductive Builtin where
   | inArray
   | dateBucket (span : Nat)
   | squaredDistance
+  | charLength
+  | mapChars (mapping : Array (Char × Char))
+  | like | year | divide | subtract
+  | equals | boolOr | boolAnd | boolNot
+  | guardNum (onTrue : Bool)
+  | slice (start length : Nat)
   deriving Repr, DecidableEq, Hashable
 
 def Builtin.result : Builtin → DataType
   | .coalesce t | .choose t _ | .lookup t _ | .cast t | .parameter t _ => t
+  | .mapChars _ | .slice .. => .scalar .text
   | .field _ k => .scalar k
-  | .isTrue | .startsWith | .inArray => .scalar .boolean
-  | .affine .. | .decimalAdd _ | .squaredDistance | .dateBucket _ => .number
+  | .like | .equals | .boolOr | .boolAnd | .boolNot | .isTrue | .startsWith | .inArray => .scalar .boolean
+  | .year | .divide | .subtract | .guardNum _ | .affine .. | .decimalAdd _ | .squaredDistance | .dateBucket _ | .charLength => .number
 
 end SummonDB

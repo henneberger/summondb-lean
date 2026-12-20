@@ -40,10 +40,32 @@ def joinDistributeRule : Expansion where
       · rfl
     | _ => rfl
 
+private inductive DisjointBranch
+  | vals (s : Schema) (rows : Table)
+  | filt (p : Pred) (a : Nat)
+  | other
+
+private def classifyDisjoint : Node → DisjointBranch
+  | .values s rows => .vals s rows
+  | .filter p a => .filt p a
+  | _ => .other
+
+private theorem classifyDisjoint_vals {n : Node} {s : Schema} {rows : Table}
+    (h : classifyDisjoint n = .vals s rows) : n = .values s rows := by
+  cases n with
+  | values _ _ => cases h; rfl
+  | _ => cases h
+
+private theorem classifyDisjoint_filt {n : Node} {p : Pred} {a : Nat}
+    (h : classifyDisjoint n = .filt p a) : n = .filter p a := by
+  cases n with
+  | filter _ _ => cases h; rfl
+  | _ => cases h
+
 private def disjointBranches (g : Graph) (i j : Nat) : Bool :=
-  match prior g i, prior g j with
-  | .values _ a, .values _ b => (a ++ b).eraseDups == a ++ b
-  | .filter p _, .filter q _ =>
+  match classifyDisjoint (prior g i), classifyDisjoint (prior g j) with
+  | .vals _ a, .vals _ b => (a ++ b).eraseDups == a ++ b
+  | .filt p _, .filt q _ =>
     (q == .neg p || p == .neg q) &&
       read (tabulate nodupTableProperty.derive g) i &&
       read (tabulate nodupTableProperty.derive g) j
@@ -56,14 +78,16 @@ theorem disjointBranches_sound (db : DB) (g : Graph) (i j : Nat)
   unfold disjointBranches at h
   split at h
   · next _ a _ b hi hj =>
-      rw [← prior_exec db g i, ← prior_exec db g j, hi, hj]
+      rw [← prior_exec db g i, ← prior_exec db g j,
+        classifyDisjoint_vals hi, classifyDisjoint_vals hj]
       exact eq_of_beq h
   · next p a q b hi hj =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
       apply eraseDups_eq_self_of_nodup
       refine List.nodup_append.mpr ⟨nodupTableProperty.correct db trivial g i h.1.2,
         nodupTableProperty.correct db trivial g j h.2, ?_⟩
-      rw [← prior_exec db g i, ← prior_exec db g j, hi, hj]
+      rw [← prior_exec db g i, ← prior_exec db g j,
+        classifyDisjoint_filt hi, classifyDisjoint_filt hj]
       intro r hr hs
       have hp := (List.mem_filter.mp hr).2
       have hq := (List.mem_filter.mp hs).2
