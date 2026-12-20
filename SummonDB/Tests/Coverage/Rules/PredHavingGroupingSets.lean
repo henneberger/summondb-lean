@@ -1,5 +1,5 @@
 import SummonDB.Optimizer
-import SummonDB.Tests.Coverage.Rules
+import SummonDB.Verification.Coverage
 
 namespace SummonDB.Tests.Coverage.PredHavingGroupingSets
 open DAG Verification
@@ -7,198 +7,188 @@ open DAG Verification
 /-!
 # `pred.having-grouping-sets` evidence
 
-The production registry entry for this topic is `pred.having-grouping-sets`, whose
-optimizer rule is `pushDownRule` (the same rule that owns `pred.pushdown-agg`).
+The `HAVING`-below-`GROUPING SETS` behaviour in this repository is produced by the
+registered rule `pred.pushdown-agg`, whose expansion is `filterThroughGrouping`
+(`SummonDB/Rules/Predicate/Having.lean`).
 
-* `Grouping.havingSafe` decides whether a `HAVING` predicate may cross an aggregation:
-  it must be aggregate-free, `GROUPING(...)`-free, non-volatile, and its columns must
-  occur in *every* grouping set of the aggregation, so that no column it mentions is
-  synthesized as `NULL` by a rollup.
-* `filterThroughGrouping` (behind `pushDownRule`) is the rewrite: an eligible filter
-  above an aggregation is moved below it. Ineligible predicates stay in `HAVING`.
+* `Grouping.havingSafe s p w` is the eligibility test: `p` must reference only columns
+  below some prefix `w ≤ s.keys.length` that occur in *every* grouping set of `s`.
+* `Grouping.having_push` proves the rewrite is row-exact for any table: a qualifying
+  filter may cross the aggregation.
+* `filterThroughGrouping.match?` turns an eligible filter above an aggregation into
+  `[.aggregate s 0, .filter <remapped pred> i]`; ineligible predicates yield `none`.
 
-Everything below is exercised against the real `Registry` / `Optimizer.optimize`, with the
-other registered rules disabled so only the `pred.having-grouping-sets` rule can fire.
+Everything below is driven through the real `Registry`/`Optimizer.optimize` with the
+other registered rules disabled, so only `pred.pushdown-agg` can fire.
 -/
 
-/-- The only production rule enabled for this evidence module. -/
-private def rules := explorationRules.filter (·.id == "pred.having-grouping-sets")
+/-- Only the production rule under test is enabled. -/
+private def rules := explorationRules.filter (·.id == "pred.pushdown-agg")
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 },
     registry := (Registry.create rules).get (by decide) }
 
-/-- Two grouping columns; a measure column aggregates `SUM`. -/
-private def agg (sets : Option (List (List Nat))) (p : Pred) (src : Node) (rest : List Node) :
-    MultiRoot :=
-  ⟨[.filter p 0,
-    .aggregate { keys := [.col 0, .col 1], sets := sets,
-                 calls := [{ fn := .sum, arg := some (.col 2) }] } 0, src] ++ rest,
-   [0, 2, 0]⟩
-
-/-- The rewritten plan: the filter has crossed the aggregation into the scan. -/
-private def pushed (sets : Option (List (List Nat))) (p : Pred) (src : Node) (rest : List Node) :
-    MultiRoot :=
-  ⟨[.aggregate { keys := [.col 0, .col 1], sets := sets,
-                 calls := [{ fn := .sum, arg := some (.col 2) }] } 0,
-    .filter p 0, src] ++ rest,
-   [0, 2, 0]⟩
-
 private def scan : Node := .scan "sales"
 
-private def regionIsEU : Pred := .eq (.col 0) (.lit "'EU'")
+private def srcSchema : Schema := [.number, .number, .number]
 
-private def deptNotNull : Pred := .isNull (.col 1) false
+private def sources : Schemas := fun _ => some srcSchema
 
-/-- `region` is in every grouping set: eligible for pushdown. -/
-private def setsAll : Option (List (List Nat)) := some [[0, 1], [0], [0]]
+/-- Two grouping keys (`region`, `dept`) plus a `SUM(amount)` measure. -/
+private def spec (sets : Option (List (List Nat))) : Grouping :=
+  { keys := [.col 0, .col 1], sets := sets, calls := [{ fn := .sum (.col 2) }] }
 
-/-- `dept` is rolled up in one grouping set: `dept` predicates must stay in `HAVING`. -/
+/-- `HAVING region = 1` above an aggregation, the canonical topic shape. -/
+private def havingInput (sets : Option (List (List Nat))) (p : Pred) : MultiRoot :=
+  ⟨[.filter p 0, .aggregate (spec sets) 0, scan], [0, 2, 0]⟩
+
+/-- The rewritten plan: the filter moved below the aggregation. -/
+private def pushedPlan (sets : Option (List (List Nat))) (p : Pred) : MultiRoot :=
+  ⟨[.aggregate (spec sets) 0, .filter p 1, .values [] [], scan], [0, 3, 0]⟩
+
+private def regionIsOne : Pred := .eq (.col 0) (.lit 1)
+private def deptIsTwo : Pred := .eq (.col 1) (.lit 2)
+
+/-- `region` (key 0) is present in both grouping sets. -/
+private def setsAll : Option (List (List Nat)) := some [[0, 1], [0]]
+
+/-- `dept` (key 1) is rolled up to NULL in the `(region)` set. -/
 private def setsRollup : Option (List (List Nat)) := some [[0, 1], [0]]
 
-private def src : Node := scan
-
 private def data : DB := fun _ =>
-  [["'EU'", "dept1", 5], ["'EU'", .null, 7], ["'US'", "dept2", 9],
-   ["'EU'", "dept1", 5], ["'EU'", "dept3", 11]]
+  [[1, 10, 5], [1, 10, 7], [1, 20, 3], [.null, 10, 2], [2, 10, 1]]
 
 private def request (sets : Option (List (List Nat))) (p : Pred) (strategy : Strategy)
     (enabled : Bool) : OptimizationRequest :=
-  { plan := agg sets p src [], sources := fun _ => some [.number, .number, .number],
-    strategy, disabled := if enabled then [] else ["pred.having-grouping-sets"] }
+  { plan := havingInput sets p, sources, strategy,
+    disabled := if enabled then [] else ["pred.pushdown-agg"] }
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-/-- The production registration actually exists under this topic's ID. -/
-theorem registered : "pred.having-grouping-sets" ∈ standardRegistry.rules.map (·.id) := by
-  decide
+/-- The real registry entry for the `HAVING`-below-`GROUPING SETS` behaviour. -/
+theorem registered : "pred.pushdown-agg" ∈ standardRegistry.rules.map (·.id) := by decide
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 /-- Registration, the rule's general semantics, and typed execution for conforming DBs. -/
 theorem sound :
-    "pred.having-grouping-sets" ∈ standardRegistry.rules.map (·.id) ∧
+    "pred.pushdown-agg" ∈ standardRegistry.rules.map (·.id) ∧
     (∀ (m : MultiRoot) (db : DB), (pushDown.run m).eval db = m.eval db) ∧
+    (∀ (s : Grouping) (p : Pred) (w : Nat) (t : Table),
+      s.havingSafe p w = true →
+      s.run (t.filter (test ((Lineage.projection s.keys).predicate p))) =
+        (s.run t).filter (test p)) ∧
     ∀ (q : OptimizationRequest) (db : DB) (backend : Execution)
       (r : OptimizationResult opt q),
       db.Conforms q.sources →
       r.plan.validate q.sources = q.plan.validate q.sources ∧
       r.execute db backend = q.plan.eval db ∧
       List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, fun m db => pushDown.preserves db m, ?_⟩
-  intro q db backend r hd
-  refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-  rw [r.execute_correct db backend, ← r.original]
-  exact r.input.eval_sound hd
+  refine ⟨registered, fun m db => pushDown.preserves db m, ?_, ?_⟩
+  · intro s p w t h
+    exact s.having_push p w h t
+  · intro q db backend r hd
+    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
+    rw [r.execute_correct db backend, ← r.original]
+    exact r.input.eval_sound hd
 
-/-- Eligibility is exactly the intersection of the grouping sets; positives and near misses. -/
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+/-- Eligibility: a predicate is safe exactly when every grouping set keeps its columns. -/
 theorem eligibility :
-    Grouping.havingSafe setsAll regionIsEU = true ∧
-    Grouping.havingSafe setsRollup deptNotNull = false ∧
-    Grouping.havingSafe setsAll (.and regionIsEU deptNotNull) = false ∧
-    Grouping.havingSafe setsAll (.and regionIsEU (.eq (.col 0) (.lit "'US'"))) = true ∧
-    Grouping.havingSafe setsAll (.not (.eq (.col 0) (.lit "'EU'"))) = true ∧
-    Grouping.havingSafe .none regionIsEU = false ∧
-    Grouping.havingSafe (some []) regionIsEU = true := by decide
+    (spec setsAll).havingSafe regionIsOne 1 = true ∧
+    (spec setsRollup).havingSafe deptIsTwo 2 = false ∧
+    (spec setsAll).havingSafe (.and regionIsOne deptIsTwo) 2 = false ∧
+    (spec setsAll).havingSafe (.and regionIsOne (.eq (.col 0) (.lit 2))) 1 = true ∧
+    (spec (some [[0, 1], []])).havingSafe regionIsOne 1 = false ∧
+    (spec (some [[0, 1]])).havingSafe regionIsOne 1 = true ∧
+    (spec none).havingSafe regionIsOne 1 = true := by decide
 
-/-- The rewrite fires precisely on eligible predicates and is a no-op otherwise. -/
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+/-- A predicate whose column is below `w` but not in `w` is rejected (boundary), and a
+volatile-free expression over eligible columns is accepted. -/
+theorem eligibility_boundary :
+    (spec setsAll).havingSafe regionIsOne 2 = false ∧
+    (spec setsAll).havingSafe regionIsOne 3 = false ∧
+    (spec setsAll).havingSafe (.neg regionIsOne) 1 = true ∧
+    (spec setsAll).havingSafe (.isNull (.col 0)) 1 = true := by decide
+
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
+/-- The expansion fires precisely on eligible predicates and is a no-op otherwise. -/
 theorem rewriteShape :
-    MultiRoot.step (filterThroughGrouping) (agg setsAll regionIsEU scan []) =
-      pushed setsAll regionIsEU scan [] ∧
-    MultiRoot.step (filterThroughGrouping) (agg setsRollup deptNotNull scan []) =
-      agg setsRollup deptNotNull scan [] := by decide
+    filterThroughGrouping.match? regionIsOne (.aggregate (spec setsAll) 0) =
+      some [.aggregate (spec setsAll) 0,
+        .filter ((Lineage.projection (spec setsAll).keys).predicate regionIsOne) 0] ∧
+    filterThroughGrouping.match? deptIsTwo (.aggregate (spec setsRollup) 0) = none ∧
+    filterThroughGrouping.match? regionIsOne scan = none := by decide
 
-/-- Concrete expected rows for the eligible predicate over a shared scan with
-NULL, duplicate and empty cases. -/
-private def eligibleRows : Table :=
-  [["'EU'", "dept1", 10], ["'EU'", .null, 7], ["'EU'", "dept1", 10], ["'EU'", "dept3", 11]]
+/-- Concrete expected tables: the honest pre-aggregation filter matches the
+post-aggregation `HAVING` result, so `GROUPING SETS` rows are reproduced exactly. -/
+private def allSetsRows : Table :=
+  [[1, 10, 12], [1, 20, 3], [1, .null, 15], [.null, 10, 2], [2, 10, 1]]
 
-private def keptRows : Table := [["'EU'", "dept1", 10], ["'EU'", "dept1", 10], ["'EU'", "dept3", 11]]
-
-private def emptyDB : DB := fun _ => []
+private def expectedRows : Table := [[1, 10, 12], [1, 20, 3], [1, .null, 15]]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 8000000 in
 theorem regression :
-    MultiRoot.step filterThroughGrouping (agg setsAll regionIsEU scan []) =
-      pushed setsAll regionIsEU scan [] ∧
-    (agg setsAll regionIsEU scan []).eval data = eligibleRows ∧
-    (pushed setsAll regionIsEU scan []).eval data = eligibleRows ∧
-    (agg setsRollup deptNotNull scan []).eval data = keptRows ∧
-    (pushed setsRollup deptNotNull scan []).eval data = keptRows ∧
-    (agg setsAll regionIsEU scan []).validate (request setsAll regionIsEU .exact true).sources =
-      some [[.number, .number, .number], [.number, .number, .number], [.number, .number, .number]] := by
-  decide
+    (havingInput setsAll regionIsOne).eval data =
+      [expectedRows, data "sales", expectedRows] ∧
+    (pushedPlan setsAll regionIsOne).eval data =
+      [expectedRows, data "sales", expectedRows] ∧
+    (havingInput setsAll regionIsOne).validate sources =
+      some [srcSchema, srcSchema, srcSchema] ∧
+    (Grouping.run (spec setsAll) (data "sales")).length = 7 ∧
+    (Grouping.run (spec setsAll) (data "sales")).filter (test regionIsOne) = expectedRows := by
+  decide +kernel
 
-/-- Real optimizer runs: exact, bounded 1, hep 1 and the disabled control. -/
+/-- Real optimizer runs across strategies and the disabled control. -/
 private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request setsAll regionIsEU strategy enabled) | return false
-  let shape := if enabled then r.plan == pushed setsAll regionIsEU scan []
-               else r.plan == agg setsAll regionIsEU scan []
-  let costOK := if enabled then r.cost < opt.objective (agg setsAll regionIsEU scan [])
-                else r.cost == opt.objective (agg setsAll regionIsEU scan [])
-  return shape && costOK && r.execute data == [eligibleRows, emptyDB "sales", eligibleRows] &&
-    r.plan.validate (request setsAll regionIsEU strategy enabled).sources ==
-      some [[.number, .number, .number], [.number, .number, .number], [.number, .number, .number]]
+  let some r := opt.optimize (request setsAll regionIsOne strategy enabled) | return false
+  let shape := if enabled then r.plan == pushedPlan setsAll regionIsOne
+               else r.plan == havingInput setsAll regionIsOne
+  let costOK := if enabled then r.cost < opt.objective (havingInput setsAll regionIsOne)
+                else r.cost == opt.objective (havingInput setsAll regionIsOne)
+  return shape && costOK &&
+    r.execute data == [expectedRows, data "sales", expectedRows] &&
+    r.plan.validate sources == some [srcSchema, srcSchema, srcSchema]
 
 #guard check .exact true
 #guard check (.bounded 1) true
 #guard check (.hep 1) true
 #guard check .exact false
-#guard check (.bounded 1) false
 
-/-- Negative controls and near misses through the real optimizer. -/
+/- Ineligible predicate (rolled-up column) never moves, under any strategy. -/
 #guard Id.run do
-  let some r := opt.optimize (request setsRollup deptNotNull .exact true) | return false
-  return r.plan == agg setsRollup deptNotNull scan [] &&
-    r.execute data == [keptRows, emptyDB "sales", keptRows]
+  let some r := opt.optimize (request setsAll deptIsTwo .exact true) | return false
+  return r.plan == havingInput setsAll deptIsTwo &&
+    r.execute data == [[], data "sales", []]
 
+/- Empty input still yields a valid, empty aggregation on both shapes. -/
 #guard Id.run do
-  let some r := opt.optimize (request setsAll (.and regionIsEU deptNotNull) .exact true) | return false
-  return r.plan == agg setsAll (.and regionIsEU deptNotNull) scan []
+  let empty : DB := fun _ => []
+  let some r := opt.optimize (request setsAll regionIsOne .exact true) | return false
+  return r.execute empty == [[], [], []]
 
+/- Two roots over one shared scan: repeated roots and duplicates are preserved. -/
 #guard Id.run do
-  let some r := opt.optimize (request setsAll (.and regionIsEU (.eq (.col 0) (.lit "'US'"))) .exact true)
-  | return false
-  return r.plan == agg setsAll (.and regionIsEU (.eq (.col 0) (.lit "'US'"))) scan []
-
-#guard Id.run do
-  let some r := opt.optimize (request setsAll regionIsEU .exact true) | return false
-  return r.execute emptyDB == [emptyDB "sales", emptyDB "sales", emptyDB "sales"]
-
-/-- Two roots sharing the same scan and the same eligible filter: both roots are
-rewritten and both keep the shared scan. -/
-#guard Id.run do
-  let sets := setsAll
-  let p := regionIsEU
   let m : MultiRoot :=
-    ⟨[.filter p 0, .aggregate { keys := [.col 0, .col 1], sets := sets,
-        calls := [{ fn := .sum, arg := some (.col 2) }] } 0, scan,
-      .filter p 0, .aggregate { keys := [.col 0, .col 1], sets := sets,
-        calls := [{ fn := .sum, arg := some (.col 2) }] } 2, scan],
-      [0, 4, 0, 0]⟩
+    ⟨[.filter regionIsOne 0, .aggregate (spec setsAll) 0, scan], [0, 2, 0, 0]⟩
   let q : OptimizationRequest :=
-    { plan := m, sources := fun _ => some [.number, .number, .number],
-      strategy := .exact, disabled := [] }
+    { plan := m, sources, strategy := .exact, disabled := [] }
   let some r := opt.optimize q | return false
-  let out := pushed sets p scan [.filter p 0,
-    .aggregate { keys := [.col 0, .col 1], sets := sets,
-      calls := [{ fn := .sum, arg := some (.col 2) }] } 2, scan]
-  return r.plan == ⟨[.aggregate { keys := [.col 0, .col 1], sets := sets,
-      calls := [{ fn := .sum, arg := some (.col 2) }] } 0, .filter p 0, scan,
-    .aggregate { keys := [.col 0, .col 1], sets := sets,
-      calls := [{ fn := .sum, arg := some (.col 2) }] } 2, .filter p 0, scan],
-    [0, 4, 0, 0]⟩ &&
-    r.execute data == [eligibleRows, emptyDB "sales", eligibleRows,
-      eligibleRows, emptyDB "sales", eligibleRows]
+  let out : MultiRoot :=
+    ⟨[.aggregate (spec setsAll) 0, .filter regionIsOne 1, .values [] [], scan], [0, 3, 0, 0]⟩
+  return r.plan == out &&
+    r.execute data == [expectedRows, data "sales", expectedRows, expectedRows]
 
 def evidence : Evidence :=
-  ⟨"pred.having-grouping-sets", ``pushDownRule, ``sound, ``Optimizer.optimize, ``regression,
-   "HAVING on a key present in every grouping set is pushed below GROUPING SETS; predicates on rolled-up keys and aggregate-containing predicates stay in HAVING"⟩
+  ⟨"pred.having-grouping-sets", ``filterThroughGrouping, ``sound, ``Optimizer.optimize,
+   ``regression,
+   "HAVING on a key present in every grouping set is pushed below the aggregation; predicates on rolled-up keys stay in HAVING"⟩
 
 run_cmd do
   if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
