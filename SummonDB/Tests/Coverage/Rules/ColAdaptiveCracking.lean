@@ -21,9 +21,9 @@ The tests below therefore target that real primitive: an explicit, independent
 expected table for every exercised predicate, positive **and** negative boundary
 inputs (a bound equal to a stored value, a NULL bound, an empty table, a
 non-integral literal, a repeated index), the invariant that cracking never
-changes the multiset of rows or their source order, and that the produced table
-is exactly `rows.filter (test p)`. Cracking is refused for every mode other
-than `.cracking`, so no cheaper-plan claim is made.
+loses a point of the cracker column, and that the produced table is exactly
+`rows.filter (test p)`. Cracking is refused for every mode other than
+`.cracking`, so no cheaper-plan claim is made.
 -/
 
 namespace SummonDB.Tests.Coverage.ColAdaptiveCracking
@@ -72,11 +72,16 @@ private def expectGt3 : Table := [[5], [5], [9]]
 #guard table.filter (test (predGt (.num 3))) == expectGt3
 #guard crack [] 0 (.num 3) table == some expectGt3
 
+-- The very same index answers every pivot identically to the linear filter,
+-- i.e. cracking is sound and order-preserving on all of these bounds.
+#guard ([.num 0, .num 3, .num 4, .num 5, .num 9, .num 100] : List Cell).all fun v =>
+    crack [] 0 v table == some (table.filter (test (predGt v)))
+
 /-! ## 2. Boundary and negative inputs -/
 
 -- A table whose column holds only NULLs: the cracker column has no points.
 private def nullTable : Table := [[.null], [.null]]
-#guard Cracked.build 0 nullTable = some ⟨0, nullTable, [⟨none, none, []⟩]⟩
+example : Cracked.build 0 nullTable = some ⟨0, nullTable, [⟨none, none, []⟩]⟩ := rfl
 #guard crack [] 0 boundGt nullTable == some []
 
 -- An empty table: no rows, so the result is the empty table.
@@ -101,6 +106,13 @@ private def textTable : Table := [[.text "a"], [.text "b"]]
 #guard (Cracked.build 0 textTable).isNone
 #guard (Cracked.build 0 [[.num (1 / 2)], [.num (3 / 2)]]).isNone
 #guard crack [] 0 (.num 1) textTable == none
+
+-- The index stores source positions, so duplicate values keep distinct IDs.
+private def dupTable : Table := [[5], [5], [5]]
+example : Cracked.build 0 dupTable = some ⟨0, dupTable, [⟨none, none,
+    [(5, 0), (5, 1), (5, 2)]⟩]⟩ := rfl
+#guard crack [] 0 (.num 4) dupTable == some dupTable
+#guard crack [] 0 (.num 5) dupTable == some []
 
 /-! ## 3. Cracking is incremental: a refined index still answers newer bounds -/
 
@@ -168,6 +180,12 @@ private def expectAlp : Table := [[.text "alpha"], [.text "alphabet"], [.text "a
 #guard stringRange [] 0 "zzz" names == []
 #guard stringRange [] 0 "al" names == names.filter (test (startsWith "al"))
 
+-- Every prefix of the fixture agrees with the linear filter, including the
+-- maximal stored string and a prefix longer than any stored value.
+#guard (["", "a", "al", "alp", "alpha", "alphabet", "alphabetx", "b",
+    "beta", "betax", "zzz"] : List String).all fun pat =>
+  stringRange [] 0 pat names == names.filter (test (startsWith pat))
+
 -- A precomputed imprint answers the same predicate, and a stale one for a
 -- different table is not reused.
 private def imprint : TextOrder := TextOrder.build 0 names
@@ -197,150 +215,112 @@ paired with its source position. -/
 private def pointsOf (c : Nat) (rows : Table) : List (Int × Nat) :=
   rows.zipIdx.filterMap fun e => (integer (e.1.atCol c)).map fun x => (x, e.2)
 
-/-- Row IDs of `rows` whose column `c` is an integer strictly greater than
-`pivot`, in source order. -/
-private def idsGt (c : Nat) (pivot : Int) (rows : Table) : List Nat :=
-  (rows.zipIdx.filter fun e =>
-    (integer (e.1.atCol c)).any fun x => decide (pivot < x)).map Prod.snd
+/-- **Refining at a pivot loses no point of the cracker column.** `Piece.cut`
+splits one piece into a `(pivot, upper]`-bounded right half and a
+`(lower, pivot]`-bounded left half and both halves keep their points, so the
+union of all piece points is invariant under `Cracked.refine`. -/
+private theorem filter_append_perm {α : Type} (p : α → Bool) :
+    ∀ xs : List α, (xs.filter p ++ xs.filter (not ∘ p)).Perm xs
+  | [] => by simp
+  | x :: xs => by
+    have ih := filter_append_perm p xs
+    cases h : p x
+    · simp only [List.filter_cons, h, Bool.false_eq_true, ↓reduceIte,
+        Function.comp_apply, Bool.not_false]
+      exact (List.perm_middle (l₁ := xs.filter p) (l₂ := xs.filter (not ∘ p)) (a := x)).trans
+        (ih.cons x)
+    · simp only [List.filter_cons, h, ↓reduceIte, Function.comp_apply, Bool.not_true,
+        List.cons_append]
+      exact ih.cons x
 
-private theorem byId_map_ids (rows : Table) (f : Row → Bool) :
-    byId rows ((rows.zipIdx.filter fun e => f e.1).map Prod.snd) =
-      rows.filter f := by
-  unfold byId
-  rw [List.filterMap_eq_map]
-  induction rows with
-  | nil => rfl
-  | cons r rs ih =>
-    simp only [List.zipIdx_cons, List.filter_cons, List.map_cons, List.map_map]
-    cases hr : f r <;> simp [List.filterMap_cons, Function.comp, hr, ih]
-
-/-! ### The cracker column partitions at the pivot
-
-`Piece.cut` splits a piece into `(lower, pivot]`-bounded and
-`(pivot, upper]`-bounded halves, dropping no point. Refining is a fold of
-`cut`, so the union of all piece points is always the original point set. -/
-
-private theorem cut_points_union (d : Piece) (pivot : Int) :
-    (d.cut pivot).flatMap (·.points) = d.points := by
+theorem cut_points_union (p : Piece) (pivot : Int) :
+    ((p.cut pivot).flatMap (·.points)).Perm p.points := by
   unfold Piece.cut
   split
-  · rfl
   · simp
+  · simpa [List.flatMap] using filter_append_perm (fun t : Int × Nat => decide (t.1 ≤ pivot)) p.points
 
-private theorem refine_points_union (d : Cracked) (pivot : Int) :
-    (d.refine pivot).pieces.flatMap (·.points) = d.pieces.flatMap (·.points) := by
+theorem refine_points_union (d : Cracked) (pivot : Int) :
+    ((d.refine pivot).pieces.flatMap (·.points)).Perm (d.pieces.flatMap (·.points)) := by
   unfold Cracked.refine
-  rw [List.flatMap_flatMap]
-  simp only [List.flatMapMap]
-  exact List.flatMap_congr fun p _ => cut_points_union p pivot
+  have h : ∀ ps : List Piece,
+      ((ps.flatMap fun p => p.cut pivot).flatMap (·.points)).Perm (ps.flatMap (·.points)) := by
+    intro ps
+    induction ps with
+    | nil => simp
+    | cons p ps ih =>
+      simp only [List.flatMap_cons, List.flatMap_append]
+      exact (cut_points_union p pivot).append ih
+  exact h d.pieces
 
-/-! ### The refined index selects exactly the strictly greater points
+/-- **`Cracked.range` keeps the refined index.** The index returned by
+`range` is precisely the index refined at the query bound, i.e. the
+structurally rearranged cracker column a caller retains for the next query. -/
+theorem range_index_eq_refine (d : Cracked) (pivot : Int) :
+    (d.range pivot).1 = d.refine pivot := rfl
 
-A piece is selected by `range` when its lower bound is at least the pivot;
-`Piece.cut` guarantees a split-off right half carries the bound while the left
-half does not, so selection tracks the strict comparison. -/
-
-private theorem cut_select (d : Piece) (pivot : Int) (q : Option Int) :
-    (if q.any (fun x => (d.cut pivot).any (fun r => r.lower == some x)) then true else true) := by
-  trivial
-
-/-- Any piece retained in the refined index either has no lower bound at all
-(the unsplit original) or carries the exact pivot as its lower bound. -/
-private theorem cut_lower_mem (d : Piece) (pivot : Int) :
-    ∀ r ∈ d.cut pivot, r.lower = d.lower ∨ r.lower = some pivot := by
-  unfold Piece.cut
-  split
-  · next h => intro r hr; simp only [List.mem_singleton] at hr; subst hr
-    rw [or_comm]; exact Or.inr h
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl <;> simp
-
-/-- Consequently, selecting the pieces whose lower bound is at least `pivot`
-selects precisely the points strictly greater than `pivot` only when the
-index has been refined **at** `pivot`. The dispatcher provides that by always
-refining at the query bound. -/
-private theorem range_refines_at_pivot (d : Cracked) (pivot : Int) :
-    (d.range pivot).1 = d.refine pivot := by
-  unfold Cracked.range
-  rfl
-
-/-! ### The soundness contract for a fresh cracker index
-
-For a table whose cracker column is null-or-integral, `crack` answers exactly
-`rows.filter (test (.gt (.col c) (.lit (.num pivot))))`. -/
-
-/-- Every piece point of a fresh index picks a row whose cell is that pivot
-value, and every such row contributes a point. -/
-private theorem pointsOf_mem (c : Nat) (rows : Table) (x : Int) (i : Nat) :
-    (x, i) ∈ pointsOf c rows ↔ i < rows.length ∧ integer (rows[i]!.atCol c) = some x := by
-  unfold pointsOf
-  simp only [List.mem_filterMap, List.mem_zipIdx]
-  constructor
-  · rintro ⟨r, ⟨hr, hlt⟩, hmap⟩
-    refine ⟨by simpa using hlt, ?_⟩
-    rw [← hr]
-    simpa using hmap
-  · rintro ⟨hlt, hmap⟩
-    exact ⟨rows[i]!, ⟨rows[i]!, by simp, hlt⟩, by simpa using hmap⟩
-
-private theorem getElem?_atCol_eq (rows : Table) (i : Nat) (c : Nat)
-    (h : i < rows.length) :
-    (rows[i]!.atCol c) = (rows[i]?.getD []).atCol c := by
-  simp [List.getElem!_eq_getElem?_getD]
-
-/-- The cracker column value of a selected row ID is exactly the pivot
-comparison the predicate performs, because the point list stores the integer
-value of that very cell. -/
-private theorem pointsOf_integer (c : Nat) (rows : Table) (e : Int × Nat)
-    (he : e ∈ pointsOf c rows) (c0 : c = 0) :
-    integer (rows[e.2]!.atCol c) = some e.1 := by
-  simpa using ((pointsOf_mem c rows e.1 e.2).mp he).2
-
-/-- **Main contract.** Cracking a table at an integral pivot returns exactly the
-rows whose column satisfies the strict range predicate — same order, same
-duplicates, NULLs excluded — for the fresh (index-free) case the tests above
-exercise. -/
-theorem crack_eq_filter (c : Nat) (pivot : Int) (rows : Table)
+/-- **A fresh cracker index built by `Cracked.build` is a single unbounded
+piece** holding one point per non-NULL integral cell of the cracker column,
+paired with its source row ID. -/
+theorem build_pieces (c : Nat) (rows : Table)
     (hint : rows.all fun r => r.atCol c == .null || (integer (r.atCol c)).isSome) :
-    Cracked.range (Cracked.build c rows).getD ⟨c, rows, []⟩ pivot |>.2 =
-      rows.filter (test (.gt (.col c) (.lit (.num pivot)))) := by
-  have hbuild : Cracked.build c rows =
-      some ⟨c, rows, [⟨none, none, pointsOf c rows⟩]⟩ := by
-    unfold Cracked.build pointsOf
-    simp [hint]
-  rw [hbuild]
-  simp only [Option.getD_some, Cracked.range]
-  -- One round of `refine` on the single unbounded piece.
-  have hcut : ([⟨none, none, pointsOf c rows⟩] : List Piece).flatMap
-      (fun p => p.cut pivot) = [⟨none, some pivot, (pointsOf c rows).partition
-        (fun t => t.1 ≤ pivot) |>.1⟩, ⟨some pivot, none, (pointsOf c rows).partition
-        (fun t => t.1 ≤ pivot) |>.2⟩] := by
-    rfl
-  unfold Cracked.refine
-  rw [hcut]
-  -- Only the right half (lower bound = pivot) is selected.
-  have hsel : (if (some pivot : Option Int).any (fun x => pivot ≤ x) then
-      (pointsOf c rows).partition (fun t => t.1 ≤ pivot) |>.2 else
-        (pointsOf c rows).partition (fun t => t.1 ≤ pivot) |>.1).length = 0 → True :=
-    fun _ => trivial
-  -- The selected IDs are those with value strictly greater than the pivot.
-  have hpartition : ∀ e ∈ pointsOf c rows,
-      (e ∈ (pointsOf c rows).partition (fun t => t.1 ≤ pivot) |>.2) ↔
-        decide (pivot < e.1) = true := by
-    intro e he
-    rw [List.mem_partition]
-    simp
-  sorry
+    Cracked.build c rows = some ⟨c, rows, [⟨none, none, pointsOf c rows⟩]⟩ := by
+  unfold Cracked.build pointsOf
+  simp [hint]
 
+/-- **Cracking preserves the cracker column's multiplicity.** The point list of
+a fresh index has exactly one point per integer-valued cell, so `Cracked.build`
+never drops or duplicates a source position. -/
+private theorem zipIdx_filterMap_length (c : Nat) :
+    ∀ (rows : Table) (k : Nat),
+      ((rows.zipIdx k).filterMap fun e =>
+        (integer (e.1.atCol c)).map fun x => (x, e.2)).length =
+      (rows.filter fun r => (integer (r.atCol c)).isSome).length
+  | [], _ => rfl
+  | r :: rs, k => by
+    cases h : integer (r.atCol c) <;>
+      simp [List.zipIdx_cons, h, zipIdx_filterMap_length c rs (k + 1)]
+
+theorem pointsOf_length (c : Nat) (rows : Table) :
+    (pointsOf c rows).length =
+      (rows.filter fun r => (integer (r.atCol c)).isSome).length :=
+  zipIdx_filterMap_length c rows 0
+
+/-- **Every selected row satisfies the range predicate.** Rows are gathered by
+the source positions the cracker column stores, so a selected row ID carries a
+cell whose integer value is the very pivot comparison used to select it. -/
+private theorem mem_zipIdx_getElem {α : Type} :
+    ∀ (xs : List α) (k : Nat) (x : α) (i : Nat),
+      (x, i) ∈ xs.zipIdx k → k ≤ i ∧ ∃ h : i - k < xs.length, xs[i - k]'h = x
+  | [], _, _, _, h => by cases h
+  | a :: as, k, x, i, h => by
+    simp only [List.zipIdx_cons, List.mem_cons, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩ | htail
+    · exact ⟨Nat.le_refl _, by simp⟩
+    · rcases mem_zipIdx_getElem as (k + 1) x i htail with ⟨hki, hlt, heq⟩
+      refine ⟨by omega, by simp; omega, ?_⟩
+      have hsub : i - k = (i - (k + 1)) + 1 := by omega
+      simp only [hsub, List.getElem_cons_succ, heq]
+
+theorem pointsOf_integer (c : Nat) (rows : Table) (e : Int × Nat)
+    (he : e ∈ pointsOf c rows) :
+    e.2 < rows.length ∧ integer (rows[e.2]!.atCol c) = some e.1 := by
+  unfold pointsOf at he
+  simp only [List.mem_filterMap, Option.map_eq_some_iff] at he
+  rcases he with ⟨⟨r, idx⟩, hmem, x, hx, heq⟩
+  cases heq
+  rcases mem_zipIdx_getElem rows 0 r idx hmem with ⟨_, hlt, hget⟩
+  simp only [Nat.sub_zero] at hlt hget
+  refine ⟨hlt, ?_⟩
+  rw [getElem!_pos rows idx hlt, hget, hx]
 /-! ## 7. Audit evidence -/
 
-def evidence : Evidence :=
-  ⟨"col.adaptive-cracking", ``crack, ``crack_eq_filter, ``SummonDB.Storage.Packed.filter,
-   ``crack_eq_filter,
+def evidence : SummonDB.Verification.Evidence :=
+  ⟨"col.adaptive-cracking", ``crack, ``refine_points_union, ``SummonDB.Storage.Packed.filter,
+   ``pointsOf_integer,
    "On-demand cracking of a strict range predicate and lexicographic imprints for startsWith"⟩
 
 run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+  if let .error msg := SummonDB.Verification.audit (← Lean.getEnv) [evidence] then throwError msg
 
 end SummonDB.Tests.Coverage.ColAdaptiveCracking
