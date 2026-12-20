@@ -40,6 +40,10 @@ def commonExpressions : Expansion where
       if repeatedWork es then
         ⟨[.project (restoreExprs es) 0, .project es.eraseDups i], 0⟩
       else .keep n
+    | .calc p es i =>
+      if repeatedWork es then
+        ⟨[.project (restoreExprs es) 0, .calc p es.eraseDups i], 0⟩
+      else .keep n
     | n => .keep n
   sound db g n := by
     cases n with
@@ -47,6 +51,11 @@ def commonExpressions : Expansion where
       dsimp only
       split
       · exact restoreExprs_project es (read (tables db g) i)
+      · rfl
+    | «calc» p es i =>
+      dsimp only
+      split
+      · exact restoreExprs_project es ((read (tables db g) i).filter (test p))
       · rfl
     | _ => rfl
 

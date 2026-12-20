@@ -9,10 +9,6 @@ def literalMembership (c : Nat) : Table → Pred
   | [] => .const false
   | r :: rs => .or (.eq (.col c) (.lit (r.atCol 0))) (literalMembership c rs)
 
-private theorem membership_nil (c : Nat) (r : Row) :
-    test (literalMembership c []) r = false := by
-  simp [literalMembership, test, Pred.eval, Truth.accept]
-
 private theorem membership_test (c : Nat) (a : Row) (hc : c < a.length) (rs : Table) :
     test (literalMembership c rs) a =
     !(rs.filter (fun b => test (.eq (.col c) (.col a.length)) (a ++ b))).isEmpty := by
@@ -40,63 +36,6 @@ theorem membership_sound (g : Graph) (i c w : Nat)
   subst w
   exact membership_test c a hc rs
 
-/-! ### `IN`-list normal form -/
-
-private def isList (c : Nat) : Pred → Bool
-  | .eq (.col i) (.lit _) => i == c
-  | .or p q => isList c p && isList c q
-  | _ => false
-
-private def gather (c : Nat) : Pred → Option Table
-  | .eq (.col i) (.lit x) => if i = c then some [[x]] else none
-  | .or p q => do return (← gather c p) ++ (← gather c q)
-  | _ => none
-
-private theorem gather_or (c : Nat) (p q : Pred) (rs : Table)
-    (h : gather c (.or p q) = some rs) :
-    ∃ xs ys, gather c p = some xs ∧ gather c q = some ys ∧ rs = xs ++ ys := by
-  simp only [gather, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h
-  obtain ⟨xs, hxs, ys, hys, rfl⟩ := h
-  exact ⟨xs, ys, hxs, hys, rfl⟩
-
-private theorem test_membership_append (c : Nat) (xs ys : Table) (r : Row) :
-    test (literalMembership c (xs ++ ys)) r =
-    (test (literalMembership c xs) r || test (literalMembership c ys) r) := by
-  induction xs with
-  | nil => simp [literalMembership, test, Pred.eval, Truth.accept]
-  | cons z zs ih =>
-    have hor (p q : Pred) : test (.or p q) r = (test p r || test q r) := by
-      simp [test, Pred.eval]
-    simp only [List.cons_append, literalMembership, hor, ih, Bool.or_assoc]
-
-private theorem gather_test {c : Nat} {p : Pred} {xs : Table}
-    (h : isList c p = true) (hr : gather c p = some xs) (r : Row) :
-    test (literalMembership c xs) r = test p r := by
-  cases p with
-  | eq a b =>
-    cases a with
-    | col i =>
-      cases b with
-      | lit y =>
-        simp only [isList, beq_iff_eq] at h
-        subst h
-        simp only [gather, ↓reduceIte, Option.some.injEq] at hr
-        subst hr
-        simp [literalMembership, test, Pred.eval, Expr.eval, Row.atCol, Truth.accept]
-      | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp [isList] at h
-    | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp [isList] at h
-  | or p q =>
-    simp only [isList, Bool.and_eq_true] at h
-    obtain ⟨hp, hq⟩ := h
-    obtain ⟨as, bs, has, hbs, rfl⟩ := gather_or c p q xs hr
-    have ha := gather_test hp has r
-    have hb := gather_test hq hbs r
-    rw [test_membership_append, ha, hb]
-    simp [test, Pred.eval]
-  | const _ | unknown | isNull _ | notDistinct _ _ | gt _ _ | and _ _ | neg _ =>
-    simp [isList] at h
-
 def expandMembership : Expansion where
   apply g n := match n with
     | .join .semi (.eq (.col c) (.col w)) i j =>
@@ -122,8 +61,71 @@ def expandMembership : Expansion where
       · rfl
     · rfl
 
+private theorem membership_append (c : Nat) (xs ys : Table) (r : Row) :
+    test (literalMembership c (xs ++ ys)) r =
+      (test (literalMembership c xs) r || test (literalMembership c ys) r) := by
+  induction xs with
+  | nil => simp [literalMembership, test, Pred.eval, Truth.accept]
+  | cons x xs ih =>
+    have hor (p q : Pred) : test (.or p q) r = (test p r || test q r) := by
+      simp [test, Pred.eval]
+    simp only [List.cons_append, literalMembership, hor, ih, Bool.or_assoc]
+
+private def gather (c : Nat) : Pred → Option Table
+  | .eq (.col i) (.lit x) => if i = c then some [[x]] else none
+  | .or p q => do return (← gather c p) ++ (← gather c q)
+  | _ => none
+
+private theorem gather_test (c : Nat) (p : Pred) (xs : Table) (h : gather c p = some xs)
+    (r : Row) : test (literalMembership c xs) r = test p r := by
+  induction p generalizing xs with
+  | or p q hp hq =>
+    simp only [gather, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨a, ha, b, hb, rfl⟩ := h
+    rw [membership_append, hp _ ha, hq _ hb]
+    simp [test, Pred.eval]
+  | eq a b =>
+    cases a <;> cases b <;> simp [gather] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [literalMembership, test, Pred.eval, Expr.eval, Row.atCol, Truth.accept]
+  | _ => simp [gather] at h
+
+private def lower (g : Graph) (i c : Nat) (p : Pred) : Replacement :=
+  match read (tabulate rowWidthProperty.derive g) i, gather c p with
+  | some w, some rs =>
+    if c < w then
+      let t := (rs.findSome? fun r => if r.atCol 0 == .null then none else (r.atCol 0).type?).getD .number
+      ⟨[.join .semi (.eq (.col c) (.col w)) (i+1) 0, .values [t] rs], 0⟩
+    else .keep (.filter p i)
+  | _, _ => .keep (.filter p i)
+
+private theorem lower_sound (db : DB) (g : Graph) (i c : Nat) (p : Pred) :
+    (lower g i c p).result db g = (read (tables db g) i).filter (test p) := by
+  unfold lower
+  split
+  · next w rs hw hr =>
+    split
+    · next hc =>
+      simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons, read_cons, Node.exec]
+      change joinRows .semi (.eq (.col c) (.col w)) (read (tables db g) i) rs = _
+      rw [← membership_sound g i c w hw hc db rs, funext (gather_test c p rs hr)]
+    · rfl
+  · rfl
+
+def lowerMembership : Expansion where
+  apply g n := match n with
+    | .filter (.or (.eq (.col c) (.lit v)) q) i => lower g i c (.or (.eq (.col c) (.lit v)) q)
+    | _ => .keep n
+  sound db g n := by
+    split
+    · exact lower_sound db g _ _ _
+    · rfl
+
 def membershipRules : List Rule :=
   [.ofExpansion ⟨"expr.in-list", "predicate", [.explore], 41,
-     fun | .join .semi (.eq (.col _) (.col _)) .. => true | _ => false⟩ expandMembership]
+     fun | .join .semi (.eq (.col _) (.col _)) .. => true | _ => false⟩ expandMembership,
+   .ofExpansion ⟨"expr.or-to-saop", "predicate", [.explore], 42,
+     fun | .filter (.or ..) _ => true | _ => false⟩ lowerMembership]
 
 end SummonDB.DAG

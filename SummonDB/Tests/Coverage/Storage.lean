@@ -161,9 +161,9 @@ private def pairPred : Pred := .and five (.eq (.col 1) (.lit 3))
 #guard (pointProbe _ (Physical.EquiIndex.build_matches [1,0] pairData) pairPred).isNone
 #guard exercise (.filter five 0) (pointBackend rows [0])
 #guard exercise (.filter pairPred 0) (pointBackend pairData [0,1]) pairData
-  ["access.prewhere-split"] [.number, .number]
+  ["access.prewhere-split", "graph.anchor"] [.number, .number]
 #guard exercise (.filter pairPred 0) (pointBackend pairData [1,0]) pairData
-  ["access.prewhere-split"] [.number, .number]
+  ["access.prewhere-split", "graph.anchor"] [.number, .number]
 
 private def partialIdx : PartialIndex rows :=
   ⟨residual, _, Physical.EquiIndex.build_matches [0] (rows.filter (test residual))⟩
@@ -217,7 +217,7 @@ private def composite : Pred :=
 #guard decideSegment (prefixPart 1).summary pairPred == .skip
 #guard exercise (.filter suffixEq 0) viaPrefix prefixRows [] [.number,.number]
 #guard exercise (.filter composite 0) viaPrefix prefixRows ["scalar.normalize"] [.number,.number]
-#guard exercise (.filter pairPred 0) viaPrefix prefixRows ["access.prewhere-split"] [.number,.number]
+#guard exercise (.filter pairPred 0) viaPrefix prefixRows ["access.prewhere-split", "graph.anchor"] [.number,.number]
 
 private def textRows : Table := [[.text "uk"], [.text "us"], [.text "uk"], [.null]]
 private def textCodes : DictColumn :=
