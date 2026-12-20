@@ -236,10 +236,14 @@ def triangle : Expansion where
     · next kind p wedge close =>
       split
       · next hk =>
-        simp only [Replacement.result, List.cons_append, List.nil_append,
-          tables_cons, read_cons, Node.exec]
-        rw [eraseDups_append_self]
-        exact (existence_drop_distinct kind hk p _ _).symm
+        split
+        · next hkind =>
+          simp only [Replacement.result, List.cons_append, List.nil_append,
+            tables_cons, read_cons, Node.exec, setRows, DAG.read, List.getD_cons_zero,
+            Bool.false_eq_true, ↓reduceIte]
+          rw [eraseDups_append_self]
+          exact (existence_drop_distinct kind hkind p _ _).symm
+        · rfl
       · rfl
     · rfl
 
