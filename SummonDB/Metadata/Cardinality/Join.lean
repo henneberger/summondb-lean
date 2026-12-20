@@ -99,6 +99,66 @@ theorem inner_join_eq_nil_of_unsat {p : Pred} (hu : p.staticStatus.isUnsat = tru
     simp only [joinRows]
     exact List.flatMap_eq_nil_iff.mpr (fun a _ => by simp [hits_eq_nil_of_unsat hu (some f) a r, extend])
 
+private theorem hits_eq_nil_of_zero {p : Pred} {fetch : Option Nat} {br : CardBound}
+    {r : Table} (hr : br.holds r)
+    (hzero : (p.staticStatus.isUnsat || fetch == some 0 || br.upper == some 0) = true)
+    (a : Row) :
+    limitRows fetch (r.filter fun b => test p (a ++ b)) = [] := by
+  simp only [Bool.or_eq_true] at hzero
+  rcases hzero with (hu | hf0) | hr0
+  · exact hits_eq_nil_of_unsat hu fetch a r
+  · have : fetch = some 0 := by simpa using hf0
+    subst this; simp [limitRows]
+  · have hru : br.upper = some 0 := by simpa using hr0
+    have hrnil : r = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hr.2 0 hru))
+    subst hrnil; cases fetch <;> simp [limitRows]
+
+private theorem hits_pos_of_true {p : Pred} {fetch : Option Nat} {br : CardBound}
+    {r : Table} (hr : br.holds r) (ht : p.staticStatus.isTrue = true)
+    (hpos : decide (br.lower > 0) = true) (hfne0 : fetch ≠ some 0) (a : Row) :
+    0 < (limitRows fetch (r.filter fun b => test p (a ++ b))).length := by
+  have hrpos : 0 < r.length := Nat.lt_of_lt_of_le (of_decide_eq_true hpos) hr.1
+  rw [hits_length_of_true ht fetch a r]
+  cases fetch with
+  | none => exact hrpos
+  | some f =>
+    cases f with
+    | zero => exact absurd rfl hfne0
+    | succ f' => simp [capNat, Option.elim]; omega
+
+private theorem unmatched_eq_self_of_unsat {p : Pred} (hu : p.staticStatus.isUnsat = true)
+    (l r : Table) :
+    r.filter (fun b => !(l.any fun a => test p (a ++ b))) = r :=
+  List.filter_eq_self.mpr (fun b _ => by
+    have : l.any (fun a => test p (a ++ b)) = false := by
+      cases h : l.any (fun a => test p (a ++ b))
+      · rfl
+      · rcases List.any_eq_true.mp h with ⟨a, _, hab⟩
+        rw [Pred.test_of_alwaysUnsat hu (a ++ b)] at hab
+        cases hab
+    simp [this])
+
+private theorem unmatched_eq_nil_of_true {p : Pred} (ht : p.staticStatus.isTrue = true)
+    {l : Table} (hlpos : 0 < l.length) (r : Table) :
+    r.filter (fun b => !(l.any fun a => test p (a ++ b))) = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro b _
+  cases l with
+  | nil => simp at hlpos
+  | cons a _ => simp [Pred.test_of_alwaysTrue ht (a ++ b)]
+
+private theorem capOpt_max_one_sound {fetch : Option Nat} {br : CardBound} {r : Table}
+    (hr : br.holds r) :
+    ∀ u, (capOpt fetch br.upper).map (max 1) = some u →
+      max 1 (capNat fetch r.length) ≤ u := by
+  intro u hu
+  cases hc : capOpt fetch br.upper with
+  | none => simp [hc] at hu
+  | some v =>
+    simp [hc] at hu; subst hu
+    exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
+      Nat.le_trans (capOpt_sound hr v hc) (Nat.le_max_right _ _)⟩
+
 theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
     {bl br : CardBound} {l r : Table} (hl : bl.holds l) (hr : br.holds r) :
     (joinCardBound k p fetch bl br).holds (joinRows k p l r fetch) := by
@@ -126,42 +186,20 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
     dsimp only
     by_cases hzero : (p.staticStatus.isUnsat || fetch == some 0 || br.upper == some 0) = true
     · simp only [hzero, ↓reduceIte]
-      have hnil : joinRows .semi p l r fetch = [] := by
-        simp only [joinRows]
-        apply List.filter_eq_nil_iff.mpr
-        intro a _
-        simp only [Bool.or_eq_true] at hzero
-        rcases hzero with (hu | hf0) | hr0
-        · simp [hits_eq_nil_of_unsat hu fetch a r]
-        · have : fetch = some 0 := by simpa using hf0
-          subst this; simp [limitRows]
-        · have hru : br.upper = some 0 := by simpa using hr0
-          have hrnil : r = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hr.2 0 hru))
-          subst hrnil; cases fetch <;> simp [limitRows]
+      have hnil : joinRows .semi p l r fetch = [] :=
+        List.filter_eq_nil_iff.mpr (fun a _ => by simp [hits_eq_nil_of_zero hr hzero a])
       rw [hnil]; exact CardBound.holds_exact []
     · simp only [hzero, Bool.false_eq_true, ↓reduceIte]
       by_cases hall : (p.staticStatus.isTrue && decide (br.lower > 0)) = true
       · simp only [hall, ↓reduceIte]
         have ⟨ht, hpos⟩ := Bool.and_eq_true _ _ |>.mp hall
-        have hrpos : 0 < r.length := Nat.lt_of_lt_of_le (of_decide_eq_true hpos) hr.1
-        have hfne0 : fetch ≠ some 0 := by
-          intro hf0; subst hf0; simp at hzero
-        have heq : joinRows .semi p l r fetch = l := by
-          simp only [joinRows]
-          apply List.filter_eq_self.mpr
-          intro a _
-          have hlen := hits_length_of_true ht fetch a r
-          have hgt : 0 < (limitRows fetch (r.filter fun b => test p (a ++ b))).length := by
-            rw [hlen]
-            cases fetch with
-            | none => exact hrpos
-            | some f =>
-              cases f with
-              | zero => exact absurd rfl hfne0
-              | succ f' => simp [capNat, Option.elim]; omega
-          cases hlist : limitRows fetch (r.filter fun b => test p (a ++ b)) with
-          | nil => simp [hlist] at hgt
-          | cons _ _ => rfl
+        have hfne0 : fetch ≠ some 0 := by intro hf0; subst hf0; simp at hzero
+        have heq : joinRows .semi p l r fetch = l :=
+          List.filter_eq_self.mpr (fun a _ => by
+            have hgt := hits_pos_of_true hr ht hpos hfne0 a
+            cases hlist : limitRows fetch (r.filter fun b => test p (a ++ b)) with
+            | nil => simp [hlist] at hgt
+            | cons _ _ => simp [hlist])
         rw [heq]; exact hl
       · simp only [hall, Bool.false_eq_true, ↓reduceIte]
         exact ⟨Nat.zero_le _, fun u hu => Nat.le_trans (List.length_filter_le _ _) (hl.2 u hu)⟩
@@ -170,42 +208,20 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
     dsimp only
     by_cases hzero : (p.staticStatus.isUnsat || fetch == some 0 || br.upper == some 0) = true
     · simp only [hzero, ↓reduceIte]
-      have heq : joinRows .anti p l r fetch = l := by
-        simp only [joinRows]
-        apply List.filter_eq_self.mpr
-        intro a _
-        simp only [Bool.or_eq_true] at hzero
-        rcases hzero with (hu | hf0) | hr0
-        · simp [hits_eq_nil_of_unsat hu fetch a r]
-        · have : fetch = some 0 := by simpa using hf0
-          subst this; simp [limitRows]
-        · have hru : br.upper = some 0 := by simpa using hr0
-          have hrnil : r = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hr.2 0 hru))
-          subst hrnil; cases fetch <;> simp [limitRows]
+      have heq : joinRows .anti p l r fetch = l :=
+        List.filter_eq_self.mpr (fun a _ => by simp [hits_eq_nil_of_zero hr hzero a])
       rw [heq]; exact hl
     · simp only [hzero, Bool.false_eq_true, ↓reduceIte]
       by_cases hall : (p.staticStatus.isTrue && decide (br.lower > 0)) = true
       · simp only [hall, ↓reduceIte]
         have ⟨ht, hpos⟩ := Bool.and_eq_true _ _ |>.mp hall
-        have hrpos : 0 < r.length := Nat.lt_of_lt_of_le (of_decide_eq_true hpos) hr.1
-        have hfne0 : fetch ≠ some 0 := by
-          intro hf0; subst hf0; simp at hzero
-        have hnil : joinRows .anti p l r fetch = [] := by
-          simp only [joinRows]
-          apply List.filter_eq_nil_iff.mpr
-          intro a _
-          have hlen := hits_length_of_true ht fetch a r
-          have hgt : 0 < (limitRows fetch (r.filter fun b => test p (a ++ b))).length := by
-            rw [hlen]
-            cases fetch with
-            | none => exact hrpos
-            | some f =>
-              cases f with
-              | zero => exact absurd rfl hfne0
-              | succ f' => simp [capNat, Option.elim]; omega
-          cases hlist : limitRows fetch (r.filter fun b => test p (a ++ b)) with
-          | nil => simp [hlist] at hgt
-          | cons _ _ => simp
+        have hfne0 : fetch ≠ some 0 := by intro hf0; subst hf0; simp at hzero
+        have hnil : joinRows .anti p l r fetch = [] :=
+          List.filter_eq_nil_iff.mpr (fun a _ => by
+            have hgt := hits_pos_of_true hr ht hpos hfne0 a
+            cases hlist : limitRows fetch (r.filter fun b => test p (a ++ b)) with
+            | nil => simp [hlist] at hgt
+            | cons _ _ => simp [hlist])
         rw [hnil]; exact CardBound.holds_exact []
       · simp only [hall, Bool.false_eq_true, ↓reduceIte]
         exact ⟨Nat.zero_le _, fun u hu => Nat.le_trans (List.length_filter_le _ _) (hl.2 u hu)⟩
@@ -218,29 +234,10 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
         simp only [joinRows]
         have h := length_flatMap_eq_mul
           (fun a => extend a (some w) (limitRows fetch (r.filter fun b => test p (a ++ b)))) 1 l
-          (by
-            intro a _
-            rw [length_extend_some]
-            simp only [Bool.or_eq_true] at hzero
-            rcases hzero with (hu | hf0) | hr0
-            · simp [hits_eq_nil_of_unsat hu fetch a r]
-            · have : fetch = some 0 := by simpa using hf0
-              subst this; simp [limitRows]
-            · have hru : br.upper = some 0 := by simpa using hr0
-              have hrnil : r = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hr.2 0 hru))
-              subst hrnil; cases fetch <;> simp [limitRows])
+          (fun a _ => by rw [length_extend_some, hits_eq_nil_of_zero hr hzero a]; rfl)
         simpa using h
       exact ⟨hlen ▸ hl.1, fun u hu => hlen ▸ hl.2 u hu⟩
     · simp only [hzero, Bool.false_eq_true, ↓reduceIte]
-      have hcapMax : ∀ u, (capOpt fetch br.upper).map (max 1) = some u →
-          max 1 (capNat fetch r.length) ≤ u := by
-        intro u hu
-        cases hc : capOpt fetch br.upper with
-        | none => simp [hc] at hu
-        | some v =>
-          simp [hc] at hu; subst hu
-          exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-            Nat.le_trans (capOpt_sound hr v hc) (Nat.le_max_right _ _)⟩
       by_cases ht : p.staticStatus.isTrue = true
       · simp only [ht, ↓reduceIte]
         have hlen : (joinRows (.left w) p l r fetch).length =
@@ -254,7 +251,7 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
           exact Nat.mul_le_mul hl.1 (Nat.max_le.mpr ⟨Nat.le_max_left _ _,
             Nat.le_trans (capNat_mono fetch hr.1) (Nat.le_max_right _ _)⟩)
         · rw [hlen]
-          exact optMul_sound hl.2 hcapMax hu
+          exact optMul_sound hl.2 (capOpt_max_one_sound hr) hu
       · simp only [ht, Bool.false_eq_true, ↓reduceIte]
         refine ⟨?_, fun u hu => ?_⟩
         · have hge : l.length ≤ (joinRows (.left w) p l r fetch).length := by
@@ -272,7 +269,7 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
             rw [length_extend_some]
             exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
               Nat.le_trans (hits_length_le p fetch a r) (Nat.le_max_right _ _)⟩
-          exact Nat.le_trans hle (optMul_sound hl.2 hcapMax hu)
+          exact Nat.le_trans hle (optMul_sound hl.2 (capOpt_max_one_sound hr) hu)
   | right w =>
     unfold joinCardBound
     dsimp only
@@ -288,16 +285,7 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
               (fun a => extend a none (limitRows fetch (r.filter fun b => test p (a ++ b)))) 0 l
               (fun a _ => by simp [hits_eq_nil_of_unsat hu fetch a r, extend])
             simpa using this
-          have h2 : r.filter (fun b => !(l.any fun a => test p (a ++ b))) = r :=
-            List.filter_eq_self.mpr (fun b _ => by
-              have : l.any (fun a => test p (a ++ b)) = false := by
-                cases h : l.any (fun a => test p (a ++ b))
-                · rfl
-                · rcases List.any_eq_true.mp h with ⟨a, _, hab⟩
-                  rw [Pred.test_of_alwaysUnsat hu (a ++ b)] at hab
-                  cases hab
-              simp [this])
-          rw [h1, h2]; simp
+          rw [h1, unmatched_eq_self_of_unsat hu l r]; simp
         · have hlu : bl.upper = some 0 := by simpa using hl0
           have hlnil : l = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hl.2 0 hlu))
           subst hlnil
@@ -315,13 +303,7 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
               l.length * capNat fetch r.length :=
             length_flatMap_eq_mul _ (capNat fetch r.length) l
               (fun a _ => by rw [length_extend_none, hits_length_of_true ht fetch a r])
-          have h2 : r.filter (fun b => !(l.any fun a => test p (a ++ b))) = [] := by
-            apply List.filter_eq_nil_iff.mpr
-            intro b _
-            cases l with
-            | nil => simp at hlpos
-            | cons a _ => simp [Pred.test_of_alwaysTrue ht (a ++ b)]
-          rw [h1, h2]; simp
+          rw [h1, unmatched_eq_nil_of_true ht hlpos r]; simp
         refine ⟨?_, fun u hu => ?_⟩
         · rw [hlen]; exact Nat.mul_le_mul hl.1 (capNat_mono fetch hr.1)
         · rw [hlen]; exact optMul_sound hl.2 (capOpt_sound hr) hu
@@ -369,16 +351,7 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
             (fun a => extend a (some v_w) (limitRows fetch (r.filter fun b => test p (a ++ b)))) 1 l
             (fun a _ => by simp [hits_eq_nil_of_unsat hu fetch a r, extend])
           simpa using this
-        have h2 : r.filter (fun b => !(l.any fun a => test p (a ++ b))) = r :=
-          List.filter_eq_self.mpr (fun b _ => by
-            have : l.any (fun a => test p (a ++ b)) = false := by
-              cases h : l.any (fun a => test p (a ++ b))
-              · rfl
-              · rcases List.any_eq_true.mp h with ⟨a, _, hab⟩
-                rw [Pred.test_of_alwaysUnsat hu (a ++ b)] at hab
-                cases hab
-            simp [this])
-        rw [h1, h2]
+        rw [h1, unmatched_eq_self_of_unsat hu l r]
       refine ⟨?_, fun u hbu => ?_⟩
       · rw [hlen]; exact Nat.add_le_add hl.1 hr.1
       · rw [hlen]; exact optAdd_sound hl.2 hr.2 hbu
@@ -404,15 +377,6 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
             simpa using this
           exact ⟨hlen ▸ hl.1, fun u hbu => hlen ▸ hl.2 u hbu⟩
         · simp only [hr0, Bool.false_eq_true, ↓reduceIte]
-          have hcapMax : ∀ u, (capOpt fetch br.upper).map (max 1) = some u →
-              max 1 (capNat fetch r.length) ≤ u := by
-            intro u hbu
-            cases hc : capOpt fetch br.upper with
-            | none => simp [hc] at hbu
-            | some v =>
-              simp [hc] at hbu; subst hbu
-              exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-                Nat.le_trans (capOpt_sound hr v hc) (Nat.le_max_right _ _)⟩
           by_cases hall : (p.staticStatus.isTrue && decide (bl.lower > 0)) = true
           · simp only [hall, ↓reduceIte]
             have ⟨ht, hpos⟩ := Bool.and_eq_true _ _ |>.mp hall
@@ -425,19 +389,13 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
                   l.length * max 1 (capNat fetch r.length) :=
                 length_flatMap_eq_mul _ (max 1 (capNat fetch r.length)) l
                   (fun a _ => by rw [length_extend_some, hits_length_of_true ht fetch a r])
-              have h2 : r.filter (fun b => !(l.any fun a => test p (a ++ b))) = [] := by
-                apply List.filter_eq_nil_iff.mpr
-                intro b _
-                cases l with
-                | nil => simp at hlpos
-                | cons a _ => simp [Pred.test_of_alwaysTrue ht (a ++ b)]
-              rw [h1, h2]; simp
+              rw [h1, unmatched_eq_nil_of_true ht hlpos r]; simp
             refine ⟨?_, fun u hbu => ?_⟩
             · rw [hlen]
               exact Nat.mul_le_mul hl.1 (Nat.max_le.mpr ⟨Nat.le_max_left _ _,
                 Nat.le_trans (capNat_mono fetch hr.1) (Nat.le_max_right _ _)⟩)
             · rw [hlen]
-              exact optMul_sound hl.2 hcapMax hbu
+              exact optMul_sound hl.2 (capOpt_max_one_sound hr) hbu
           · simp only [hall, Bool.false_eq_true, ↓reduceIte]
             cases fetch with
             | none =>
@@ -490,6 +448,6 @@ theorem joinCardBound_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
                 have h2 : (r.filter fun b => !(l.any fun a => test p (a ++ b))).length ≤ r.length :=
                   List.length_filter_le _ _
                 exact Nat.le_trans (Nat.add_le_add h1 h2)
-                  (optAdd_sound (fun um hum => optMul_sound hl.2 hcapMax hum) hr.2 hbu)
+                  (optAdd_sound (fun um hum => optMul_sound hl.2 (capOpt_max_one_sound hr) hum) hr.2 hbu)
 
 end SummonDB.DAG

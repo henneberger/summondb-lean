@@ -25,45 +25,38 @@ theorem Cell.compare?_none_right (x : Cell) {y : Cell} (h : y.isOrderedScalar = 
     | array _ | record _ | map _ => cases a <;> rfl
   | array _ | record _ | map _ => rfl
 
+private theorem ord_swap_of_eq {α : Type} [Ord α] [Std.OrientedOrd α] {x y : α} {o : Ordering}
+    (h : compare x y = o) : compare y x = o.swap := by
+  have := Std.OrientedOrd.eq_swap (a := y) (b := x)
+  rw [h] at this
+  exact this
+
 private theorem ord_self_ne_gt {α : Type} [Ord α] [Std.OrientedOrd α] (x : α) :
     compare x x ≠ .gt := by
   intro h
-  have hswap := Std.OrientedOrd.eq_swap (a := x) (b := x)
+  have hswap := ord_swap_of_eq h
   rw [h] at hswap
-  simp at hswap
+  cases hswap
 
 private theorem ord_asymm_gt {α : Type} [Ord α] [Std.OrientedOrd α] {x y : α}
     (h : compare x y = .gt) : compare y x ≠ .gt := by
-  have hswap : compare y x = .lt := by
-    have := Std.OrientedOrd.eq_swap (a := y) (b := x)
-    rw [h] at this
-    exact this
-  rw [hswap]
+  rw [ord_swap_of_eq h]
   decide
 
 private theorem ord_trans_gt {α : Type} [Ord α] [Std.OrientedOrd α] [Std.TransOrd α] {x y z : α}
     (h1 : compare x y = .gt) (h2 : compare y z = .gt) : compare x z = .gt := by
-  have hzy : compare z y = .lt := by
-    have := Std.OrientedOrd.eq_swap (a := z) (b := y)
-    rw [h2] at this; exact this
-  have hyx : compare y x = .lt := by
-    have := Std.OrientedOrd.eq_swap (a := y) (b := x)
-    rw [h1] at this; exact this
+  have hzy := ord_swap_of_eq h2
+  have hyx := ord_swap_of_eq h1
   have hzx_le : (compare z x).isLE = true :=
     Std.TransOrd.isLE_trans (b := y) (by rw [hzy]; rfl) (by rw [hyx]; rfl)
   cases hzx : compare z x with
   | gt => simp [hzx] at hzx_le
   | eq =>
-    have hxz : compare x z = .eq := by
-      have := Std.OrientedOrd.eq_swap (a := x) (b := z)
-      rw [hzx] at this; exact this
+    have hxz := ord_swap_of_eq hzx
     have hxy_le : (compare x y).isLE = true :=
       Std.TransOrd.isLE_trans (b := z) (by rw [hxz]; rfl) (by rw [hzy]; rfl)
     simp [h1] at hxy_le
-  | lt =>
-    have := Std.OrientedOrd.eq_swap (a := x) (b := z)
-    rw [hzx] at this
-    exact this
+  | lt => exact ord_swap_of_eq hzx
 
 private theorem list_lex_self {α : Type} (cmp : α → α → Ordering)
     (hself : ∀ a, cmp a a = .eq) (xs : List α) :
@@ -221,12 +214,6 @@ theorem Cell.compare?_asymm_gt {x y : Cell} (h : x.compare? y = some .gt) :
         cases b with
         | bool bb => revert h; cases ba <;> cases bb <;> decide
         | _ => simp [compare?] at h
-      | text sa =>
-        cases b with
-        | text sb =>
-          intro h'
-          exact ord_asymm_gt (Option.some.inj h) (Option.some.inj h')
-        | _ => simp [compare?] at h
       | binary bsa =>
         cases b with
         | binary bsb =>
@@ -234,24 +221,10 @@ theorem Cell.compare?_asymm_gt {x y : Cell} (h : x.compare? y = some .gt) :
           have hlt : compare bsb bsa = .lt := list_lex_asymm compare uint8_cmp_swap h
           rw [hlt]; decide
         | _ => simp [compare?] at h
-      | date da =>
-        cases b with
-        | date db =>
-          intro h'
-          exact ord_asymm_gt (Option.some.inj h) (Option.some.inj h')
-        | _ => simp [compare?] at h
-      | timestamp ta =>
-        cases b with
-        | timestamp tb =>
-          intro h'
-          exact ord_asymm_gt (Option.some.inj h) (Option.some.inj h')
-        | _ => simp [compare?] at h
-      | interval ia =>
-        cases b with
-        | interval ib =>
-          intro h'
-          exact ord_asymm_gt (Option.some.inj h) (Option.some.inj h')
-        | _ => simp [compare?] at h
+      | text _ | date _ | timestamp _ | interval _ =>
+        cases b <;> first
+          | (intro h'; exact ord_asymm_gt (Option.some.inj h) (Option.some.inj h'))
+          | (simp [compare?] at h)
 
 theorem Cell.compare?_trans_gt {x y z : Cell}
     (h1 : x.compare? y = some .gt) (h2 : y.compare? z = some .gt) :
@@ -295,15 +268,6 @@ theorem Cell.compare?_trans_gt {x y z : Cell}
             | bool bc => revert h1 h2; cases ba <;> cases bb <;> cases bc <;> decide
             | _ => simp [compare?] at h2
           | _ => simp [compare?] at h1
-        | text sa =>
-          cases b with
-          | text sb =>
-            cases c with
-            | text sc =>
-              simp only [compare?, Option.some.injEq] at h1 h2 ⊢
-              exact ord_trans_gt h1 h2
-            | _ => simp [compare?] at h2
-          | _ => simp [compare?] at h1
         | binary bsa =>
           cases b with
           | binary bsb =>
@@ -313,33 +277,12 @@ theorem Cell.compare?_trans_gt {x y z : Cell}
               exact list_lex_trans compare uint8_cmp_trans_gt uint8_cmp_eq h1 h2
             | _ => simp [compare?] at h2
           | _ => simp [compare?] at h1
-        | date da =>
-          cases b with
-          | date db =>
-            cases c with
-            | date dc =>
-              simp only [compare?, Option.some.injEq] at h1 h2 ⊢
-              exact ord_trans_gt h1 h2
-            | _ => simp [compare?] at h2
-          | _ => simp [compare?] at h1
-        | timestamp ta =>
-          cases b with
-          | timestamp tb =>
-            cases c with
-            | timestamp tc =>
-              simp only [compare?, Option.some.injEq] at h1 h2 ⊢
-              exact ord_trans_gt h1 h2
-            | _ => simp [compare?] at h2
-          | _ => simp [compare?] at h1
-        | interval ia =>
-          cases b with
-          | interval ib =>
-            cases c with
-            | interval ic =>
-              simp only [compare?, Option.some.injEq] at h1 h2 ⊢
-              exact ord_trans_gt h1 h2
-            | _ => simp [compare?] at h2
-          | _ => simp [compare?] at h1
+        | text _ | date _ | timestamp _ | interval _ =>
+          cases b <;> first
+            | (simp [compare?] at h1; done)
+            | (cases c <;> first
+                | (simp [compare?] at h2; done)
+                | (simp only [compare?, Option.some.injEq] at h1 h2 ⊢; exact ord_trans_gt h1 h2))
 
 theorem Cell.sqlGt_eq_some_true {x y : Cell} :
     x.sqlGt y = some true ↔ x.compare? y = some .gt := by

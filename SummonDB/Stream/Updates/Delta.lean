@@ -169,17 +169,13 @@ theorem weight_flatten (ds : List Delta) (r : Row) :
     · have hbeq : (x == r) = false := beq_false_of_ne h
       simp [h, hbeq]
 
+theorem retractTable_eq_neg_ofTable (t : Table) : retractTable t = neg (ofTable t) := by
+  simp [retractTable, neg, ofTable, List.map_map, Function.comp_def, Change.delete,
+    Change.neg, Change.insert]
+
 @[simp] theorem weight_retractTable (t : Table) (r : Row) :
     weight (retractTable t) r = -(t.count r : Int) := by
-  induction t with
-  | nil => rfl
-  | cons x xs ih =>
-    change weight (Change.delete x :: retractTable xs) r = -((x :: xs).count r : Int)
-    simp only [Change.delete, weight_cons, ih, List.count_cons]
-    by_cases h : x = r
-    · subst h; simp
-    · have hbeq : (x == r) = false := beq_false_of_ne h
-      simp [h, hbeq]
+  rw [retractTable_eq_neg_ofTable, weight_neg, weight_ofTable]
 
 theorem weight_eq_zero_of_not_mem {d : Delta} {r : Row}
     (h : r ∉ d.map Change.row) : weight d r = 0 := by

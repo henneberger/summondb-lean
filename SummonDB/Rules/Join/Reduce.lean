@@ -43,26 +43,14 @@ def joinReduceRule : Expansion where
     | n => .keep n
   sound := by
     intro db g n
-    split
-    · simpa [Replacement.result, Replacement.keep, tables_cons, read, Node.exec] using
-        (joinRows_inner_of_test_false (.const false) test_const_false
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · simpa [Replacement.result, Replacement.keep, tables_cons, read, Node.exec] using
-        (joinRows_inner_of_test_false .unknown test_unknown
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · simpa [Replacement.result, Replacement.keep, tables_cons, read, Node.exec] using
-        (joinRows_semi_of_test_false (.const false) test_const_false
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · simpa [Replacement.result, Replacement.keep, tables_cons, read, Node.exec] using
-        (joinRows_semi_of_test_false .unknown test_unknown
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · simpa [Replacement.result, Replacement.bypass, Node.exec] using
-        (joinRows_anti_of_test_false (.const false) test_const_false
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · simpa [Replacement.result, Replacement.bypass, Node.exec] using
-        (joinRows_anti_of_test_false .unknown test_unknown
-          (read (tables db g) _) (read (tables db g) _)).symm
-    · rfl
+    split <;>
+      simp [Replacement.result, Replacement.keep, Replacement.bypass, tables_cons, read,
+        Node.exec, joinRows_inner_of_test_false _ test_const_false,
+        joinRows_inner_of_test_false _ test_unknown,
+        joinRows_semi_of_test_false _ test_const_false,
+        joinRows_semi_of_test_false _ test_unknown,
+        joinRows_anti_of_test_false _ test_const_false,
+        joinRows_anti_of_test_false _ test_unknown]
 
 theorem joinReduceRule_filter (g : Graph) (p : Pred) (i : Nat) :
     joinReduceRule.apply g (.filter p i) = .keep (.filter p i) := rfl

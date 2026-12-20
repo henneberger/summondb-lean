@@ -171,6 +171,12 @@ theorem filter_isNull_length (t : Table) (col : Nat) :
     · simp [h, List.count_cons_self, ih]
     · simp [h, List.count_cons_of_ne (Ne.symm h), ih]
 
+theorem test_eq_col_lit (r : Row) (col : Nat) (v : Cell) :
+    test (.eq (.col col) (.lit v)) r =
+      decide (Row.atCol r col ≠ .null ∧ Row.atCol r col = v) := by
+  simp only [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
+  by_cases hr : Row.atCol r col = .null <;> by_cases hv : v = .null <;> simp [hr, hv]
+
 theorem filter_eq_length (t : Table) (col : Nat) (v : Cell) :
     (t.filter (test (.eq (.col col) (.lit v)))).length =
       freqLookup (collectFreqs t col) v := by
@@ -180,14 +186,7 @@ theorem filter_eq_length (t : Table) (col : Nat) (v : Cell) :
   | nil => simp
   | cons r rs ih =>
     simp only [List.filter_cons, List.map_cons]
-    have htest : test (.eq (.col col) (.lit v)) r = decide (Row.atCol r col ≠ .null ∧ Row.atCol r col = v) := by
-      simp only [test, Pred.eval, Expr.eval, Cell.sqlEq]
-      by_cases hr : Row.atCol r col = .null
-      · simp [hr, Truth.accept]
-      · by_cases hv : v = .null
-        · simp [hr, hv, Truth.accept]
-        · simp [hr, hv, Truth.accept]
-    rw [htest]
+    rw [test_eq_col_lit]
     by_cases hv : v = .null
     · subst hv
       simp only [↓reduceIte] at ih ⊢

@@ -110,6 +110,15 @@ theorem minusCardBound_sound (all : Bool) {bl br : CardBound} {l r : Table}
       Nat.le_trans (length_matchBag_le_left false _ _) (length_setRows_le all l)
     exact Nat.le_trans h1 (hl.2 u hu)
 
+private def groupingSetRows (spec : Grouping) (t : Table) (indices : List Nat) : Table :=
+  let key := fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
+    if indices.contains i then x else Cell.null
+  let groups := if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
+                else (t.map key).eraseDups
+  groups.map fun k =>
+    let group := t.filter fun r => key r == k
+    k ++ spec.calls.map (fun a => a.run group)
+
 private theorem aggregate_fold_sound (spec : Grouping) (b : CardBound) (t : Table)
     (hb : b.holds t) (sets : List (List Nat)) :
     ∀ (acc : CardBound) (prefixRows : Table),
@@ -118,14 +127,7 @@ private theorem aggregate_fold_sound (spec : Grouping) (b : CardBound) (t : Tabl
         let part := if indices.isEmpty then CardBound.exact 1
                     else { lower := min 1 b.lower, upper := b.upper }
         CardBound.add acc part) acc).holds
-      (prefixRows ++ sets.flatMap fun indices =>
-        let key := fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-          if indices.contains i then x else Cell.null
-        let groups := if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-                      else (t.map key).eraseDups
-        groups.map fun k =>
-          let group := t.filter fun r => key r == k
-          k ++ spec.calls.map (fun a => a.run group)) := by
+      (prefixRows ++ sets.flatMap (groupingSetRows spec t)) := by
   induction sets with
   | nil =>
     intro acc prefixRows hacc
@@ -133,49 +135,12 @@ private theorem aggregate_fold_sound (spec : Grouping) (b : CardBound) (t : Tabl
   | cons indices rest ih =>
     intro acc prefixRows hacc
     simp only [List.foldl_cons, List.flatMap_cons]
-    have hassoc : prefixRows ++ (
-        (if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-         else (t.map (fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-           if indices.contains i then x else Cell.null)).eraseDups).map (fun k =>
-             let group := t.filter fun r =>
-               ((project spec.keys r).zipIdx.map fun (x, i) =>
-                 if indices.contains i then x else Cell.null) == k
-             k ++ spec.calls.map (fun a => a.run group)) ++
-        rest.flatMap fun indices =>
-          let key := fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-            if indices.contains i then x else Cell.null
-          let groups := if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-                        else (t.map key).eraseDups
-          groups.map fun k =>
-            let group := t.filter fun r => key r == k
-            k ++ spec.calls.map (fun a => a.run group)) =
-      (prefixRows ++ (if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-         else (t.map (fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-           if indices.contains i then x else Cell.null)).eraseDups).map (fun k =>
-             let group := t.filter fun r =>
-               ((project spec.keys r).zipIdx.map fun (x, i) =>
-                 if indices.contains i then x else Cell.null) == k
-             k ++ spec.calls.map (fun a => a.run group))) ++
-      rest.flatMap fun indices =>
-        let key := fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-          if indices.contains i then x else Cell.null
-        let groups := if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-                      else (t.map key).eraseDups
-        groups.map fun k =>
-          let group := t.filter fun r => key r == k
-          k ++ spec.calls.map (fun a => a.run group) := by
-      rw [List.append_assoc]
-    rw [hassoc]
+    rw [← List.append_assoc]
     apply ih
     have hpart : (if indices.isEmpty then CardBound.exact 1
                   else { lower := min 1 b.lower, upper := b.upper }).holds
-        ((if indices.isEmpty then [List.replicate spec.keys.length Cell.null]
-          else (t.map (fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
-            if indices.contains i then x else Cell.null)).eraseDups).map (fun k =>
-              let group := t.filter fun r =>
-                ((project spec.keys r).zipIdx.map fun (x, i) =>
-                  if indices.contains i then x else Cell.null) == k
-              k ++ spec.calls.map (fun a => a.run group))) := by
+        (groupingSetRows spec t indices) := by
+      unfold groupingSetRows
       cases hi : indices.isEmpty
       · simp only [Bool.false_eq_true, ↓reduceIte, CardBound.holds, List.length_map]
         refine ⟨?_, fun u hu => ?_⟩
@@ -203,6 +168,7 @@ theorem aggregateCardBound_sound (spec : Grouping) {b : CardBound} {t : Table} (
   unfold aggregateCardBound Grouping.run
   have h := aggregate_fold_sound spec b t hb (spec.sets.getD [List.range spec.keys.length])
     (CardBound.exact 0) [] (CardBound.holds_exact [])
-  simpa using h
+  simp only [groupingSetRows, List.nil_append] at h
+  exact h
 
 end SummonDB.DAG

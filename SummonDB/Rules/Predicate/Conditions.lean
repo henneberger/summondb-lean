@@ -10,11 +10,12 @@ private def eqPairsOf (cs : List Pred) : List (Expr × Expr) :=
     | _ => []
 
 private def seedBindings (cs : List Pred) : List (Expr × Cell) :=
-  cs.flatMap fun
-    | .eq e (.lit v) | .eq (.lit v) e
-    | .notDistinct e (.lit v) | .notDistinct (.lit v) e => [(e, v), (.lit v, v)]
+  cs.flatMap fun c =>
+    match c with
     | .isNull e => [(e, .null)]
-    | _ => []
+    | _ => match c.eqLit? with
+      | some (e, v) => [(e, v), (.lit v, v)]
+      | none => []
 
 private def stepBindings (pairs : List (Expr × Expr)) (known : List (Expr × Cell)) :
     List (Expr × Cell) :=
@@ -39,19 +40,13 @@ private theorem eqPairsOf_sound (cs : List Pred) (r : Row)
   have htr := hcs c hc
   cases c with
   | eq a b =>
-    have heq : a.eval r ≠ .null ∧ a.eval r = b.eval r :=
-      (Pred.eq_spec r a b).mp (by
-        cases he : (Pred.eq a b).eval r with
-        | none => simp [test, Truth.accept, he] at htr
-        | some bv => cases bv <;> simp [test, Truth.accept, he] at htr; rfl)
+    have heq := (Pred.eq_spec r a b).mp ((testTrue_iff _ r).mp htr)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc
     rcases hpc with rfl | rfl
     · exact heq.2
     · exact heq.2.symm
   | notDistinct a b =>
-    have heq : a.eval r = b.eval r := by
-      simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at htr
-      exact htr
+    have heq : a.eval r = b.eval r := by simpa [Pred.eval] using (testTrue_iff _ r).mp htr
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc
     rcases hpc with rfl | rfl
     · exact heq
@@ -65,29 +60,17 @@ private theorem seedBindings_sound (cs : List Pred) (r : Row)
   simp only [seedBindings, List.mem_flatMap] at hkv
   rcases hkv with ⟨c, hc, hmem⟩
   have htr := hcs c hc
-  cases c with
-  | eq a b =>
-    have heq : a.eval r ≠ .null ∧ a.eval r = b.eval r :=
-      (Pred.eq_spec r a b).mp (by
-        cases he : (Pred.eq a b).eval r with
-        | none => simp [test, Truth.accept, he] at htr
-        | some bv => cases bv <;> simp [test, Truth.accept, he] at htr; rfl)
-    cases a <;> cases b <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-    all_goals rcases hmem with rfl | rfl <;> first | exact heq.2 | exact heq.2.symm | rfl
-  | notDistinct a b =>
-    have heq : a.eval r = b.eval r := by
-      simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at htr
-      exact htr
-    cases a <;> cases b <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-    all_goals rcases hmem with rfl | rfl <;> first | exact heq | exact heq.symm | rfl
-  | isNull a =>
-    have hnull : a.eval r = .null := by
-      simp only [test, Pred.eval, Truth.accept, Option.getD_some, decide_eq_true_eq] at htr
-      exact htr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+  split at hmem
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
     rcases hmem with rfl
-    exact hnull
-  | _ => simp at hmem
+    simpa [Pred.eval] using (testTrue_iff _ r).mp htr
+  · split at hmem
+    · next e v hql =>
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl
+      · exact Pred.eqLit?_sound hql htr
+      · rfl
+    · simp at hmem
 
 private theorem stepBindings_sound (pairs : List (Expr × Expr)) (known : List (Expr × Cell))
     (r : Row)
@@ -160,21 +143,13 @@ private theorem knownContradiction_sound (cs : List Pred) (known : List (Expr ×
     cases c with
     | eq a b =>
       simp only [Bool.or_eq_true, beq_iff_eq] at hmatch
-      have hspec : a.eval r ≠ .null ∧ a.eval r = b.eval r :=
-        (Pred.eq_spec r a b).mp (by
-          cases hv' : (Pred.eq a b).eval r with
-          | none => simp [test, Truth.accept, hv'] at htr
-          | some bv => cases bv <;> simp [test, Truth.accept, hv'] at htr; rfl)
+      have hspec := (Pred.eq_spec r a b).mp ((testTrue_iff _ r).mp htr)
       rcases hmatch with rfl | rfl
       · exact hspec.1 he
       · exact hspec.1 (hspec.2.trans he)
     | gt a b =>
       simp only [Bool.or_eq_true, beq_iff_eq] at hmatch
-      have hspec : (a.eval r).compare? (b.eval r) = some .gt :=
-        (Pred.gt_spec r a b).mp (by
-          cases hv' : (Pred.gt a b).eval r with
-          | none => simp [test, Truth.accept, hv'] at htr
-          | some bv => cases bv <;> simp [test, Truth.accept, hv'] at htr; rfl)
+      have hspec := (Pred.gt_spec r a b).mp ((testTrue_iff _ r).mp htr)
       rcases hmatch with rfl | rfl
       · rw [he] at hspec; cases b.eval r <;> simp [Cell.compare?, Cell.null] at hspec
       · rw [he] at hspec; cases a.eval r with
@@ -188,10 +163,7 @@ private theorem knownContradiction_sound (cs : List Pred) (known : List (Expr ×
       rcases href with ⟨⟨ea, va⟩, ha, rfl, ⟨eb, vb⟩, hb, rfl, hne⟩
       have hva := hknown (ea, va) ha
       have hvb := hknown (eb, vb) hb
-      have hgt : (Pred.gt ea eb).eval r = some true := by
-        cases hv' : (Pred.gt ea eb).eval r with
-        | none => simp [test, Truth.accept, hv'] at htr
-        | some bv => cases bv <;> simp [test, Truth.accept, hv'] at htr; rfl
+      have hgt := (testTrue_iff _ r).mp htr
       simp only [Pred.eval, hva, hvb] at hgt
       exact hne hgt
     | neg p =>
@@ -201,23 +173,21 @@ private theorem knownContradiction_sound (cs : List Pred) (known : List (Expr ×
         rcases href with ⟨⟨ea, va⟩, ha, ⟨rfl, hnn⟩, ⟨eb, vb⟩, hb, rfl, rfl⟩
         have hva := hknown (ea, va) ha
         have hvb := hknown (eb, va) hb
-        have hneg : (Pred.neg (.eq ea eb)).eval r = some true := by
-          cases hv' : (Pred.neg (.eq ea eb)).eval r with
-          | none => simp [test, Truth.accept, hv'] at htr
-          | some bv => cases bv <;> simp [test, Truth.accept, hv'] at htr; rfl
-        have hfalse : (Pred.eq ea eb).eval r = some false := (Pred.neg_spec r _).mp hneg
+        have hfalse := (Pred.neg_spec r _).mp ((testTrue_iff _ r).mp htr)
         simp [Pred.eval, Cell.sqlEq, hva, hvb, hnn] at hfalse
       | notDistinct a b =>
         simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at href
         rcases href with ⟨⟨ea, va⟩, ha, rfl, ⟨eb, vb⟩, hb, rfl, rfl⟩
         have hva := hknown (ea, va) ha
         have hvb := hknown (eb, va) hb
-        simp [test, Pred.eval, Truth.neg, Truth.accept, hva, hvb] at htr
+        have hfalse := (Pred.neg_spec r _).mp ((testTrue_iff _ r).mp htr)
+        simp [Pred.eval, hva, hvb] at hfalse
       | isNull e =>
         simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at href
         rcases href with ⟨⟨e', v⟩, he', rfl, rfl⟩
         have hv := hknown (e', .null) he'
-        simp [test, Pred.eval, Truth.neg, Truth.accept, hv] at htr
+        have hfalse := (Pred.neg_spec r _).mp ((testTrue_iff _ r).mp htr)
+        simp [Pred.eval, hv] at hfalse
       | _ => simp at href
     | _ => simp at href
 

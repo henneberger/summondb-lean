@@ -13,17 +13,13 @@ def solve (c : α → Nat) (fs : List (α → α)) (x : α) (width : Option Nat 
 
 theorem solve_mem (c : α → Nat) (fs : List (α → α)) (x : α) (w : Option Nat) :
     Path fs x (solve c fs x w) := by
-  have self (rs : List (α → α)) : Path rs x x := by
-    induction rs with
-    | nil => rfl
-    | cons _ _ ih => exact .inl ih
   have ht : ∀ xs y, y ∈ w.elim id (beam c) xs → y ∈ xs := by
     cases w with
     | none => exact fun _ _ h => h
     | some n => exact beam_subset c n
   have h : solve c fs x w ∈ x :: states (w.elim id (beam c)) fs [x] := (pick_spec _ _ _).1
   rcases List.mem_cons.mp h with h | h
-  · rw [h]; exact self fs
+  · rw [h]; exact Path.refl fs x
   · simpa using (complete _ _ _).mp (subset _ ht fs _ _ h)
 
 theorem solve_le (c : α → Nat) (fs : List (α → α)) (x : α) (w : Option Nat) :

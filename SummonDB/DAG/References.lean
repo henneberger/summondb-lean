@@ -159,6 +159,14 @@ private theorem sum_range_beq (k a : Nat) (ha : a < k) :
       rw [ih hlt, hne]
       simp
 
+private theorem sum_map_add {α : Type} (xs : List α) (f g : α → Nat) :
+    (xs.map (fun x => f x + g x)).sum = (xs.map f).sum + (xs.map g).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    omega
+
 private theorem sum_range_count (k : Nat) (xs : List Nat) (h : ∀ x ∈ xs, x < k) :
     ((List.range k).map (fun t => xs.count t)).sum = xs.length := by
   induction xs with
@@ -167,17 +175,12 @@ private theorem sum_range_count (k : Nat) (xs : List Nat) (h : ∀ x ∈ xs, x <
   | cons a xs ih =>
     have ha : a < k := h a (by simp)
     have hxs : ∀ x ∈ xs, x < k := fun x hx => h x (List.mem_cons_of_mem a hx)
-    have hsplit : ∀ (ys : List Nat),
-        (ys.map (fun t => (a :: xs).count t)).sum =
-        (ys.map (fun t => if a == t then 1 else 0)).sum + (ys.map (fun t => xs.count t)).sum := by
-      intro ys
-      induction ys with
-      | nil => rfl
-      | cons y ys ihy =>
-        simp only [List.map_cons, List.sum_cons]
-        rw [ihy, List.count_cons]
-        omega
-    rw [hsplit (List.range k), sum_range_beq k a ha, ih hxs, List.length_cons]
+    have hcount : (List.range k).map (fun t => (a :: xs).count t) =
+        (List.range k).map (fun t => (if a == t then 1 else 0) + xs.count t) := by
+      apply List.map_congr_left
+      intro t _
+      simp only [List.count_cons, Nat.add_comm]
+    rw [hcount, sum_map_add, sum_range_beq k a ha, ih hxs, List.length_cons]
     omega
 
 /-- Handshaking lemma: in any valid graph, summing internal edge reference counts over all nodes
@@ -190,21 +193,12 @@ theorem sum_edgeRefCount_eq_total_refs (g : Graph) (hv : valid g = true) :
     simp only [valid, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hv
     simp only [List.length_cons, List.range_succ_eq_map, List.map_cons, List.sum_cons,
       edgeRefCount_zero, Nat.zero_add, List.map_map]
-    have hsplit : ∀ (ys : List Nat),
-        (ys.map (fun t => n.refs.count t + edgeRefCount g t)).sum =
-        (ys.map (fun t => n.refs.count t)).sum + (ys.map (edgeRefCount g)).sum := by
-      intro ys
-      induction ys with
-      | nil => rfl
-      | cons y ys ihy =>
-        simp only [List.map_cons, List.sum_cons]
-        omega
     have heq : (List.range g.length).map (edgeRefCount (n :: g) ∘ (· + 1)) =
         (List.range g.length).map (fun t => n.refs.count t + edgeRefCount g t) := by
       apply List.map_congr_left
       intro t _
       rfl
-    rw [heq, hsplit, sum_range_count g.length n.refs hv.1, ih hv.2]
+    rw [heq, sum_map_add, sum_range_count g.length n.refs hv.1, ih hv.2]
 
 /-- Number of times `target` appears in the ordered output roots list (counting repeated roots). -/
 def rootRefCount (roots : List Nat) (target : Nat) : Nat :=

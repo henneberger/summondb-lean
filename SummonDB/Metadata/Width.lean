@@ -37,6 +37,125 @@ theorem mem_zipIdx_getElem {α : Type} :
       rw [hsub]
       exact hget
 
+private def joinWidth (k : JoinKind) (wl? wr? : Option Nat) : Option Nat :=
+  match k with
+  | .semi | .anti => wl?
+  | .inner => match wl?, wr? with
+    | some u, some v => some (u + v)
+    | _, _ => none
+  | .left lw => match wl?, wr? with
+    | some u, some v => if v == lw then some (u + lw) else none
+    | _, _ => none
+  | .right rw => match wl?, wr? with
+    | some u, some v => if u == rw then some (rw + v) else none
+    | _, _ => none
+  | .full u v => match wl?, wr? with
+    | some lt, some rt => if lt == u && rt == v then some (u + v) else none
+    | _, _ => none
+
+private theorem joinRows_width_sound (k : JoinKind) (p : Pred) (fetch : Option Nat)
+    {wl? wr? : Option Nat} {l r : Table}
+    (hl : ∀ u, wl? = some u → ∀ x ∈ l, x.length = u)
+    (hr : ∀ v, wr? = some v → ∀ y ∈ r, y.length = v)
+    {w : Nat}
+    (hw : joinWidth k wl? wr? = some w)
+    {row : Row} (hrow : row ∈ joinRows k p l r fetch) : row.length = w := by
+  have hlimit_sub : ∀ (xs : Table) (y : Row), y ∈ limitRows fetch xs → y ∈ xs := by
+    intro xs y hy
+    cases fetch with
+    | none => exact hy
+    | some _ => exact List.mem_of_mem_take hy
+  cases k with
+  | semi | anti => exact hl w hw row (List.mem_filter.mp hrow).1
+  | inner =>
+    cases wl? with
+    | none => cases hw
+    | some u =>
+      cases wr? with
+      | none => cases hw
+      | some v =>
+        simp only [joinWidth, Option.some.injEq] at hw; subst hw
+        cases fetch with
+        | none =>
+          simp only [joinRows, List.mem_filter, List.mem_flatMap, List.mem_map] at hrow
+          rcases hrow.1 with ⟨x, hx, y, hy, rfl⟩
+          simp [hl u rfl x hx, hr v rfl y hy]
+        | some _ =>
+          simp only [joinRows, List.mem_flatMap] at hrow
+          rcases hrow with ⟨x, hx, hxt⟩
+          rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+          have hy' : y ∈ r := (List.mem_filter.mp (List.mem_of_mem_take hy)).1
+          simp [hl u rfl x hx, hr v rfl y hy']
+  | left rw =>
+    cases wl? with
+    | none => cases hw
+    | some u =>
+      cases wr? with
+      | none => cases hw
+      | some v =>
+        simp only [joinWidth] at hw
+        split at hw
+        · next hvw =>
+          have heq : v = rw := eq_of_beq hvw; subst heq
+          simp only [Option.some.injEq] at hw; subst hw
+          simp only [joinRows, List.mem_flatMap] at hrow
+          rcases hrow with ⟨x, hx, hxt⟩
+          unfold extend at hxt
+          split at hxt
+          · next _ _ _ hopt _ =>
+            simp only [Option.some.injEq] at hopt; subst hopt
+            simp only [List.mem_singleton] at hxt; subst hxt
+            simp [hl u rfl x hx]
+          · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+            have hy' : y ∈ r := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
+            simp [hl u rfl x hx, hr v rfl y hy']
+        · cases hw
+  | right lw =>
+    cases wl? with
+    | none => cases hw
+    | some u =>
+      cases wr? with
+      | none => cases hw
+      | some v =>
+        simp only [joinWidth] at hw
+        split at hw
+        · next huw =>
+          have heq : u = lw := eq_of_beq huw; subst heq
+          simp only [Option.some.injEq] at hw; subst hw
+          simp only [joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hrow
+          rcases hrow with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
+          · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+            have hy' : y ∈ r := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
+            simp [hl u rfl x hx, hr v rfl y hy']
+          · simp [hr v rfl y (List.mem_filter.mp hy).1]
+        · cases hw
+  | full lw rw =>
+    cases wl? with
+    | none => cases hw
+    | some u =>
+      cases wr? with
+      | none => cases hw
+      | some v =>
+        simp only [joinWidth] at hw
+        split at hw
+        · next huv =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at huv
+          rcases huv with ⟨rfl, rfl⟩
+          simp only [Option.some.injEq] at hw; subst hw
+          simp only [joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hrow
+          rcases hrow with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
+          · unfold extend at hxt
+            split at hxt
+            · next _ _ _ hopt _ =>
+              simp only [Option.some.injEq] at hopt; subst hopt
+              simp only [List.mem_singleton] at hxt; subst hxt
+              simp [hl u rfl x hx]
+            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
+              have hy' : y ∈ r := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
+              simp [hl u rfl x hx, hr v rfl y hy']
+          · simp [hr v rfl y (List.mem_filter.mp hy).1]
+        · cases hw
+
 /-- Certified row-width property over relational DAG nodes. -/
 def rowWidthProperty : Property (Option Nat) where
   derive get
@@ -98,12 +217,7 @@ def rowWidthProperty : Property (Option Nat) where
         simp only [Node.exec, TableFunction.run, List.mem_map] at hr
         rcases hr with ⟨_, _, rfl⟩
         rfl
-    | project es i =>
-      simp only [Option.some.injEq] at hw; subst hw
-      simp only [Node.exec, List.mem_map] at hr
-      rcases hr with ⟨x, _, rfl⟩
-      simp [SummonDB.project]
-    | «calc» p es i =>
+    | project es _ | «calc» _ es _ =>
       simp only [Option.some.injEq] at hw; subst hw
       simp only [Node.exec, List.mem_map] at hr
       rcases hr with ⟨x, _, rfl⟩
@@ -123,15 +237,8 @@ def rowWidthProperty : Property (Option Nat) where
       exact hab i w hw r ((orderRows_perm keys (b i)).subset hr)
     | snapshot _ _ _ i =>
       exact hab i w hw r (List.mem_filter.mp hr).1
-    | intersect all i j =>
-      have hm := matchBag_mem_left true _ _ hr
-      have hm' : r ∈ b i := by
-        cases all
-        · exact SetEq.mem_eraseDups.mp hm
-        · exact hm
-      exact hab i w hw r hm'
-    | minus all i j =>
-      have hm := matchBag_mem_left false _ _ hr
+    | intersect all i _ | minus all i _ =>
+      have hm := matchBag_mem_left _ _ _ hr
       have hm' : r ∈ b i := by
         cases all
         · exact SetEq.mem_eraseDups.mp hm
@@ -158,175 +265,8 @@ def rowWidthProperty : Property (Option Nat) where
           · exact hab i u hai r h1
           · exact hab j u haj r h2
         · cases hw
-    | join k p i j =>
-      dsimp only at hw
-      cases k with
-      | semi => exact hab i w hw r (List.mem_filter.mp hr).1
-      | anti => exact hab i w hw r (List.mem_filter.mp hr).1
-      | inner =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          simp only [Option.some.injEq] at hw; subst hw
-          simp only [Node.exec, joinRows, List.mem_filter, List.mem_flatMap, List.mem_map] at hr
-          rcases hr.1 with ⟨x, hx, y, hy, rfl⟩
-          simp [hab i u hai x hx, hab j v haj y hy]
-      | left rw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next hvw =>
-            have heq : v = rw := eq_of_beq hvw; subst heq
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_flatMap] at hr
-            rcases hr with ⟨x, hx, hxt⟩
-            unfold extend at hxt
-            split at hxt
-            · next _ _ _ hopt _ =>
-              simp only [Option.some.injEq] at hopt; subst hopt
-              simp only [List.mem_singleton] at hxt; subst hxt
-              simp [hab i u hai x hx]
-            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-              have hy' : y ∈ b j := by simp only [limitRows, List.mem_filter] at hy; exact hy.1
-              simp [hab i u hai x hx, hab j v haj y hy']
-          · cases hw
-      | right lw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next huw =>
-            have heq : u = lw := eq_of_beq huw; subst heq
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hr
-            rcases hr with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
-            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-              have hy' : y ∈ b j := by simp only [limitRows, List.mem_filter] at hy; exact hy.1
-              simp [hab i u hai x hx, hab j v haj y hy']
-            · simp [hab j v haj y (List.mem_filter.mp hy).1]
-          · cases hw
-      | full lw rw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next huv =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at huv
-            rcases huv with ⟨rfl, rfl⟩
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hr
-            rcases hr with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
-            · unfold extend at hxt
-              split at hxt
-              · next _ _ _ hopt _ =>
-                simp only [Option.some.injEq] at hopt; subst hopt
-                simp only [List.mem_singleton] at hxt; subst hxt
-                simp [hab i u hai x hx]
-              · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-                have hy' : y ∈ b j := by simp only [limitRows, List.mem_filter] at hy; exact hy.1
-                simp [hab i u hai x hx, hab j v haj y hy']
-            · simp [hab j v haj y (List.mem_filter.mp hy).1]
-          · cases hw
-    | correlate k p fetch i j =>
-      have hlimit_sub : ∀ (xs : Table) (y : Row), y ∈ limitRows fetch xs → y ∈ xs := by
-        intro xs y hy
-        cases fetch with
-        | none => exact hy
-        | some m => exact List.mem_of_mem_take hy
-      dsimp only at hw
-      cases k with
-      | semi => exact hab i w hw r (List.mem_filter.mp hr).1
-      | anti => exact hab i w hw r (List.mem_filter.mp hr).1
-      | inner =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          simp only [Option.some.injEq] at hw; subst hw
-          cases fetch with
-          | none =>
-            simp only [Node.exec, joinRows, List.mem_filter, List.mem_flatMap, List.mem_map] at hr
-            rcases hr.1 with ⟨x, hx, y, hy, rfl⟩
-            simp [hab i u hai x hx, hab j v haj y hy]
-          | some m =>
-            simp only [Node.exec, joinRows, List.mem_flatMap] at hr
-            rcases hr with ⟨x, hx, hxt⟩
-            rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-            have hy' : y ∈ b j := (List.mem_filter.mp (List.mem_of_mem_take hy)).1
-            simp [hab i u hai x hx, hab j v haj y hy']
-      | left rw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next hvw =>
-            have heq : v = rw := eq_of_beq hvw; subst heq
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_flatMap] at hr
-            rcases hr with ⟨x, hx, hxt⟩
-            unfold extend at hxt
-            split at hxt
-            · next _ _ _ hopt _ =>
-              simp only [Option.some.injEq] at hopt; subst hopt
-              simp only [List.mem_singleton] at hxt; subst hxt
-              simp [hab i u hai x hx]
-            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-              have hy' : y ∈ b j := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
-              simp [hab i u hai x hx, hab j v haj y hy']
-          · cases hw
-      | right lw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next huw =>
-            have heq : u = lw := eq_of_beq huw; subst heq
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hr
-            rcases hr with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
-            · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-              have hy' : y ∈ b j := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
-              simp [hab i u hai x hx, hab j v haj y hy']
-            · simp [hab j v haj y (List.mem_filter.mp hy).1]
-          · cases hw
-      | full lw rw =>
-        cases hai : a i <;> cases haj : a j <;> simp only [hai, haj] at hw
-        · cases hw
-        · cases hw
-        · cases hw
-        · rename_i u v
-          split at hw
-          · next huv =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at huv
-            rcases huv with ⟨rfl, rfl⟩
-            simp only [Option.some.injEq] at hw; subst hw
-            simp only [Node.exec, joinRows, List.mem_append, List.mem_flatMap, List.mem_map] at hr
-            rcases hr with ⟨x, hx, hxt⟩ | ⟨y, hy, rfl⟩
-            · unfold extend at hxt
-              split at hxt
-              · next _ _ _ hopt _ =>
-                simp only [Option.some.injEq] at hopt; subst hopt
-                simp only [List.mem_singleton] at hxt; subst hxt
-                simp [hab i u hai x hx]
-              · rcases List.mem_map.mp hxt with ⟨y, hy, rfl⟩
-                have hy' : y ∈ b j := (List.mem_filter.mp (hlimit_sub _ _ hy)).1
-                simp [hab i u hai x hx, hab j v haj y hy']
-            · simp [hab j v haj y (List.mem_filter.mp hy).1]
-          · cases hw
+    | join k p i j => exact joinRows_width_sound k p none (hab i) (hab j) hw hr
+    | correlate k p fetch i j => exact joinRows_width_sound k p fetch (hab i) (hab j) hw hr
     | aggregate spec i =>
       simp only [Option.some.injEq] at hw; subst hw
       simp only [Node.exec, Grouping.run, List.mem_flatMap, List.mem_map] at hr

@@ -43,11 +43,7 @@ private def probeRowWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (a : Row
     ([], { probeRowsScanned := 1, probeNullKeysSkipped := 1 })
   | some k =>
     let bucket := idx.lookup k
-    let out :=
-      if spec.residual == .const true then
-        bucket.map (a ++ ·)
-      else
-        (bucket.filter fun b => test spec.residual (a ++ b)).map (a ++ ·)
+    let out := HashIndex.probeBucket spec.residual a bucket
     let resChecks := if spec.residual == .const true then 0 else bucket.length
     (out, {
       probeRowsScanned := 1

@@ -9,6 +9,11 @@ def Path : List (α → α) → α → α → Prop
   | [], x, y => y = x
   | f :: fs, x, y => Path fs x y ∨ Path fs (f x) y
 
+theorem Path.refl (fs : List (α → α)) (x : α) : Path fs x x := by
+  induction fs with
+  | nil => rfl
+  | cons _ _ ih => exact .inl ih
+
 variable [DecidableEq α] [Hashable α]
 
 /-- The key is (pass position, entire plan). Equal keys have identical futures. -/

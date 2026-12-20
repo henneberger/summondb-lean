@@ -47,63 +47,9 @@ private theorem ratCompare_isLE_iff (a b : ℚ) :
     have h3 : ¬ a ≤ b := not_le_of_gt h
     simp [h1, h2, h3, Ordering.isLE]
 
-private theorem ratCompare_gt_iff (a b : ℚ) :
-    ((if a < b then Ordering.lt else if a = b then .eq else .gt) == .gt) = true ↔ b < a := by
-  rcases lt_trichotomy a b with h | rfl | h
-  · have h1 : ¬ b < a := not_lt_of_gt h
-    simp [h, h1]
-  · simp
-  · have h1 : ¬ a < b := not_lt_of_gt h
-    have h2 : a ≠ b := ne_of_gt h
-    simp [h, h1, h2]
-
 private theorem ord_swap_eq {α : Type} [Ord α] [Std.OrientedOrd α] (a b : α) :
     compare b a = (compare a b).swap :=
   Std.OrientedOrd.eq_swap
-
-private theorem ord_not_gt_of_le_of_not_gt {α : Type} [Ord α] [Std.TransOrd α]
-    {a b c : α}
-    (hab : (compare a b).isLE = true)
-    (hbc : (compare b c == .gt) = false) :
-    (compare a c == .gt) = false := by
-  have hbc_le : (compare b c).isLE = true := by
-    cases h : compare b c <;> simp_all [Ordering.isLE]
-  have hac_le := Std.TransOrd.isLE_trans hab hbc_le
-  cases h : compare a c <;> simp_all [Ordering.isLE]
-
-private theorem ord_gt_of_le_of_gt {α : Type} [Ord α] [Std.TransOrd α]
-    {a b c : α}
-    (hba : (compare b a).isLE = true)
-    (hbc : (compare b c == .gt) = true) :
-    (compare a c == .gt) = true := by
-  cases hac : compare a c with
-  | gt => rfl
-  | lt | eq =>
-    have hac_le : (compare a c).isLE = true := by simp [hac, Ordering.isLE]
-    have hbc_le := Std.TransOrd.isLE_trans hba hac_le
-    cases h : compare b c <;> simp_all [Ordering.isLE]
-
-private theorem ord_not_gt_of_not_gt_of_le {α : Type} [Ord α] [Std.TransOrd α]
-    {a b c : α}
-    (hcb : (compare c b == .gt) = false)
-    (hba : (compare b a).isLE = true) :
-    (compare c a == .gt) = false := by
-  have hcb_le : (compare c b).isLE = true := by
-    cases h : compare c b <;> simp_all [Ordering.isLE]
-  have hca_le := Std.TransOrd.isLE_trans hcb_le hba
-  cases h : compare c a <;> simp_all [Ordering.isLE]
-
-private theorem ord_gt_of_gt_of_le {α : Type} [Ord α] [Std.TransOrd α]
-    {a b c : α}
-    (hcb : (compare c b == .gt) = true)
-    (hab : (compare a b).isLE = true) :
-    (compare c a == .gt) = true := by
-  cases hca : compare c a with
-  | gt => rfl
-  | lt | eq =>
-    have hca_le : (compare c a).isLE = true := by simp [hca, Ordering.isLE]
-    have hcb_le := Std.TransOrd.isLE_trans hca_le hab
-    cases h : compare c b <;> simp_all [Ordering.isLE]
 
 private theorem ord_antisymm {α : Type} [Ord α] [Std.OrientedOrd α] [Std.LawfulEqOrd α]
     {a b : α}
@@ -128,12 +74,7 @@ theorem cell_compare?_swap (x y : Cell) :
     | scalar ay =>
       cases ax <;> cases ay <;> simp [Cell.compare?]
       · exact ratCompare_swap _ _
-      · exact ord_swap_eq _ _
-      · exact ord_swap_eq _ _
-      · exact ord_swap_eq _ _
-      · exact ord_swap_eq _ _
-      · exact ord_swap_eq _ _
-      · exact ord_swap_eq _ _
+      all_goals exact ord_swap_eq _ _
     | array _ | record _ | map _ =>
       cases ax <;> rfl
   | array _ | record _ | map _ =>
@@ -192,12 +133,7 @@ theorem cellLe_trans {x y z : Cell} (hxy : cellLe x y = true) (hyz : cellLe y z 
         all_goals try exact False.elim (Bool.false_ne_true hyz)
         · exact (ratCompare_isLE_iff _ _).2
             (_root_.le_trans ((ratCompare_isLE_iff _ _).1 hxy) ((ratCompare_isLE_iff _ _).1 hyz))
-        · exact Std.TransOrd.isLE_trans hxy hyz
-        · exact Std.TransOrd.isLE_trans hxy hyz
-        · exact Std.TransOrd.isLE_trans hxy hyz
-        · exact Std.TransOrd.isLE_trans hxy hyz
-        · exact Std.TransOrd.isLE_trans hxy hyz
-        · exact Std.TransOrd.isLE_trans hxy hyz
+        all_goals exact Std.TransOrd.isLE_trans hxy hyz
       | array _ | record _ | map _ =>
         cases ay <;> simp [cellLe, Cell.compare?] at hyz
     | array _ | record _ | map _ =>
@@ -216,148 +152,111 @@ theorem cellLe_antisymm {x y : Cell} (hxy : cellLe x y = true) (hyx : cellLe y x
       all_goals try exact False.elim (Bool.false_ne_true hxy)
       · congr 2
         exact _root_.le_antisymm ((ratCompare_isLE_iff _ _).1 hxy) ((ratCompare_isLE_iff _ _).1 hyx)
-      · congr 2; exact ord_antisymm hxy hyx
-      · congr 2; exact ord_antisymm hxy hyx
-      · congr 2; exact ord_antisymm hxy hyx
-      · congr 2; exact ord_antisymm hxy hyx
-      · congr 2; exact ord_antisymm hxy hyx
-      · congr 2; exact ord_antisymm hxy hyx
+      all_goals (congr 2; exact ord_antisymm hxy hyx)
     | array _ | record _ | map _ =>
       cases ax <;> simp [cellLe, Cell.compare?] at hxy
   | array _ | record _ | map _ =>
     cases y <;> simp [cellLe, Cell.compare?] at hxy
+
+private theorem compare?_isSome_symm {x y : Cell} (h : (x.compare? y).isSome = true) :
+    (y.compare? x).isSome = true := by
+  rw [cell_compare?_swap]
+  cases hx : x.compare? y <;> simp [hx] at h ⊢
+
+private theorem compare?_isSome_trans {x y z : Cell}
+    (hxy : (x.compare? y).isSome = true) (hyz : (y.compare? z).isSome = true) :
+    (x.compare? z).isSome = true := by
+  cases x with
+  | scalar ax =>
+    cases y with
+    | scalar ay =>
+      cases z with
+      | scalar az =>
+        cases ax <;> cases ay <;> cases az <;> simp [Cell.compare?] at hxy hyz ⊢
+      | array _ | record _ | map _ => cases ay <;> simp [Cell.compare?] at hyz
+    | array _ | record _ | map _ => cases ax <;> simp [Cell.compare?] at hxy
+  | array _ | record _ | map _ => cases y <;> simp [Cell.compare?] at hxy
+
+private theorem compare?_isSome_of_cellLe {x y : Cell} (h : cellLe x y = true) :
+    (x.compare? y).isSome = true := by
+  unfold cellLe at h
+  cases hc : x.compare? y <;> simp [hc] at h ⊢
+
+private theorem compare?_isSome_of_cellGt {x y : Cell} (h : cellGt x y = true) :
+    (x.compare? y).isSome = true := by
+  unfold cellGt at h
+  cases hc : x.compare? y <;> simp [hc] at h ⊢
+
+private theorem cellLe_of_compare?_isSome_of_not_cellGt {x y : Cell}
+    (h : (x.compare? y).isSome = true) (hng : cellGt x y = false) :
+    cellLe x y = true := by
+  unfold cellLe cellGt at *
+  cases hc : x.compare? y with
+  | none => simp [hc] at h
+  | some o => cases o <;> simp [hc, Ordering.isLE] at hng ⊢
+
+private theorem cellGt_eq_false_of_cellLe {x y : Cell} (h : cellLe x y = true) :
+    cellGt x y = false := by
+  unfold cellLe cellGt at *
+  cases hc : x.compare? y with
+  | none => simp [hc] at h
+  | some o => cases o <;> simp [hc, Ordering.isLE] at h ⊢
 
 theorem not_cellGt_of_cellLe_of_not_cellGt {x y z : Cell}
     (hxy : cellLe x y = true) (hyz : cellGt y z = false) :
     cellGt x z = false := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;>
-          simp only [cellLe, cellGt, Cell.compare?] at hxy hyz ⊢
-        all_goals try exact False.elim (Bool.false_ne_true hxy)
-        all_goals try rfl
-        · rename_i a b c
-          have h1 := (ratCompare_isLE_iff a b).1 hxy
-          have h2 : ¬ (c < b) := by
-            intro hlt
-            have htrue := (ratCompare_gt_iff b c).2 hlt
-            simp [htrue] at hyz
-          have h3 : ¬ (c < a) := fun hlt => h2 (lt_of_lt_of_le hlt h1)
-          cases hgt : ((if a < c then Ordering.lt else if a = c then .eq else .gt) == .gt)
-          · simpa using hgt
-          · exact False.elim (h3 ((ratCompare_gt_iff a c).1 hgt))
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-        · simpa using ord_not_gt_of_le_of_not_gt hxy (by simpa using hyz)
-      | array _ | record _ | map _ =>
-        cases ax <;> rfl
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hxy
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hxy
+  cases hc : y.compare? z with
+  | none =>
+    cases hxz : x.compare? z with
+    | none => simp [cellGt, hxz]
+    | some _ =>
+      have hxz' : (x.compare? z).isSome = true := by simp [hxz]
+      have hyz' := compare?_isSome_trans (compare?_isSome_symm (compare?_isSome_of_cellLe hxy)) hxz'
+      simp [hc] at hyz'
+  | some _ =>
+    have hyz_le := cellLe_of_compare?_isSome_of_not_cellGt (by simp [hc]) hyz
+    exact cellGt_eq_false_of_cellLe (cellLe_trans hxy hyz_le)
 
 theorem cellGt_of_cellLe_of_cellGt {x y z : Cell}
     (hyx : cellLe y x = true) (hyz : cellGt y z = true) :
     cellGt x z = true := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;>
-          simp only [cellLe, cellGt, Cell.compare?] at hyx hyz ⊢
-        all_goals try exact False.elim (Bool.false_ne_true hyx)
-        all_goals try exact False.elim (Bool.false_ne_true hyz)
-        · rename_i a b c
-          have h1 := (ratCompare_isLE_iff b a).1 hyx
-          have h2 := (ratCompare_gt_iff b c).1 (by simpa using hyz)
-          simpa using (ratCompare_gt_iff a c).2 (lt_of_lt_of_le h2 h1)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-        · simpa using ord_gt_of_le_of_gt hyx (by simpa using hyz)
-      | array _ | record _ | map _ =>
-        cases ay <;> simp [cellGt, Cell.compare?] at hyz
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hyx
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hyx
+  have hxz_some := compare?_isSome_trans
+    (compare?_isSome_symm (compare?_isSome_of_cellLe hyx))
+    (compare?_isSome_of_cellGt hyz)
+  cases hgt : cellGt x z with
+  | true => rfl
+  | false =>
+    have hxz_le := cellLe_of_compare?_isSome_of_not_cellGt hxz_some hgt
+    have := cellGt_eq_false_of_cellLe (cellLe_trans hyx hxz_le)
+    simp [hyz] at this
 
 theorem not_cellGt_of_not_cellGt_of_cellLe {x y z : Cell}
     (hzy : cellGt z y = false) (hyx : cellLe y x = true) :
     cellGt z x = false := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;>
-          simp only [cellLe, cellGt, Cell.compare?] at hzy hyx ⊢
-        all_goals try exact False.elim (Bool.false_ne_true hyx)
-        all_goals try rfl
-        · rename_i a b c
-          have h1 := (ratCompare_isLE_iff b a).1 hyx
-          have h2 : ¬ (b < c) := by
-            intro hlt
-            have htrue := (ratCompare_gt_iff c b).2 hlt
-            simp [htrue] at hzy
-          have h3 : ¬ (a < c) := fun hlt => h2 (lt_of_le_of_lt h1 hlt)
-          cases hgt : ((if c < a then Ordering.lt else if c = a then .eq else .gt) == .gt)
-          · simpa using hgt
-          · exact False.elim (h3 ((ratCompare_gt_iff c a).1 hgt))
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-        · simpa using ord_not_gt_of_not_gt_of_le (by simpa using hzy) hyx
-      | array _ | record _ | map _ =>
-        cases ax <;> rfl
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hyx
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hyx
+  cases hc : z.compare? y with
+  | none =>
+    cases hzx : z.compare? x with
+    | none => simp [cellGt, hzx]
+    | some _ =>
+      have hzx' : (z.compare? x).isSome = true := by simp [hzx]
+      have hzy' := compare?_isSome_trans hzx' (compare?_isSome_symm (compare?_isSome_of_cellLe hyx))
+      simp [hc] at hzy'
+  | some _ =>
+    have hzy_le := cellLe_of_compare?_isSome_of_not_cellGt (by simp [hc]) hzy
+    exact cellGt_eq_false_of_cellLe (cellLe_trans hzy_le hyx)
 
 theorem cellGt_of_cellGt_of_cellLe {x y z : Cell}
     (hzy : cellGt z y = true) (hxy : cellLe x y = true) :
     cellGt z x = true := by
-  cases x with
-  | scalar ax =>
-    cases y with
-    | scalar ay =>
-      cases z with
-      | scalar az =>
-        cases ax <;> cases ay <;> cases az <;>
-          simp only [cellLe, cellGt, Cell.compare?] at hzy hxy ⊢
-        all_goals try exact False.elim (Bool.false_ne_true hxy)
-        all_goals try exact False.elim (Bool.false_ne_true hzy)
-        · rename_i a b c
-          have h1 := (ratCompare_isLE_iff a b).1 hxy
-          have h2 := (ratCompare_gt_iff c b).1 (by simpa using hzy)
-          simpa using (ratCompare_gt_iff c a).2 (lt_of_le_of_lt h1 h2)
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-        · simpa using ord_gt_of_gt_of_le (by simpa using hzy) hxy
-      | array _ | record _ | map _ =>
-        cases ay <;> simp [cellGt, Cell.compare?] at hzy
-    | array _ | record _ | map _ =>
-      cases ax <;> simp [cellLe, Cell.compare?] at hxy
-  | array _ | record _ | map _ =>
-    cases y <;> simp [cellLe, Cell.compare?] at hxy
+  have hzx_some := compare?_isSome_trans
+    (compare?_isSome_of_cellGt hzy)
+    (compare?_isSome_symm (compare?_isSome_of_cellLe hxy))
+  cases hgt : cellGt z x with
+  | true => rfl
+  | false =>
+    have hzx_le := cellLe_of_compare?_isSome_of_not_cellGt hzx_some hgt
+    have := cellGt_eq_false_of_cellLe (cellLe_trans hzx_le hxy)
+    simp [hzy] at this
 
 theorem cellLe_of_compare?_gt {x y : Cell} (h : x.compare? y = some .gt) :
     cellLe y x = true := by

@@ -199,6 +199,12 @@ def ColumnDistribution.filterIsNullInterval (d : ColumnDistribution) : CardInter
   if d.provenance.isExactFresh then CardInterval.exact d.nullCount
   else CardInterval.ofBounds 0 d.nullCount d.rowCount
 
+private def intersectHistInterval (w d : Histogram)
+    (lower est upper : Histogram → Nat) : CardInterval :=
+  let ivW := CardInterval.ofBounds (lower w) (est w) (upper w)
+  let ivD := CardInterval.ofBounds (lower d) (est d) (upper d)
+  CardInterval.intersect ivW ivD (est d)
+
 def ColumnDistribution.filterEqInterval (d : ColumnDistribution) (v : Cell) : CardInterval :=
   if v = .null then CardInterval.exact 0
   else if d.provenance.isExactFresh then
@@ -207,20 +213,16 @@ def ColumnDistribution.filterEqInterval (d : ColumnDistribution) (v : Cell) : Ca
     let uniform := if d.ndv = 0 then 0 else d.nonNullCount / d.ndv
     match v.number? with
     | some q =>
-      let ivW := CardInterval.ofBounds (d.equiWidth.eqLower q) (d.equiWidth.estimateEq q) (d.equiWidth.eqUpper q)
-      let ivD := CardInterval.ofBounds (d.equiDepth.eqLower q) (d.equiDepth.estimateEq q) (d.equiDepth.eqUpper q)
-      CardInterval.intersect ivW ivD (d.equiDepth.estimateEq q)
+      intersectHistInterval d.equiWidth d.equiDepth (·.eqLower q) (·.estimateEq q) (·.eqUpper q)
     | none => CardInterval.ofBounds 0 uniform d.nonNullCount
 
 def ColumnDistribution.filterGtInterval (d : ColumnDistribution) (c : ℚ) : CardInterval :=
-  let ivW := CardInterval.ofBounds (d.equiWidth.rangeGtLower c) (d.equiWidth.estimateGt c) (d.equiWidth.rangeGtUpper c)
-  let ivD := CardInterval.ofBounds (d.equiDepth.rangeGtLower c) (d.equiDepth.estimateGt c) (d.equiDepth.rangeGtUpper c)
-  CardInterval.intersect ivW ivD (d.equiDepth.estimateGt c)
+  intersectHistInterval d.equiWidth d.equiDepth
+    (·.rangeGtLower c) (·.estimateGt c) (·.rangeGtUpper c)
 
 def ColumnDistribution.filterLtInterval (d : ColumnDistribution) (c : ℚ) : CardInterval :=
-  let ivW := CardInterval.ofBounds (d.equiWidth.rangeLtLower c) (d.equiWidth.estimateLt c) (d.equiWidth.rangeLtUpper c)
-  let ivD := CardInterval.ofBounds (d.equiDepth.rangeLtLower c) (d.equiDepth.estimateLt c) (d.equiDepth.rangeLtUpper c)
-  CardInterval.intersect ivW ivD (d.equiDepth.estimateLt c)
+  intersectHistInterval d.equiWidth d.equiDepth
+    (·.rangeLtLower c) (·.estimateLt c) (·.rangeLtUpper c)
 
 /-- Certified interval for inner equi-join `l.c1 = r.c2`.
 Exact when both distributions are exact and fresh; otherwise falls back to containment-uniform
@@ -263,7 +265,7 @@ theorem collectColumnDistribution_filterGt_sound
     let d := collectColumnDistribution t col numBuckets mcvLimit epoch
     (d.filterGtInterval c).WF ∧
     (d.filterGtInterval c).Contains (t.filter (test (.gt (.col col) (.lit (.num c))))).length := by
-  dsimp only [collectColumnDistribution, ColumnDistribution.filterGtInterval]
+  dsimp only [collectColumnDistribution, ColumnDistribution.filterGtInterval, intersectHistInterval]
   have hW := (buildEquiWidth_represents (numericValues t col) numBuckets hk).table_filter_gt_interval c
   have hD := (buildEquiDepth_represents (numericValues t col) numBuckets hk).table_filter_gt_interval c
   refine ⟨CardInterval.intersect_wf _ _ _, ?_⟩
@@ -277,7 +279,7 @@ theorem collectColumnDistribution_filterLt_sound
     let d := collectColumnDistribution t col numBuckets mcvLimit epoch
     (d.filterLtInterval c).WF ∧
     (d.filterLtInterval c).Contains (t.filter (test (.gt (.lit (.num c)) (.col col)))).length := by
-  dsimp only [collectColumnDistribution, ColumnDistribution.filterLtInterval]
+  dsimp only [collectColumnDistribution, ColumnDistribution.filterLtInterval, intersectHistInterval]
   have hW := (buildEquiWidth_represents (numericValues t col) numBuckets hk).table_filter_lt_interval c
   have hD := (buildEquiDepth_represents (numericValues t col) numBuckets hk).table_filter_lt_interval c
   refine ⟨CardInterval.intersect_wf _ _ _, ?_⟩
@@ -427,13 +429,7 @@ theorem filter_conjEq_length (t : Table) (c1 c2 : Nat) (v1 v2 : Cell) :
   | nil => simp
   | cons r rs ih =>
     simp only [List.filter_cons, List.map_cons, rowTuple, List.map_nil, test_and]
-    have htest1 : test (.eq (.col c1) (.lit v1)) r = decide (Row.atCol r c1 ≠ .null ∧ Row.atCol r c1 = v1) := by
-      simp only [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
-      by_cases h1 : Row.atCol r c1 = .null <;> by_cases hv1 : v1 = .null <;> simp [h1, hv1]
-    have htest2 : test (.eq (.col c2) (.lit v2)) r = decide (Row.atCol r c2 ≠ .null ∧ Row.atCol r c2 = v2) := by
-      simp only [test, Pred.eval, Expr.eval, Cell.sqlEq, Truth.accept]
-      by_cases h2 : Row.atCol r c2 = .null <;> by_cases hv2 : v2 = .null <;> simp [h2, hv2]
-    rw [htest1, htest2]
+    rw [test_eq_col_lit, test_eq_col_lit]
     by_cases hnull : v1 = .null ∨ v2 = .null
     · simp only [hnull, ↓reduceIte] at ih ⊢
       have hfalse :

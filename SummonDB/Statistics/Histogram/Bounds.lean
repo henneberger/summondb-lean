@@ -207,111 +207,71 @@ private theorem flatten_count {α : Type} [DecidableEq α] (c : α) (chunks : Li
   | cons ch rest ih =>
     simp only [List.flatten_cons, List.count_append, List.map_cons, List.sum_cons, ih]
 
-theorem Histogram.Represents.rangeGt_lower_le {h : Histogram} {xs : List ℚ}
-    (hr : h.Represents xs) (c : ℚ) :
-    h.rangeGtLower c ≤ (xs.filter fun q => decide (c < q)).length := by
+private theorem represents_filter_lower_le {h : Histogram} {xs : List ℚ}
+    (hr : h.Represents xs) (bp : HistogramBucket → Bool) (qp : ℚ → Bool)
+    (himp : ∀ b ch, BucketCovers b ch → bp b = true → ∀ q ∈ ch, qp q = true) :
+    ((h.buckets.filter bp).map (·.count)).sum ≤ (xs.filter qp).length := by
   rcases h with ⟨kind, bs, tot⟩
   rcases hr with ⟨htot, chunks, hperm, hrel⟩
   rw [← perm_filter_length _ hperm, flatten_filter_length]
-  unfold Histogram.rangeGtLower
   dsimp only at hrel ⊢
   clear htot hperm
   induction hrel with
   | nil => simp
   | @cons b ch bs cs hcov _ ih =>
-    rcases hcov with ⟨_, hcnt, _, hmem⟩
     simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    by_cases hlt : c < b.lower
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte, List.map_cons, List.sum_cons]
-      have hall : ch.filter (fun q => decide (c < q)) = ch := by
-        rw [List.filter_eq_self]
-        intro q hq
-        simp [lt_of_lt_of_le hlt (hmem q hq).1]
-      rw [hall, hcnt]
-      omega
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte]
-      omega
+    cases hbp : bp b
+    · simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    · simp only [↓reduceIte, List.map_cons, List.sum_cons]
+      have hall : ch.filter qp = ch := List.filter_eq_self.mpr (himp b ch hcov hbp)
+      rw [hall, hcov.2.1]; omega
+
+private theorem represents_filter_le_upper {h : Histogram} {xs : List ℚ}
+    (hr : h.Represents xs) (bp : HistogramBucket → Bool) (qp : ℚ → Bool)
+    (himp : ∀ b ch, BucketCovers b ch → bp b = false → ∀ q ∈ ch, qp q = false) :
+    (xs.filter qp).length ≤ ((h.buckets.filter bp).map (·.count)).sum := by
+  rcases h with ⟨kind, bs, tot⟩
+  rcases hr with ⟨htot, chunks, hperm, hrel⟩
+  rw [← perm_filter_length _ hperm, flatten_filter_length]
+  dsimp only at hrel ⊢
+  clear htot hperm
+  induction hrel with
+  | nil => simp
+  | @cons b ch bs cs hcov _ ih =>
+    simp only [List.filter_cons, List.map_cons, List.sum_cons]
+    cases hbp : bp b
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hnone : ch.filter qp = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro q hq; simp [himp b ch hcov hbp q hq]
+      rw [hnone]; simp [ih]
+    · simp only [↓reduceIte, List.map_cons, List.sum_cons]
+      have hle : (ch.filter qp).length ≤ ch.length := List.length_filter_le _ _
+      rw [hcov.2.1]; omega
+
+theorem Histogram.Represents.rangeGt_lower_le {h : Histogram} {xs : List ℚ}
+    (hr : h.Represents xs) (c : ℚ) :
+    h.rangeGtLower c ≤ (xs.filter fun q => decide (c < q)).length :=
+  represents_filter_lower_le hr _ _ fun _ _ hcov hlt q hq => by
+    simp [lt_of_lt_of_le (of_decide_eq_true hlt) (hcov.2.2.2 q hq).1]
 
 theorem Histogram.Represents.rangeGt_le_upper {h : Histogram} {xs : List ℚ}
     (hr : h.Represents xs) (c : ℚ) :
-    (xs.filter fun q => decide (c < q)).length ≤ h.rangeGtUpper c := by
-  rcases h with ⟨kind, bs, tot⟩
-  rcases hr with ⟨htot, chunks, hperm, hrel⟩
-  rw [← perm_filter_length _ hperm, flatten_filter_length]
-  unfold Histogram.rangeGtUpper
-  dsimp only at hrel ⊢
-  clear htot hperm
-  induction hrel with
-  | nil => simp
-  | @cons b ch bs cs hcov _ ih =>
-    rcases hcov with ⟨_, hcnt, _, hmem⟩
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    by_cases hlt : c < b.upper
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte, List.map_cons, List.sum_cons]
-      have hle : (ch.filter fun q => decide (c < q)).length ≤ ch.length :=
-        List.length_filter_le _ _
-      omega
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte]
-      have hnone : ch.filter (fun q => decide (c < q)) = [] := by
-        rw [List.filter_eq_nil_iff]
-        intro q hq
-        have hqle : q ≤ c := le_trans (hmem q hq).2 (not_lt.mp hlt)
-        simp [not_lt.mpr hqle]
-      rw [hnone]
-      simp [ih]
+    (xs.filter fun q => decide (c < q)).length ≤ h.rangeGtUpper c :=
+  represents_filter_le_upper hr _ _ fun _ _ hcov hlt q hq => by
+    simp [not_lt.mpr (le_trans (hcov.2.2.2 q hq).2 (not_lt.mp (of_decide_eq_false hlt)))]
 
 theorem Histogram.Represents.rangeLt_lower_le {h : Histogram} {xs : List ℚ}
     (hr : h.Represents xs) (c : ℚ) :
-    h.rangeLtLower c ≤ (xs.filter fun q => decide (q < c)).length := by
-  rcases h with ⟨kind, bs, tot⟩
-  rcases hr with ⟨htot, chunks, hperm, hrel⟩
-  rw [← perm_filter_length _ hperm, flatten_filter_length]
-  unfold Histogram.rangeLtLower
-  dsimp only at hrel ⊢
-  clear htot hperm
-  induction hrel with
-  | nil => simp
-  | @cons b ch bs cs hcov _ ih =>
-    rcases hcov with ⟨_, hcnt, _, hmem⟩
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    by_cases hlt : b.upper < c
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte, List.map_cons, List.sum_cons]
-      have hall : ch.filter (fun q => decide (q < c)) = ch := by
-        rw [List.filter_eq_self]
-        intro q hq
-        simp [lt_of_le_of_lt (hmem q hq).2 hlt]
-      rw [hall, hcnt]
-      omega
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte]
-      omega
+    h.rangeLtLower c ≤ (xs.filter fun q => decide (q < c)).length :=
+  represents_filter_lower_le hr _ _ fun _ _ hcov hlt q hq => by
+    simp [lt_of_le_of_lt (hcov.2.2.2 q hq).2 (of_decide_eq_true hlt)]
 
 theorem Histogram.Represents.rangeLt_le_upper {h : Histogram} {xs : List ℚ}
     (hr : h.Represents xs) (c : ℚ) :
-    (xs.filter fun q => decide (q < c)).length ≤ h.rangeLtUpper c := by
-  rcases h with ⟨kind, bs, tot⟩
-  rcases hr with ⟨htot, chunks, hperm, hrel⟩
-  rw [← perm_filter_length _ hperm, flatten_filter_length]
-  unfold Histogram.rangeLtUpper
-  dsimp only at hrel ⊢
-  clear htot hperm
-  induction hrel with
-  | nil => simp
-  | @cons b ch bs cs hcov _ ih =>
-    rcases hcov with ⟨_, hcnt, _, hmem⟩
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    by_cases hlt : b.lower < c
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte, List.map_cons, List.sum_cons]
-      have hle : (ch.filter fun q => decide (q < c)).length ≤ ch.length :=
-        List.length_filter_le _ _
-      omega
-    · simp only [decide_eq_true_eq, hlt, ↓reduceIte]
-      have hnone : ch.filter (fun q => decide (q < c)) = [] := by
-        rw [List.filter_eq_nil_iff]
-        intro q hq
-        have hcle : c ≤ q := le_trans (not_lt.mp hlt) (hmem q hq).1
-        simp [not_lt.mpr hcle]
-      rw [hnone]
-      simp [ih]
+    (xs.filter fun q => decide (q < c)).length ≤ h.rangeLtUpper c :=
+  represents_filter_le_upper hr _ _ fun _ _ hcov hlt q hq => by
+    simp [not_lt.mpr (le_trans (not_lt.mp (of_decide_eq_false hlt)) (hcov.2.2.2 q hq).1)]
 
 theorem Histogram.Represents.eq_lower_le {h : Histogram} {xs : List ℚ}
     (hr : h.Represents xs) (c : ℚ) :
@@ -409,19 +369,12 @@ private theorem test_eq_num_row (r : Row) (col : Nat) (c : ℚ) :
 
 private theorem count_numericValues_eq_filter_eq (t : Table) (col : Nat) (c : ℚ) :
     (numericValues t col).count c = (t.filter (test (.eq (.col col) (.lit (.num c))))).length := by
-  unfold numericValues numbers
-  induction t with
-  | nil => simp
-  | cons r rs ih =>
-    rw [List.filterMap_cons, List.filter_cons, test_eq_num_row]
-    have heval : Expr.eval r (.col col) = Row.atCol r col := rfl
-    rw [heval]
-    cases (Row.atCol r col).number? with
-    | none => simpa using ih
-    | some q =>
-      by_cases hqc : q = c
-      · subst hqc; simp [List.count_cons_self, ih]
-      · simp [hqc, List.count_cons, beq_iff_eq, ih]
+  rw [filter_num_eq_numericValues t col _ (fun q => q == c) (fun r => by
+        rw [test_eq_num_row]
+        cases (Row.atCol r col).number? with
+        | none => rfl
+        | some q => by_cases h : q = c <;> simp [h]),
+    List.count_eq_countP, List.countP_eq_length_filter]
 
 theorem Histogram.Represents.table_filter_eq_interval {h : Histogram} {t : Table} {col : Nat}
     (hr : h.Represents (numericValues t col)) (c : ℚ) :

@@ -160,6 +160,20 @@ def decideSegment (seg : Segment) : Pred → SegmentDecision
     | _ => .residual (.neg p)
   | p => .residual p
 
+private theorem test_gt_false_of_zone_none_bounds {seg : Segment} (hvalid : seg.Valid)
+    {a b : Expr} {c : Nat} {zm : ColZoneMap}
+    (hz : seg.zone? c = some zm) (hb : zm.bounds = none)
+    (hcol : a = .col c ∨ b = .col c) :
+    ∀ r ∈ seg.rows, test (.gt a b) r = false := by
+  have hzm := seg.zone?_valid hvalid hz
+  intro r hr
+  have hrow := hzm r hr
+  have hnull : Row.atCol r c = .null := by
+    by_contra hnn
+    simp [hnn, hb] at hrow
+  rw [test_gt]
+  rcases hcol with rfl | rfl <;> simp [Expr.eval, hnull]
+
 theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
     (decideGt seg a b).Sound seg.rows (.gt a b) := by
   cases a with
@@ -174,12 +188,7 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
         cases hb : zm.bounds with
         | none =>
           simp only [hz, hb, SegmentDecision.Sound]
-          intro r hr
-          rw [test_gt]
-          have hrow := hzm r hr
-          by_cases hnull : Row.atCol r c = .null
-          · simp [Expr.eval, hnull]
-          · simp [hnull, hb] at hrow
+          exact test_gt_false_of_zone_none_bounds hvalid hz hb (.inl rfl)
         | some bnd =>
           rcases bnd with ⟨lo, hi⟩
           cases hgt : cellGt hi v with
@@ -222,12 +231,7 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
           cases hb2 : zm2.bounds with
           | none =>
             simp only [hz1, hz2, hb2, Option.isNone_none, ↓reduceIte, SegmentDecision.Sound]
-            intro r hr
-            rw [test_gt]
-            have hrow2 := hzm2 r hr
-            by_cases hnull2 : Row.atCol r c2 = .null
-            · simp [Expr.eval, hnull2]
-            · simp [hnull2, hb2] at hrow2
+            exact test_gt_false_of_zone_none_bounds hvalid hz2 hb2 (.inr rfl)
           | some _ =>
             simp only [hz1, hz2, hb2, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
             intro r _; rfl
@@ -238,12 +242,7 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
           cases hb1 : zm1.bounds with
           | none =>
             simp only [hz1, hz2, hb1, Option.isNone_none, ↓reduceIte, SegmentDecision.Sound]
-            intro r hr
-            rw [test_gt]
-            have hrow1 := hzm1 r hr
-            by_cases hnull1 : Row.atCol r c = .null
-            · simp [Expr.eval, hnull1]
-            · simp [hnull1, hb1] at hrow1
+            exact test_gt_false_of_zone_none_bounds hvalid hz1 hb1 (.inl rfl)
           | some _ =>
             simp only [hz1, hz2, hb1, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
             intro r _; rfl
@@ -252,23 +251,13 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
           cases hb1 : zm1.bounds with
           | none =>
             simp only [hz1, hz2, hb1, SegmentDecision.Sound]
-            intro r hr
-            rw [test_gt]
-            have hrow1 := hzm1 r hr
-            by_cases hnull1 : Row.atCol r c = .null
-            · simp [Expr.eval, hnull1]
-            · simp [hnull1, hb1] at hrow1
+            exact test_gt_false_of_zone_none_bounds hvalid hz1 hb1 (.inl rfl)
           | some bnd1 =>
             rcases bnd1 with ⟨lo1, hi1⟩
             cases hb2 : zm2.bounds with
             | none =>
               simp only [hz1, hz2, hb1, hb2, SegmentDecision.Sound]
-              intro r hr
-              rw [test_gt]
-              have hrow2 := hzm2 r hr
-              by_cases hnull2 : Row.atCol r c2 = .null
-              · simp [Expr.eval, hnull2]
-              · simp [hnull2, hb2] at hrow2
+              exact test_gt_false_of_zone_none_bounds hvalid hz2 hb2 (.inr rfl)
             | some bnd2 =>
               rcases bnd2 with ⟨lo2, hi2⟩
               cases hgt : cellGt hi1 lo2 with
@@ -328,12 +317,7 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
         cases hb : zm.bounds with
         | none =>
           simp only [hz, hb, SegmentDecision.Sound]
-          intro r hr
-          rw [test_gt]
-          have hrow := hzm r hr
-          by_cases hnull : Row.atCol r c = .null
-          · simp [Expr.eval, hnull]
-          · simp [hnull, hb] at hrow
+          exact test_gt_false_of_zone_none_bounds hvalid hz hb (.inr rfl)
         | some bnd =>
           rcases bnd with ⟨lo, hi⟩
           cases hgt : cellGt v lo with
@@ -390,129 +374,97 @@ private theorem test_eq_false_of_not {r : Row} {a b : Expr}
   · rfl
   · exact False.elim (h ((test_eq_iff r a b).1 ht))
 
+private theorem test_eq_comm (r : Row) (a b : Expr) :
+    test (.eq a b) r = test (.eq b a) r := by
+  rw [Bool.eq_iff_iff, test_eq_iff, test_eq_iff]
+  exact ⟨fun ⟨h, heq⟩ => ⟨heq ▸ h, heq.symm⟩, fun ⟨h, heq⟩ => ⟨heq ▸ h, heq.symm⟩⟩
+
+private theorem decideEq_lit_col_eq (seg : Segment) (c : Nat) (v : Cell) :
+    decideEq seg (.lit v) (.col c) =
+      match decideEq seg (.col c) (.lit v) with
+      | .residual _ => .residual (.eq (.lit v) (.col c))
+      | d => d := by
+  unfold decideEq; dsimp only
+  split <;> (try rfl)
+  all_goals split <;> (try rfl)
+  all_goals split <;> (try rfl)
+  all_goals split <;> (try rfl)
+  all_goals split <;> rfl
+
+private theorem decideEq_col_lit_sound (seg : Segment) (hvalid : seg.Valid) (c : Nat) (v : Cell) :
+    (decideEq seg (.col c) (.lit v)).Sound seg.rows (.eq (.col c) (.lit v)) := by
+  simp only [decideEq]
+  by_cases hvnull : v = .null
+  · simp only [beq_iff_eq, hvnull, ↓reduceIte, SegmentDecision.Sound]
+    intro r _
+    apply test_eq_false_of_not
+    intro ⟨hnn, heq⟩
+    exact hnn (by simpa [Expr.eval, hvnull] using heq)
+  · simp only [beq_iff_eq, hvnull, ↓reduceIte]
+    cases hz : seg.zone? c with
+    | none => simp only [hz]; intro r _; rfl
+    | some zm =>
+      have hzm := seg.zone?_valid hvalid hz
+      cases hb : zm.bounds with
+      | none =>
+        simp only [hz, hb, SegmentDecision.Sound]
+        intro r hr
+        apply test_eq_false_of_not
+        intro ⟨hnn, _⟩
+        have hrow := hzm r hr
+        simp [Expr.eval] at hnn
+        simp [hnn, hb] at hrow
+      | some bnd =>
+        rcases bnd with ⟨lo, hi⟩
+        cases hin : (cellLe lo v && cellLe v hi) with
+        | false =>
+          simp only [hz, hb, hin, Bool.not_false, ↓reduceIte, SegmentDecision.Sound]
+          intro r hr
+          apply test_eq_false_of_not
+          intro ⟨hnn, heq⟩
+          have hrow := hzm r hr
+          simp [Expr.eval] at hnn heq
+          simp only [hnn, ↓reduceIte, hb] at hrow
+          rcases hrow with ⟨b', hb', hlo, hhi⟩
+          injection hb' with hbeq; subst hbeq
+          rw [heq] at hlo hhi
+          simp [hlo, hhi] at hin
+        | true =>
+          simp only [hz, hb, hin, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          by_cases hacc : (!zm.hasNull && lo == v && hi == v) = true
+          · simp only [hacc, ↓reduceIte, SegmentDecision.Sound]
+            intro r hr
+            rw [test_eq_iff]
+            have ⟨⟨hnn, hlo_eq⟩, hhi_eq⟩ :
+                (zm.hasNull = false ∧ lo = v) ∧ hi = v := by
+              simpa [Bool.and_eq_true] using hacc
+            have hrow := hzm r hr
+            by_cases hnull : Row.atCol r c = .null
+            · simp [hnull, hnn] at hrow
+            · simp only [hnull, ↓reduceIte, hb] at hrow
+              rcases hrow with ⟨b', hb', hlo, hhi⟩
+              injection hb' with hbeq; subst hbeq
+              subst hlo_eq; subst hhi_eq
+              exact ⟨hnull, (cellLe_antisymm hlo hhi).symm⟩
+          · simp only [hacc, ↓reduceIte]
+            intro r _; rfl
+
 theorem decideEq_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
     (decideEq seg a b).Sound seg.rows (.eq a b) := by
   cases a with
   | col c =>
     cases b with
-    | lit v =>
-      simp only [decideEq]
-      by_cases hvnull : v = .null
-      · simp only [beq_iff_eq, hvnull, ↓reduceIte, SegmentDecision.Sound]
-        intro r _
-        apply test_eq_false_of_not
-        intro ⟨hnn, heq⟩
-        exact hnn (by simpa [Expr.eval, hvnull] using heq)
-      · simp only [beq_iff_eq, hvnull, ↓reduceIte]
-        cases hz : seg.zone? c with
-        | none => simp only [hz]; intro r _; rfl
-        | some zm =>
-          have hzm := seg.zone?_valid hvalid hz
-          cases hb : zm.bounds with
-          | none =>
-            simp only [hz, hb, SegmentDecision.Sound]
-            intro r hr
-            apply test_eq_false_of_not
-            intro ⟨hnn, _⟩
-            have hrow := hzm r hr
-            simp [Expr.eval] at hnn
-            simp [hnn, hb] at hrow
-          | some bnd =>
-            rcases bnd with ⟨lo, hi⟩
-            cases hin : (cellLe lo v && cellLe v hi) with
-            | false =>
-              simp only [hz, hb, hin, Bool.not_false, ↓reduceIte, SegmentDecision.Sound]
-              intro r hr
-              apply test_eq_false_of_not
-              intro ⟨hnn, heq⟩
-              have hrow := hzm r hr
-              simp [Expr.eval] at hnn heq
-              simp only [hnn, ↓reduceIte, hb] at hrow
-              rcases hrow with ⟨b', hb', hlo, hhi⟩
-              injection hb' with hbeq; subst hbeq
-              rw [heq] at hlo hhi
-              simp [hlo, hhi] at hin
-            | true =>
-              simp only [hz, hb, hin, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              by_cases hacc : (!zm.hasNull && lo == v && hi == v) = true
-              · simp only [hacc, ↓reduceIte, SegmentDecision.Sound]
-                intro r hr
-                rw [test_eq_iff]
-                have ⟨⟨hnn, hlo_eq⟩, hhi_eq⟩ :
-                    (zm.hasNull = false ∧ lo = v) ∧ hi = v := by
-                  simpa [Bool.and_eq_true] using hacc
-                have hrow := hzm r hr
-                by_cases hnull : Row.atCol r c = .null
-                · simp [hnull, hnn] at hrow
-                · simp only [hnull, ↓reduceIte, hb] at hrow
-                  rcases hrow with ⟨b', hb', hlo, hhi⟩
-                  injection hb' with hbeq; subst hbeq
-                  subst hlo_eq; subst hhi_eq
-                  exact ⟨hnull, (cellLe_antisymm hlo hhi).symm⟩
-              · simp only [hacc, ↓reduceIte]
-                intro r _; rfl
+    | lit v => exact decideEq_col_lit_sound seg hvalid c v
     | col _ | abs _ | add _ _ | mul _ _ => intro r _; rfl
   | lit v =>
     cases b with
     | col c =>
-      simp only [decideEq]
-      by_cases hvnull : v = .null
-      · simp only [beq_iff_eq, hvnull, ↓reduceIte, SegmentDecision.Sound]
-        intro r _
-        apply test_eq_false_of_not
-        intro ⟨hnn, _⟩
-        exact hnn rfl
-      · simp only [beq_iff_eq, hvnull, ↓reduceIte]
-        cases hz : seg.zone? c with
-        | none => simp only [hz]; intro r _; rfl
-        | some zm =>
-          have hzm := seg.zone?_valid hvalid hz
-          cases hb : zm.bounds with
-          | none =>
-            simp only [hz, hb, SegmentDecision.Sound]
-            intro r hr
-            apply test_eq_false_of_not
-            intro ⟨hnn, heq⟩
-            have hrow := hzm r hr
-            simp [Expr.eval] at hnn heq
-            by_cases hnull : Row.atCol r c = .null
-            · exact hnn (heq.trans hnull)
-            · simp [hnull, hb] at hrow
-          | some bnd =>
-            rcases bnd with ⟨lo, hi⟩
-            cases hin : (cellLe lo v && cellLe v hi) with
-            | false =>
-              simp only [hz, hb, hin, Bool.not_false, ↓reduceIte, SegmentDecision.Sound]
-              intro r hr
-              apply test_eq_false_of_not
-              intro ⟨hnn, heq⟩
-              have hrow := hzm r hr
-              simp [Expr.eval] at hnn heq
-              have hcnn : Row.atCol r c ≠ .null := by rw [← heq]; exact hnn
-              simp only [hcnn, ↓reduceIte, hb] at hrow
-              rcases hrow with ⟨b', hb', hlo, hhi⟩
-              injection hb' with hbeq; subst hbeq
-              rw [← heq] at hlo hhi
-              simp [hlo, hhi] at hin
-            | true =>
-              simp only [hz, hb, hin, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              by_cases hacc : (!zm.hasNull && lo == v && hi == v) = true
-              · simp only [hacc, ↓reduceIte, SegmentDecision.Sound]
-                intro r hr
-                rw [test_eq_iff]
-                have ⟨⟨hnn, hlo_eq⟩, hhi_eq⟩ :
-                    (zm.hasNull = false ∧ lo = v) ∧ hi = v := by
-                  simpa [Bool.and_eq_true] using hacc
-                have hrow := hzm r hr
-                by_cases hnull : Row.atCol r c = .null
-                · simp [hnull, hnn] at hrow
-                · simp only [hnull, ↓reduceIte, hb] at hrow
-                  rcases hrow with ⟨b', hb', hlo, hhi⟩
-                  injection hb' with hbeq; subst hbeq
-                  subst hlo_eq; subst hhi_eq
-                  exact ⟨hvnull, cellLe_antisymm hlo hhi⟩
-              · simp only [hacc, ↓reduceIte]
-                intro r _; rfl
+      have h := decideEq_col_lit_sound seg hvalid c v
+      rw [decideEq_lit_col_eq]
+      cases hd : decideEq seg (.col c) (.lit v) with
+      | skip => rw [hd] at h; intro r hr; rw [test_eq_comm]; exact h r hr
+      | acceptAll => rw [hd] at h; intro r hr; rw [test_eq_comm]; exact h r hr
+      | residual _ => intro r _; rfl
     | lit _ | abs _ | add _ _ | mul _ _ => intro r _; rfl
   | abs _ | add _ _ | mul _ _ => intro r _; rfl
 

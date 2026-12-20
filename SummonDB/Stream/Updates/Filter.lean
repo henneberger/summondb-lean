@@ -174,14 +174,10 @@ theorem step_retract_equiv (v : FilterView) (d : Delta) :
     let (v₁, out₁) := v.step d
     let (v₂, out₂) := v₁.step (Delta.neg d)
     v₂.output.Equiv v.output ∧ Delta.Equiv (out₁ ++ out₂) [] := by
-  constructor
-  · intro r
-    simp only [step, Snapshot.weight_apply, Delta.weight_filterPred, Delta.weight_neg]
-    cases test v.pred r <;> simp
-  · intro r
-    simp only [step, Delta.weight_append, Delta.weight_filterPred, Delta.weight_neg,
-      Delta.weight_nil]
-    cases test v.pred r <;> simp
+  have hcomb := step_combine_equiv v d (Delta.neg d)
+  refine ⟨fun r => (hcomb.1 r).trans ?_, fun r => (hcomb.2 r).trans ?_⟩
+  · simp [step, Snapshot.weight_apply, Delta.weight_filterPred]
+  · simp [step, Delta.weight_filterPred]
 
 /-- Processing a list of batches agrees at the final boundary with applying their
 flattened delta in one step. -/

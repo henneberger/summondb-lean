@@ -70,17 +70,20 @@ theorem build_matches [LawfulBEq κ] (keyOf : Row → Option κ) (rows : Table) 
     simp only [List.foldr_cons, List.filter_cons]
     rw [insertRow_getD, ih]
 
+/-- Filter and concatenate a matching bucket against outer row `a`, skipping filtering
+when the residual predicate is trivially `true`. -/
+def probeBucket (residual : Pred) (a : Row) (bucket : Table) : Table :=
+  if residual == .const true then
+    bucket.map (a ++ ·)
+  else
+    (bucket.filter fun b => test residual (a ++ b)).map (a ++ ·)
+
 /-- Probe a single outer row against the hash index with an optional residual predicate. -/
 def probeRow (idx : HashIndex κ) (leftKey? : Row → Option κ)
     (residual : Pred) (a : Row) : Table :=
   match leftKey? a with
   | none => []
-  | some k =>
-    let bucket := idx.lookup k
-    if residual == .const true then
-      bucket.map (a ++ ·)
-    else
-      (bucket.filter fun b => test residual (a ++ b)).map (a ++ ·)
+  | some k => probeBucket residual a (idx.lookup k)
 
 theorem probeRow_eq (idx : HashIndex κ) (leftKey? : Row → Option κ)
     (residual : Pred) (a : Row) :
@@ -88,7 +91,7 @@ theorem probeRow_eq (idx : HashIndex κ) (leftKey? : Row → Option κ)
       match leftKey? a with
       | none => []
       | some k => ((idx.lookup k).filter fun b => test residual (a ++ b)).map (a ++ ·) := by
-  unfold probeRow
+  unfold probeRow probeBucket
   cases leftKey? a with
   | none => rfl
   | some k =>

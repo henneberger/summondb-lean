@@ -88,6 +88,13 @@ def Pred.normalizeNullAtom : Pred → Pred
       if x.isNumericOrNull then .isNull x else .isNull (.mul (.lit (.num c)) x)
   | p => p
 
+private theorem isNull_arith_eval (f : ℚ → ℚ → ℚ) (r : Row) (x : Expr) (c : ℚ)
+    (hx : x.isNumericOrNull = true) :
+    (Pred.isNull x).eval r = some (decide (Cell.arith f (x.eval r) (.num c) = .null)) := by
+  rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
+  · simp [Pred.eval, hnull, Cell.arith, Cell.null, Cell.number?]
+  · simp [Pred.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
+
 theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
     p.normalizeNullAtom.eval r = p.eval r := by
   unfold normalizeNullAtom
@@ -126,311 +133,239 @@ theorem Pred.normalizeNullAtom_eval (r : Row) (p : Pred) :
     · rfl
   · next x c =>
     split
-    · next hx =>
-      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
-      · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
-      · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
+    · next hx => simpa [eval, Expr.eval] using isNull_arith_eval (· + ·) r x c hx
     · rfl
   · next c x _ =>
     split
     · next hx =>
-      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
-      · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
-      · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
+      simpa [eval, Expr.eval, Cell.arith_comm (· + ·) add_comm] using
+        isNull_arith_eval (· + ·) r x c hx
     · rfl
   · next x c =>
     split
-    · next hx =>
-      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
-      · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
-      · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
+    · next hx => simpa [eval, Expr.eval] using isNull_arith_eval (· * ·) r x c hx
     · rfl
   · next c x _ =>
     split
     · next hx =>
-      rcases Expr.isNumericOrNull_spec r x hx with hnull | ⟨q, hnum⟩
-      · simp [eval, Expr.eval, hnull, Cell.arith, Cell.null, Cell.number?]
-      · simp [eval, Expr.eval, hnum, Cell.arith, Cell.num, Cell.number?, Cell.null]
+      simpa [eval, Expr.eval, Cell.arith_comm (· * ·) mul_comm] using
+        isNull_arith_eval (· * ·) r x c hx
     · rfl
   · rfl
+
+private def asAnd? : Pred → Option (Pred × Pred)
+  | .and a b => some (a, b)
+  | _ => none
+
+private def asOr? : Pred → Option (Pred × Pred)
+  | .or a b => some (a, b)
+  | _ => none
+
+private def normalizeConnective (mkOp mkDual : Pred → Pred → Pred)
+    (unOp? unDual? : Pred → Option (Pred × Pred))
+    (complConst : Bool) (p q : Pred) : Pred :=
+  if p == q then p
+  else if q == .neg p && p.isBoolean then .const complConst
+  else if p == .neg q && q.isBoolean then .const complConst
+  else match unDual? q, unDual? p with
+    | some (b, c), _ =>
+        if p == b || p == c then p
+        else if p.isBoolean && b == .neg p then mkOp p c
+        else if p.isBoolean && c == .neg p then mkOp p b
+        else match unDual? p with
+          | some (d, e) =>
+              if d == b then mkDual d (mkOp e c)
+              else if d == c then mkDual d (mkOp e b)
+              else if e == b then mkDual e (mkOp d c)
+              else if e == c then mkDual e (mkOp d b)
+              else mkOp p q
+          | none => mkOp p q
+    | none, some (b, c) =>
+        if q == b || q == c then q
+        else if q.isBoolean && b == .neg q then mkOp c q
+        else if q.isBoolean && c == .neg q then mkOp b q
+        else mkOp p q
+    | none, none =>
+        match unOp? p, unOp? q with
+        | some (a, b), _ => if q == a || q == b then mkOp a b else mkOp p q
+        | none, some (b, c) => if p == b || p == c then mkOp b c else mkOp p q
+        | none, none => mkOp p q
+
+private theorem normalizeConnective_eval
+    (mkOp mkDual : Pred → Pred → Pred)
+    (op dual : Truth → Truth → Truth)
+    (unOp? unDual? : Pred → Option (Pred × Pred))
+    (complConst : Bool)
+    (hmkOp : ∀ r a b, (mkOp a b).eval r = op (a.eval r) (b.eval r))
+    (hmkDual : ∀ r a b, (mkDual a b).eval r = dual (a.eval r) (b.eval r))
+    (hunOp : ∀ {x a b}, unOp? x = some (a, b) → ∀ r, x.eval r = op (a.eval r) (b.eval r))
+    (hunDual : ∀ {x a b}, unDual? x = some (a, b) → ∀ r, x.eval r = dual (a.eval r) (b.eval r))
+    (h_idem : ∀ x, op x x = x)
+    (h_comm : ∀ x y, op x y = op y x)
+    (h_dual_comm : ∀ x y, dual x y = dual y x)
+    (h_assoc : ∀ x y z, op (op x y) z = op x (op y z))
+    (h_absorb : ∀ x y, op x (dual x y) = x)
+    (h_distrib : ∀ a b c, op (dual a b) (dual a c) = dual a (op b c))
+    (h_compl : ∀ v : Bool, op (some v) (Truth.neg (some v)) = some complConst)
+    (h_dual_compl : ∀ (v : Bool) y, op (some v) (dual (Truth.neg (some v)) y) = op (some v) y)
+    (r : Row) (p q : Pred) :
+    (normalizeConnective mkOp mkDual unOp? unDual? complConst p q).eval r =
+      op (p.eval r) (q.eval r) := by
+  unfold normalizeConnective
+  by_cases h1 : (p == q) = true
+  · rw [if_pos h1]
+    have hpq : p = q := eq_of_beq h1
+    subst hpq
+    simp [h_idem]
+  · rw [if_neg h1]
+    by_cases h2 : (q == .neg p && p.isBoolean) = true
+    · rw [if_pos h2]
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rcases h2 with ⟨rfl, hb⟩
+      obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hb
+      simp [Pred.eval, hv, h_compl]
+    · rw [if_neg h2]
+      by_cases h3 : (p == .neg q && q.isBoolean) = true
+      · rw [if_pos h3]
+        simp only [Bool.and_eq_true, beq_iff_eq] at h3
+        rcases h3 with ⟨rfl, hb⟩
+        obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hb
+        simp [Pred.eval, hv, h_comm, h_compl]
+      · rw [if_neg h3]
+        cases hq : unDual? q with
+        | some bc =>
+          rcases bc with ⟨b, c⟩
+          dsimp only
+          have hqev := hunDual hq r
+          by_cases ha : (p == b || p == c) = true
+          · rw [if_pos ha]
+            simp only [Bool.or_eq_true, beq_iff_eq] at ha
+            rcases ha with rfl | rfl
+            · rw [hqev, h_absorb]
+            · rw [hqev, h_dual_comm (b.eval r), h_absorb]
+          · rw [if_neg ha]
+            by_cases hb1 : (p.isBoolean && b == .neg p) = true
+            · rw [if_pos hb1]
+              simp only [Bool.and_eq_true, beq_iff_eq] at hb1
+              rcases hb1 with ⟨hbool, rfl⟩
+              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
+              rw [hmkOp, hqev, Pred.eval, hv, h_dual_compl]
+            · rw [if_neg hb1]
+              by_cases hc1 : (p.isBoolean && c == .neg p) = true
+              · rw [if_pos hc1]
+                simp only [Bool.and_eq_true, beq_iff_eq] at hc1
+                rcases hc1 with ⟨hbool, rfl⟩
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
+                rw [hmkOp, hqev, Pred.eval, hv, h_dual_comm (b.eval r), h_dual_compl]
+              · rw [if_neg hc1]
+                cases hp : unDual? p with
+                | none => exact hmkOp r p q
+                | some de =>
+                  rcases de with ⟨d, e⟩
+                  dsimp only
+                  have hpev := hunDual hp r
+                  by_cases hdb : (d == b) = true
+                  · rw [if_pos hdb]; have := eq_of_beq hdb; subst this
+                    rw [hmkDual, hmkOp, hpev, hqev, h_distrib]
+                  · rw [if_neg hdb]
+                    by_cases hdc : (d == c) = true
+                    · rw [if_pos hdc]; have := eq_of_beq hdc; subst this
+                      rw [hmkDual, hmkOp, hpev, hqev, h_dual_comm (b.eval r), h_distrib]
+                    · rw [if_neg hdc]
+                      by_cases heb : (e == b) = true
+                      · rw [if_pos heb]; have := eq_of_beq heb; subst this
+                        rw [hmkDual, hmkOp, hpev, hqev, h_dual_comm (d.eval r), h_distrib]
+                      · rw [if_neg heb]
+                        by_cases hec : (e == c) = true
+                        · rw [if_pos hec]; have := eq_of_beq hec; subst this
+                          rw [hmkDual, hmkOp, hpev, hqev, h_dual_comm (d.eval r),
+                            h_dual_comm (b.eval r), h_distrib]
+                        · rw [if_neg hec]; exact hmkOp r p q
+        | none =>
+          cases hp : unDual? p with
+          | some bc =>
+            rcases bc with ⟨b, c⟩
+            dsimp only
+            have hpev := hunDual hp r
+            by_cases ha : (q == b || q == c) = true
+            · rw [if_pos ha]
+              simp only [Bool.or_eq_true, beq_iff_eq] at ha
+              rcases ha with rfl | rfl
+              · rw [hpev, h_comm, h_absorb]
+              · rw [hpev, h_comm, h_dual_comm (b.eval r), h_absorb]
+            · rw [if_neg ha]
+              by_cases hb1 : (q.isBoolean && b == .neg q) = true
+              · rw [if_pos hb1]
+                simp only [Bool.and_eq_true, beq_iff_eq] at hb1
+                rcases hb1 with ⟨hbool, rfl⟩
+                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
+                rw [hmkOp, hpev, Pred.eval, hv, h_comm (c.eval r), h_comm _ (some v), h_dual_compl]
+              · rw [if_neg hb1]
+                by_cases hc1 : (q.isBoolean && c == .neg q) = true
+                · rw [if_pos hc1]
+                  simp only [Bool.and_eq_true, beq_iff_eq] at hc1
+                  rcases hc1 with ⟨hbool, rfl⟩
+                  obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
+                  rw [hmkOp, hpev, Pred.eval, hv, h_comm (b.eval r), h_comm _ (some v),
+                    h_dual_comm (b.eval r), h_dual_compl]
+                · rw [if_neg hc1]; exact hmkOp r p q
+          | none =>
+            cases hp' : unOp? p with
+            | some ab =>
+              rcases ab with ⟨a, b⟩
+              dsimp only
+              have hpev := hunOp hp' r
+              by_cases hc : (q == a || q == b) = true
+              · rw [if_pos hc]
+                simp only [Bool.or_eq_true, beq_iff_eq] at hc
+                rcases hc with rfl | rfl
+                · rw [hmkOp, hpev, h_comm (op _ _), ← h_assoc, h_idem]
+                · rw [hmkOp, hpev, h_assoc, h_idem]
+              · rw [if_neg hc]; exact hmkOp r p q
+            | none =>
+              cases hq' : unOp? q with
+              | some bc =>
+                rcases bc with ⟨b, c⟩
+                dsimp only
+                have hqev := hunOp hq' r
+                by_cases ha : (p == b || p == c) = true
+                · rw [if_pos ha]
+                  simp only [Bool.or_eq_true, beq_iff_eq] at ha
+                  rcases ha with rfl | rfl
+                  · rw [hmkOp, hqev, ← h_assoc, h_idem]
+                  · rw [hmkOp, hqev, h_comm (p.eval r), h_assoc, h_idem]
+                · rw [if_neg ha]; exact hmkOp r p q
+              | none => exact hmkOp r p q
 
 /-- Exact 3-valued Kleene Boolean absorption, idempotence, factoring, and guarded
 two-valued complement simplifications on `and`. -/
 def Pred.normalizeAnd (p q : Pred) : Pred :=
-  if p == q then p
-  else if q == .neg p && p.isBoolean then .const false
-  else if p == .neg q && q.isBoolean then .const false
-  else match p, q with
-    | a, .or b c =>
-        if a == b || a == c then a
-        else if a.isBoolean && b == .neg a then .and a c
-        else if a.isBoolean && c == .neg a then .and a b
-        else match a with
-          | .or d e =>
-              if d == b then .or d (.and e c)
-              else if d == c then .or d (.and e b)
-              else if e == b then .or e (.and d c)
-              else if e == c then .or e (.and d b)
-              else .and a (.or b c)
-          | _ => .and a (.or b c)
-    | .or b c, a =>
-        if a == b || a == c then a
-        else if a.isBoolean && b == .neg a then .and c a
-        else if a.isBoolean && c == .neg a then .and b a
-        else .and (.or b c) a
-    | .and a b, c => if c == a || c == b then .and a b else .and (.and a b) c
-    | a, .and b c => if a == b || a == c then .and b c else .and a (.and b c)
-    | _, _ => .and p q
+  normalizeConnective .and .or asAnd? asOr? false p q
 
 theorem Pred.normalizeAnd_eval (r : Row) (p q : Pred) :
-    (Pred.normalizeAnd p q).eval r = (Pred.and p q).eval r := by
-  unfold normalizeAnd
-  by_cases h1 : (p == q) = true
-  · rw [if_pos h1]
-    have hpq : p = q := eq_of_beq h1
-    subst hpq
-    simp [eval, truth_and_idem]
-  · rw [if_neg h1]
-    by_cases h2 : (q == .neg p && p.isBoolean) = true
-    · rw [if_pos h2]
-      simp only [Bool.and_eq_true, beq_iff_eq] at h2
-      rcases h2 with ⟨rfl, hb⟩
-      obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hb
-      simp [eval, hv, truth_and_neg_bool]
-    · rw [if_neg h2]
-      by_cases h3 : (p == .neg q && q.isBoolean) = true
-      · rw [if_pos h3]
-        simp only [Bool.and_eq_true, beq_iff_eq] at h3
-        rcases h3 with ⟨rfl, hb⟩
-        obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hb
-        simp [eval, hv, truth_and_comm, truth_and_neg_bool]
-      · rw [if_neg h3]
-        split
-        · next _ b c =>
-          by_cases ha : (p == b || p == c) = true
-          · rw [if_pos ha]
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp [eval, truth_and_or_absorb]
-            · simp [eval, truth_or_comm (b.eval r), truth_and_or_absorb]
-          · rw [if_neg ha]
-            by_cases hb1 : (p.isBoolean && b == .neg p) = true
-            · rw [if_pos hb1]
-              simp only [Bool.and_eq_true, beq_iff_eq] at hb1
-              rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
-              simp [eval, hv, truth_and_or_neg_bool]
-            · rw [if_neg hb1]
-              by_cases hc1 : (p.isBoolean && c == .neg p) = true
-              · rw [if_pos hc1]
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc1
-                rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
-                simp [eval, hv, truth_or_comm (b.eval r), truth_and_or_neg_bool]
-              · rw [if_neg hc1]
-                cases p with
-                | or d e =>
-                  dsimp
-                  by_cases hdb : (d == b) = true
-                  · rw [if_pos hdb]; have := eq_of_beq hdb; subst this
-                    simp [eval, truth_and_or_distrib]
-                  · rw [if_neg hdb]
-                    by_cases hdc : (d == c) = true
-                    · rw [if_pos hdc]; have := eq_of_beq hdc; subst this
-                      simp [eval, truth_or_comm (b.eval r), truth_and_or_distrib]
-                    · rw [if_neg hdc]
-                      by_cases heb : (e == b) = true
-                      · rw [if_pos heb]; have := eq_of_beq heb; subst this
-                        simp [eval, truth_or_comm (d.eval r), truth_and_or_distrib]
-                      · rw [if_neg heb]
-                        by_cases hec : (e == c) = true
-                        · rw [if_pos hec]; have := eq_of_beq hec; subst this
-                          simp [eval, truth_or_comm (d.eval r), truth_or_comm (b.eval r),
-                            truth_and_or_distrib]
-                        · rw [if_neg hec]
-                | _ => rfl
-        · next _ b c _ =>
-          by_cases ha : (q == b || q == c) = true
-          · rw [if_pos ha]
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp [eval, truth_and_comm, truth_and_or_absorb]
-            · simp [eval, truth_and_comm, truth_or_comm (b.eval r), truth_and_or_absorb]
-          · rw [if_neg ha]
-            by_cases hb1 : (q.isBoolean && b == .neg q) = true
-            · rw [if_pos hb1]
-              simp only [Bool.and_eq_true, beq_iff_eq] at hb1
-              rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
-              simp [eval, hv, truth_and_comm, truth_and_or_neg_bool]
-            · rw [if_neg hb1]
-              by_cases hc1 : (q.isBoolean && c == .neg q) = true
-              · rw [if_pos hc1]
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc1
-                rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
-                simp [eval, hv, truth_and_comm, truth_or_comm (b.eval r), truth_and_or_neg_bool]
-              · rw [if_neg hc1]
-        · next _ a b _ =>
-          split
-          · next hc =>
-            simp only [Bool.or_eq_true, beq_iff_eq] at hc
-            rcases hc with rfl | rfl
-            · simp only [eval]
-              rw [truth_and_comm (Truth.and _ _), ← truth_and_assoc, truth_and_idem]
-            · simp only [eval]
-              rw [truth_and_assoc, truth_and_idem]
-          · rfl
-        · next _ b c _ _ =>
-          split
-          · next ha =>
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp only [eval]
-              rw [← truth_and_assoc, truth_and_idem]
-            · simp only [eval]
-              rw [truth_and_comm (p.eval r), truth_and_assoc, truth_and_idem]
-          · rfl
-        · rfl
+    (Pred.normalizeAnd p q).eval r = (Pred.and p q).eval r :=
+  normalizeConnective_eval .and .or Truth.and Truth.or asAnd? asOr? false
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (by intro x a b h r; cases x <;> simp [asAnd?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    (by intro x a b h r; cases x <;> simp [asOr?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    truth_and_idem truth_and_comm truth_or_comm truth_and_assoc
+    truth_and_or_absorb truth_and_or_distrib truth_and_neg_bool truth_and_or_neg_bool
+    r p q
 
 /-- Exact 3-valued Kleene Boolean absorption, idempotence, factoring, and guarded
 two-valued complement simplifications on `or`. -/
 def Pred.normalizeOr (p q : Pred) : Pred :=
-  if p == q then p
-  else if q == .neg p && p.isBoolean then .const true
-  else if p == .neg q && q.isBoolean then .const true
-  else match p, q with
-    | a, .and b c =>
-        if a == b || a == c then a
-        else if a.isBoolean && b == .neg a then .or a c
-        else if a.isBoolean && c == .neg a then .or a b
-        else match a with
-          | .and d e =>
-              if d == b then .and d (.or e c)
-              else if d == c then .and d (.or e b)
-              else if e == b then .and e (.or d c)
-              else if e == c then .and e (.or d b)
-              else .or a (.and b c)
-          | _ => .or a (.and b c)
-    | .and b c, a =>
-        if a == b || a == c then a
-        else if a.isBoolean && b == .neg a then .or c a
-        else if a.isBoolean && c == .neg a then .or b a
-        else .or (.and b c) a
-    | .or a b, c => if c == a || c == b then .or a b else .or (.or a b) c
-    | a, .or b c => if a == b || a == c then .or b c else .or a (.or b c)
-    | _, _ => .or p q
+  normalizeConnective .or .and asOr? asAnd? true p q
 
 theorem Pred.normalizeOr_eval (r : Row) (p q : Pred) :
-    (Pred.normalizeOr p q).eval r = (Pred.or p q).eval r := by
-  unfold normalizeOr
-  by_cases h1 : (p == q) = true
-  · rw [if_pos h1]
-    have hpq : p = q := eq_of_beq h1
-    subst hpq
-    simp [eval, truth_or_idem]
-  · rw [if_neg h1]
-    by_cases h2 : (q == .neg p && p.isBoolean) = true
-    · rw [if_pos h2]
-      simp only [Bool.and_eq_true, beq_iff_eq] at h2
-      rcases h2 with ⟨rfl, hb⟩
-      obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hb
-      simp [eval, hv, truth_or_neg_bool]
-    · rw [if_neg h2]
-      by_cases h3 : (p == .neg q && q.isBoolean) = true
-      · rw [if_pos h3]
-        simp only [Bool.and_eq_true, beq_iff_eq] at h3
-        rcases h3 with ⟨rfl, hb⟩
-        obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hb
-        simp [eval, hv, truth_or_comm, truth_or_neg_bool]
-      · rw [if_neg h3]
-        split
-        · next _ b c =>
-          by_cases ha : (p == b || p == c) = true
-          · rw [if_pos ha]
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp [eval, truth_or_and_absorb]
-            · simp [eval, truth_and_comm (b.eval r), truth_or_and_absorb]
-          · rw [if_neg ha]
-            by_cases hb1 : (p.isBoolean && b == .neg p) = true
-            · rw [if_pos hb1]
-              simp only [Bool.and_eq_true, beq_iff_eq] at hb1
-              rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
-              simp [eval, hv, truth_or_and_neg_bool]
-            · rw [if_neg hb1]
-              by_cases hc1 : (p.isBoolean && c == .neg p) = true
-              · rw [if_pos hc1]
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc1
-                rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r p hbool
-                simp [eval, hv, truth_and_comm (b.eval r), truth_or_and_neg_bool]
-              · rw [if_neg hc1]
-                cases p with
-                | and d e =>
-                  dsimp
-                  by_cases hdb : (d == b) = true
-                  · rw [if_pos hdb]; have := eq_of_beq hdb; subst this
-                    simp [eval, truth_or_and_distrib]
-                  · rw [if_neg hdb]
-                    by_cases hdc : (d == c) = true
-                    · rw [if_pos hdc]; have := eq_of_beq hdc; subst this
-                      simp [eval, truth_and_comm (b.eval r), truth_or_and_distrib]
-                    · rw [if_neg hdc]
-                      by_cases heb : (e == b) = true
-                      · rw [if_pos heb]; have := eq_of_beq heb; subst this
-                        simp [eval, truth_and_comm (d.eval r), truth_or_and_distrib]
-                      · rw [if_neg heb]
-                        by_cases hec : (e == c) = true
-                        · rw [if_pos hec]; have := eq_of_beq hec; subst this
-                          simp [eval, truth_and_comm (d.eval r), truth_and_comm (b.eval r),
-                            truth_or_and_distrib]
-                        · rw [if_neg hec]
-                | _ => rfl
-        · next _ b c _ =>
-          by_cases ha : (q == b || q == c) = true
-          · rw [if_pos ha]
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp [eval, truth_or_comm, truth_or_and_absorb]
-            · simp [eval, truth_or_comm, truth_and_comm (b.eval r), truth_or_and_absorb]
-          · rw [if_neg ha]
-            by_cases hb1 : (q.isBoolean && b == .neg q) = true
-            · rw [if_pos hb1]
-              simp only [Bool.and_eq_true, beq_iff_eq] at hb1
-              rcases hb1 with ⟨hbool, rfl⟩
-              obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
-              simp [eval, hv, truth_or_comm, truth_or_and_neg_bool]
-            · rw [if_neg hb1]
-              by_cases hc1 : (q.isBoolean && c == .neg q) = true
-              · rw [if_pos hc1]
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc1
-                rcases hc1 with ⟨hbool, rfl⟩
-                obtain ⟨v, hv⟩ := Pred.isBoolean_spec r q hbool
-                simp [eval, hv, truth_or_comm, truth_and_comm (b.eval r), truth_or_and_neg_bool]
-              · rw [if_neg hc1]
-        · next _ a b _ =>
-          split
-          · next hc =>
-            simp only [Bool.or_eq_true, beq_iff_eq] at hc
-            rcases hc with rfl | rfl
-            · simp only [eval]
-              rw [truth_or_comm (Truth.or _ _), ← truth_or_assoc, truth_or_idem]
-            · simp only [eval]
-              rw [truth_or_assoc, truth_or_idem]
-          · rfl
-        · next _ b c _ _ =>
-          split
-          · next ha =>
-            simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with rfl | rfl
-            · simp only [eval]
-              rw [← truth_or_assoc, truth_or_idem]
-            · simp only [eval]
-              rw [truth_or_comm (p.eval r), truth_or_assoc, truth_or_idem]
-          · rfl
-        · rfl
+    (Pred.normalizeOr p q).eval r = (Pred.or p q).eval r :=
+  normalizeConnective_eval .or .and Truth.or Truth.and asOr? asAnd? true
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (by intro x a b h r; cases x <;> simp [asOr?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    (by intro x a b h r; cases x <;> simp [asAnd?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    truth_or_idem truth_or_comm truth_and_comm truth_or_assoc
+    truth_or_and_absorb truth_or_and_distrib truth_or_neg_bool truth_or_and_neg_bool
+    r p q
 
 /-- Exact 3-valued Boolean normalization step (dispatches `and`, `or`, and double-negation De Morgan). -/
 def Pred.normalizeBool : Pred → Pred

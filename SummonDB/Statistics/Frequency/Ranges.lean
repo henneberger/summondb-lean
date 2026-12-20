@@ -6,101 +6,82 @@ namespace SummonDB.Statistics
 ### Numeric Extrema Laws and Unconditional Range Pruning
 -/
 
-private theorem foldl_min_le (xs : List ℚ) (acc : ℚ) :
-    xs.foldl min acc ≤ acc ∧ ∀ q ∈ xs, xs.foldl min acc ≤ q := by
+private theorem foldl_ext_rel (op : ℚ → ℚ → ℚ) (rel : ℚ → ℚ → Prop)
+    (hrefl : ∀ a, rel a a)
+    (htrans : ∀ {a b c}, rel a b → rel b c → rel a c)
+    (hleft : ∀ a b, rel (op a b) a)
+    (hright : ∀ a b, rel (op a b) b)
+    (xs : List ℚ) (acc : ℚ) :
+    rel (xs.foldl op acc) acc ∧ ∀ q ∈ xs, rel (xs.foldl op acc) q := by
   induction xs generalizing acc with
-  | nil => simp
+  | nil => exact ⟨hrefl acc, by simp⟩
   | cons a rest ih =>
-    rcases ih (min acc a) with ⟨h1, h2⟩
-    refine ⟨le_trans h1 (min_le_left _ _), ?_⟩
+    rcases ih (op acc a) with ⟨h1, h2⟩
+    refine ⟨htrans h1 (hleft _ _), ?_⟩
     intro q hq
     rcases List.mem_cons.mp hq with rfl | hmem
-    · exact le_trans h1 (min_le_right _ _)
+    · exact htrans h1 (hright _ _)
     · exact h2 q hmem
 
-private theorem foldl_max_ge (xs : List ℚ) (acc : ℚ) :
-    acc ≤ xs.foldl max acc ∧ ∀ q ∈ xs, q ≤ xs.foldl max acc := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons a rest ih =>
-    rcases ih (max acc a) with ⟨h1, h2⟩
-    refine ⟨le_trans (le_max_left _ _) h1, ?_⟩
-    intro q hq
-    rcases List.mem_cons.mp hq with rfl | hmem
-    · exact le_trans (le_max_right _ _) h1
-    · exact h2 q hmem
-
-private theorem foldl_max_mem (xs : List ℚ) (acc : ℚ) :
-    xs.foldl max acc = acc ∨ xs.foldl max acc ∈ xs := by
+private theorem foldl_ext_mem (op : ℚ → ℚ → ℚ)
+    (hchoice : ∀ a b, op a b = a ∨ op a b = b)
+    (xs : List ℚ) (acc : ℚ) :
+    xs.foldl op acc = acc ∨ xs.foldl op acc ∈ xs := by
   induction xs generalizing acc with
   | nil => left; rfl
   | cons a rest ih =>
     simp only [List.foldl_cons, List.mem_cons]
-    rcases ih (max acc a) with h | h
-    · rcases le_total acc a with hle | hle
-      · right; left; rw [h, max_eq_right hle]
-      · left; rw [h, max_eq_left hle]
+    rcases ih (op acc a) with h | h
+    · rcases hchoice acc a with h' | h'
+      · left; rw [h, h']
+      · right; left; rw [h, h']
     · right; right; exact h
 
-private theorem foldl_min_mem (xs : List ℚ) (acc : ℚ) :
-    xs.foldl min acc = acc ∨ xs.foldl min acc ∈ xs := by
-  induction xs generalizing acc with
-  | nil => left; rfl
-  | cons a rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rcases ih (min acc a) with h | h
-    · rcases le_total acc a with hle | hle
-      · left; rw [h, min_eq_left hle]
-      · right; left; rw [h, min_eq_right hle]
-    · right; right; exact h
+private theorem opt_foldl_rel {op : ℚ → ℚ → ℚ} {rel : ℚ → ℚ → Prop}
+    (hrefl : ∀ a, rel a a)
+    (htrans : ∀ {a b c}, rel a b → rel b c → rel a c)
+    (hleft : ∀ a b, rel (op a b) a)
+    (hright : ∀ a b, rel (op a b) b)
+    {a : ℚ} {rest : List ℚ} {e : ℚ} (h : rest.foldl op a = e) :
+    ∀ q ∈ a :: rest, rel e q := by
+  subst h
+  rcases foldl_ext_rel op rel hrefl htrans hleft hright rest a with ⟨h1, h2⟩
+  intro q hq
+  rcases List.mem_cons.mp hq with rfl | hmem
+  · exact h1
+  · exact h2 q hmem
+
+private theorem opt_foldl_mem {op : ℚ → ℚ → ℚ}
+    (hchoice : ∀ a b, op a b = a ∨ op a b = b)
+    {a : ℚ} {rest : List ℚ} {e : ℚ} (h : rest.foldl op a = e) :
+    e ∈ a :: rest := by
+  subst h
+  rcases foldl_ext_mem op hchoice rest a with h1 | h2
+  · rw [h1]; exact List.mem_cons_self ..
+  · exact List.mem_cons_of_mem _ h2
 
 theorem rat_min?_le {xs : List ℚ} {lo : ℚ} (h : xs.min? = some lo) :
     ∀ q ∈ xs, lo ≤ q := by
-  cases xs with
-  | nil => simp [List.min?] at h
-  | cons a rest =>
-    simp only [List.min?, Option.some.injEq] at h
-    subst h
-    rcases foldl_min_le rest a with ⟨h1, h2⟩
-    intro q hq
-    rcases List.mem_cons.mp hq with rfl | hmem
-    · exact h1
-    · exact h2 q hmem
+  cases xs <;> simp only [List.min?, reduceCtorEq, Option.some.injEq] at h
+  exact opt_foldl_rel (op := min) (rel := (· ≤ ·)) le_refl (fun h1 h2 => le_trans h1 h2)
+    min_le_left min_le_right h
 
 theorem rat_min?_mem {xs : List ℚ} {lo : ℚ} (h : xs.min? = some lo) :
     lo ∈ xs := by
-  cases xs with
-  | nil => simp [List.min?] at h
-  | cons a rest =>
-    simp only [List.min?, Option.some.injEq] at h
-    subst h
-    rcases foldl_min_mem rest a with h1 | h2
-    · rw [h1]; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ h2
+  cases xs <;> simp only [List.min?, reduceCtorEq, Option.some.injEq] at h
+  exact opt_foldl_mem (op := min) (fun a b => (le_total a b).imp min_eq_left min_eq_right) h
 
 theorem rat_max?_ge {xs : List ℚ} {hi : ℚ} (h : xs.max? = some hi) :
     ∀ q ∈ xs, q ≤ hi := by
-  cases xs with
-  | nil => simp [List.max?] at h
-  | cons a rest =>
-    simp only [List.max?, Option.some.injEq] at h
-    subst h
-    rcases foldl_max_ge rest a with ⟨h1, h2⟩
-    intro q hq
-    rcases List.mem_cons.mp hq with rfl | hmem
-    · exact h1
-    · exact h2 q hmem
+  cases xs <;> simp only [List.max?, reduceCtorEq, Option.some.injEq] at h
+  exact opt_foldl_rel (op := max) (rel := fun a b => b ≤ a) (fun _ => le_rfl)
+    (fun h1 h2 => le_trans h2 h1) le_max_left le_max_right h
 
 theorem rat_max?_mem {xs : List ℚ} {hi : ℚ} (h : xs.max? = some hi) :
     hi ∈ xs := by
-  cases xs with
-  | nil => simp [List.max?] at h
-  | cons a rest =>
-    simp only [List.max?, Option.some.injEq] at h
-    subst h
-    rcases foldl_max_mem rest a with h1 | h2
-    · rw [h1]; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ h2
+  cases xs <;> simp only [List.max?, reduceCtorEq, Option.some.injEq] at h
+  exact opt_foldl_mem (op := max)
+    (fun a b => (le_total a b).imp max_eq_right max_eq_left |>.symm) h
 
 theorem lowerNum_le {t : Table} {col : Nat} {lo : ℚ}
     (h : lowerNum? t col = some lo) : ∀ q ∈ numericValues t col, lo ≤ q :=
@@ -114,24 +95,22 @@ theorem lowerNum_le_upperNum {t : Table} {col : Nat} {lo hi : ℚ}
     (hlo : lowerNum? t col = some lo) (hhi : upperNum? t col = some hi) : lo ≤ hi :=
   lowerNum_le hlo hi (rat_max?_mem hhi)
 
-private theorem test_gt_num_row (r : Row) (col : Nat) (c : ℚ) :
-    test (.gt (.col col) (.lit (.num c))) r =
+private theorem test_num_cmp_row (r : Row) (col : Nat) (c : ℚ) (isLt : Bool) :
+    test (if isLt then .gt (.lit (.num c)) (.col col)
+          else .gt (.col col) (.lit (.num c))) r =
       match (Row.atCol r col).number? with
-      | some q => decide (c < q)
+      | some q => decide (if isLt then q < c else c < q)
       | none => false := by
-  cases hcell : Row.atCol r col with
+  cases isLt <;> cases hcell : Row.atCol r col with
   | scalar a =>
     cases a with
     | num q =>
-      simp only [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
-        Cell.number?, Truth.accept]
-      by_cases h1 : q < c
-      · have h2 : ¬ c < q := not_lt.mpr (le_of_lt h1)
-        simp [h1, h2]
-      · by_cases h2 : q = c
-        · subst h2; simp
-        · have h3 : c < q := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h2)
-          simp [h1, h2, h3]
+      simp only [Bool.false_eq_true, ↓reduceIte, test, Pred.eval, Expr.eval, hcell,
+        Cell.sqlGt, Cell.num, Cell.compare?, Cell.number?, Truth.accept]
+      rcases lt_trichotomy q c with hlt | rfl | hgt
+      · simp [hlt, not_lt.mpr (le_of_lt hlt), ne_of_lt hlt, ne_of_gt hlt]
+      · simp
+      · simp [hgt, not_lt.mpr (le_of_lt hgt), ne_of_gt hgt, ne_of_lt hgt]
     | _ =>
       simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
         Cell.number?, Truth.accept]
@@ -139,62 +118,34 @@ private theorem test_gt_num_row (r : Row) (col : Nat) (c : ℚ) :
     simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
       Cell.number?, Truth.accept]
 
-private theorem test_lt_num_row (r : Row) (col : Nat) (c : ℚ) :
-    test (.gt (.lit (.num c)) (.col col)) r =
+theorem filter_num_eq_numericValues (t : Table) (col : Nat) (pred : Pred) (cmp : ℚ → Bool)
+    (hrow : ∀ r : Row, test pred r =
       match (Row.atCol r col).number? with
-      | some q => decide (q < c)
-      | none => false := by
-  cases hcell : Row.atCol r col with
-  | scalar a =>
-    cases a with
-    | num q =>
-      simp only [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
-        Cell.number?, Truth.accept]
-      by_cases h1 : c < q
-      · have h2 : ¬ q < c := not_lt.mpr (le_of_lt h1)
-        simp [h1, h2]
-      · by_cases h2 : c = q
-        · subst h2; simp
-        · have h3 : q < c := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h2)
-          simp [h1, h2, h3]
-    | _ =>
-      simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
-        Cell.number?, Truth.accept]
-  | _ =>
-    simp [test, Pred.eval, Expr.eval, hcell, Cell.sqlGt, Cell.num, Cell.compare?,
-      Cell.number?, Truth.accept]
+      | some q => cmp q
+      | none => false) :
+    (t.filter (test pred)).length = ((numericValues t col).filter cmp).length := by
+  unfold numericValues numbers
+  induction t with
+  | nil => simp
+  | cons r rs ih =>
+    rw [List.filter_cons, List.filterMap_cons, hrow]
+    have heval : Expr.eval r (.col col) = Row.atCol r col := rfl
+    rw [heval]
+    cases (Row.atCol r col).number? with
+    | none => simpa using ih
+    | some q =>
+      rw [List.filter_cons]
+      cases hcmp : cmp q <;> simp [hcmp, ih]
 
 theorem filter_gt_num_eq_numericValues (t : Table) (col : Nat) (c : ℚ) :
     (t.filter (test (.gt (.col col) (.lit (.num c))))).length =
-      ((numericValues t col).filter fun q => decide (c < q)).length := by
-  unfold numericValues numbers
-  induction t with
-  | nil => simp
-  | cons r rs ih =>
-    rw [List.filter_cons, List.filterMap_cons, test_gt_num_row]
-    have heval : Expr.eval r (.col col) = Row.atCol r col := rfl
-    rw [heval]
-    cases (Row.atCol r col).number? with
-    | none => simpa using ih
-    | some q =>
-      rw [List.filter_cons]
-      by_cases h : c < q <;> simp [h, ih]
+      ((numericValues t col).filter fun q => decide (c < q)).length :=
+  filter_num_eq_numericValues t col _ _ fun r => test_num_cmp_row r col c false
 
 theorem filter_lt_num_eq_numericValues (t : Table) (col : Nat) (c : ℚ) :
     (t.filter (test (.gt (.lit (.num c)) (.col col)))).length =
-      ((numericValues t col).filter fun q => decide (q < c)).length := by
-  unfold numericValues numbers
-  induction t with
-  | nil => simp
-  | cons r rs ih =>
-    rw [List.filter_cons, List.filterMap_cons, test_lt_num_row]
-    have heval : Expr.eval r (.col col) = Row.atCol r col := rfl
-    rw [heval]
-    cases (Row.atCol r col).number? with
-    | none => simpa using ih
-    | some q =>
-      rw [List.filter_cons]
-      by_cases h : q < c <;> simp [h, ih]
+      ((numericValues t col).filter fun q => decide (q < c)).length :=
+  filter_num_eq_numericValues t col _ _ fun r => test_num_cmp_row r col c true
 
 theorem filter_gt_zero_of_upperNum {t : Table} {col : Nat} {hi c : ℚ}
     (hhi : upperNum? t col = some hi) (hc : hi ≤ c) :

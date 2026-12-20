@@ -75,32 +75,8 @@ theorem pred_test_keepColsBelow_append (a b : Row) :
     exact ⟨pred_test_keepColsBelow_append a b p h.1, pred_test_keepColsBelow_append a b q h.2⟩
   | .const v, h => by simp [predKeepColsBelow, predColsBelow]; exact h
   | .unknown, h => by simp [test, Pred.eval, Truth.accept] at h
-  | .isNull x, h => by
-    unfold predKeepColsBelow
-    split
-    · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h
-    · rfl
-  | .notDistinct x y, h => by
-    unfold predKeepColsBelow
-    split
-    · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h
-    · rfl
-  | .gt x y, h => by
-    unfold predKeepColsBelow
-    split
-    · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h
-    · rfl
-  | .eq x y, h => by
-    unfold predKeepColsBelow
-    split
-    · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h
-    · rfl
-  | .or p q, h => by
-    unfold predKeepColsBelow
-    split
-    · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h
-    · rfl
-  | .neg p, h => by
+  | .isNull _, h | .notDistinct _ _, h | .gt _ _, h
+  | .eq _ _, h | .or _ _, h | .neg _, h => by
     unfold predKeepColsBelow
     split
     · next hc => simp only [test, pred_eval_append_left a b _ hc]; exact h

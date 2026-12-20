@@ -7,32 +7,27 @@ theorem asofCardBound_sound (spec : AsOf) {bl br : CardBound} {l r : Table}
     (hl : bl.holds l) (hr : br.holds r) :
     (asofCardBound spec bl br).holds (spec.run l r) := by
   unfold asofCardBound AsOf.run
+  let hitFor : Row → Option Row := fun a =>
+    (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
+      let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
+      ord.any (· != .gt) && test spec.condition (a ++ b)
+  change (if spec.rightWidth.isSome then bl
+          else if br.upper == some 0 || spec.condition.staticStatus.isUnsat then CardBound.exact 0
+          else { lower := 0, upper := bl.upper }).holds
+    (l.flatMap fun a => extend a spec.rightWidth (hitFor a).toList)
   cases hrw : spec.rightWidth with
   | some w =>
     simp only [Option.isSome_some, ↓reduceIte]
-    have hlen : (l.flatMap fun a =>
-        let hit := (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-          let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-          ord.any (· != .gt) && test spec.condition (a ++ b)
-        extend a (some w) hit.toList).length = l.length := by
-      have := length_flatMap_eq_mul (fun a =>
-        let hit := (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-          let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-          ord.any (· != .gt) && test spec.condition (a ++ b)
-        extend a (some w) hit.toList) 1 l (fun a _ => by
-          rw [length_extend_some]
-          cases (orderRows [{ col := spec.rightTime, descending := true }] r).find? _ <;> simp)
+    have hlen : (l.flatMap fun a => extend a (some w) (hitFor a).toList).length = l.length := by
+      have := length_flatMap_eq_mul (fun a => extend a (some w) (hitFor a).toList) 1 l
+        (fun a _ => by rw [length_extend_some]; cases hitFor a <;> simp)
       simpa using this
     exact ⟨hlen ▸ hl.1, fun u hu => hlen ▸ hl.2 u hu⟩
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     by_cases hzero : (br.upper == some 0 || spec.condition.staticStatus.isUnsat) = true
     · simp only [hzero, ↓reduceIte]
-      have hnil : (l.flatMap fun a =>
-          let hit := (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-            let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-            ord.any (· != .gt) && test spec.condition (a ++ b)
-          extend a none hit.toList) = [] := by
+      have hnil : (l.flatMap fun a => extend a none (hitFor a).toList) = [] := by
         apply List.flatMap_eq_nil_iff.mpr
         intro a _
         simp only [Bool.or_eq_true] at hzero
@@ -41,29 +36,16 @@ theorem asofCardBound_sound (spec : AsOf) {bl br : CardBound} {l r : Table}
           have hrnil : r = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (hr.2 0 hru))
           have hord : orderRows [{ col := spec.rightTime, descending := true }] r = [] :=
             List.eq_nil_of_length_eq_zero (by rw [(orderRows_perm _ r).length_eq, hrnil]; rfl)
-          simp [hord, extend]
-        · have hfind : ((orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-              let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-              ord.any (· != .gt) && test spec.condition (a ++ b)) = none := by
-            apply List.find?_eq_none.mpr
-            intro b _
-            simp [Pred.test_of_alwaysUnsat hu (a ++ b)]
+          simp [hitFor, hord, extend]
+        · have hfind : hitFor a = none :=
+            List.find?_eq_none.mpr (fun b _ => by simp [Pred.test_of_alwaysUnsat hu (a ++ b)])
           simp [hfind, extend]
       rw [hnil]; exact CardBound.holds_exact []
     · simp only [hzero, Bool.false_eq_true, ↓reduceIte]
       refine ⟨Nat.zero_le _, fun u hu => ?_⟩
-      have hle : (l.flatMap fun a =>
-          let hit := (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-            let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-            ord.any (· != .gt) && test spec.condition (a ++ b)
-          extend a none hit.toList).length ≤ l.length := by
-        have := length_flatMap_le_mul (fun a =>
-          let hit := (orderRows [{ col := spec.rightTime, descending := true }] r).find? fun b =>
-            let ord := (Row.atCol b spec.rightTime).compare? (Row.atCol a spec.leftTime)
-            ord.any (· != .gt) && test spec.condition (a ++ b)
-          extend a none hit.toList) 1 l (fun a _ => by
-            rw [length_extend_none]
-            cases (orderRows [{ col := spec.rightTime, descending := true }] r).find? _ <;> simp)
+      have hle : (l.flatMap fun a => extend a none (hitFor a).toList).length ≤ l.length := by
+        have := length_flatMap_le_mul (fun a => extend a none (hitFor a).toList) 1 l
+          (fun a _ => by rw [length_extend_none]; cases hitFor a <;> simp)
         simpa using this
       exact Nat.le_trans hle (hl.2 u hu)
 

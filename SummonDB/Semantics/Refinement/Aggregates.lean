@@ -4,49 +4,45 @@ namespace SummonDB
 
 /-! ## 4. Aggregate BagEq and distinct-SetEq laws -/
 
-private theorem foldl_min_perm {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) (acc : ℚ) :
-    l₁.foldl min acc = l₂.foldl min acc := by
+private theorem foldl_comm_assoc_perm {α : Type} (f : α → α → α)
+    (hassoc : ∀ a b c, f (f a b) c = f a (f b c))
+    (hcomm : ∀ a b, f a b = f b a)
+    {l₁ l₂ : List α} (h : l₁.Perm l₂) (acc : α) :
+    l₁.foldl f acc = l₂.foldl f acc := by
   induction h generalizing acc with
   | nil => rfl
-  | cons x _ ih => exact ih (min acc x)
+  | cons x _ ih => exact ih (f acc x)
   | swap x y l =>
-    simp only [List.foldl_cons]
-    have hcomm : min (min acc y) x = min (min acc x) y := by
-      rw [min_assoc, min_comm y x, ← min_assoc]
-    rw [hcomm]
+    simp only [List.foldl_cons, hassoc, hcomm y x]
   | trans _ _ ih₁ ih₂ => exact (ih₁ acc).trans (ih₂ acc)
+
+private theorem foldl_min_perm {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) (acc : ℚ) :
+    l₁.foldl min acc = l₂.foldl min acc :=
+  foldl_comm_assoc_perm min min_assoc min_comm h acc
 
 private theorem foldl_max_perm {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) (acc : ℚ) :
-    l₁.foldl max acc = l₂.foldl max acc := by
-  induction h generalizing acc with
-  | nil => rfl
-  | cons x _ ih => exact ih (max acc x)
-  | swap x y l =>
-    simp only [List.foldl_cons]
-    have hcomm : max (max acc y) x = max (max acc x) y := by
-      rw [max_assoc, max_comm y x, ← max_assoc]
-    rw [hcomm]
-  | trans _ _ ih₁ ih₂ => exact (ih₁ acc).trans (ih₂ acc)
+    l₁.foldl max acc = l₂.foldl max acc :=
+  foldl_comm_assoc_perm max max_assoc max_comm h acc
 
-private theorem min?_perm_eq {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) : l₁.min? = l₂.min? := by
+private theorem opt_perm_eq {α : Type} (op : List α → Option α) (f : α → α → α)
+    (hcons : ∀ x l, op (x :: l) = some (l.foldl f x))
+    (hcomm : ∀ a b, f a b = f b a)
+    (hfold : ∀ {l₁ l₂ : List α}, l₁.Perm l₂ → ∀ acc, l₁.foldl f acc = l₂.foldl f acc)
+    {l₁ l₂ : List α} (h : l₁.Perm l₂) : op l₁ = op l₂ := by
   induction h with
   | nil => rfl
   | cons x h' _ =>
-    simp only [List.min?_cons']
-    exact congrArg some (foldl_min_perm h' x)
+    simp only [hcons]
+    exact congrArg some (hfold h' x)
   | swap x y l =>
-    simp only [List.min?_cons', List.foldl_cons, min_comm]
+    simp only [hcons, List.foldl_cons, hcomm]
   | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
 
-private theorem max?_perm_eq {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) : l₁.max? = l₂.max? := by
-  induction h with
-  | nil => rfl
-  | cons x h' _ =>
-    simp only [List.max?_cons']
-    exact congrArg some (foldl_max_perm h' x)
-  | swap x y l =>
-    simp only [List.max?_cons', List.foldl_cons, max_comm]
-  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+private theorem min?_perm_eq {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) : l₁.min? = l₂.min? :=
+  opt_perm_eq List.min? min (fun _ _ => List.min?_cons') min_comm foldl_min_perm h
+
+private theorem max?_perm_eq {l₁ l₂ : List ℚ} (h : l₁.Perm l₂) : l₁.max? = l₂.max? :=
+  opt_perm_eq List.max? max (fun _ _ => List.max?_cons') max_comm foldl_max_perm h
 
 theorem numbers_perm (e : Expr) {t₁ t₂ : Table} (h : BagEq t₁ t₂) :
     (numbers e t₁).Perm (numbers e t₂) :=
@@ -162,6 +158,12 @@ private theorem distinctBy_map_perm {α : Type} [BEq α] [LawfulBEq α]
   exact ⟨fun ⟨r, hr, hkr⟩ => ⟨r, (h r).mp hr, hkr⟩,
          fun ⟨r, hr, hkr⟩ => ⟨r, (h r).mpr hr, hkr⟩⟩
 
+private theorem numbers_perm_of_map_eval_perm (e : Expr) {u₁ u₂ : Table}
+    (hp : (u₁.map e.eval).Perm (u₂.map e.eval)) :
+    (numbers e u₁).Perm (numbers e u₂) := by
+  rw [numbers_eq_map_filterMap, numbers_eq_map_filterMap]
+  exact List.Perm.filterMap Cell.number? hp
+
 private theorem eval_of_map_eval_perm (fn : Aggregate) (e : Expr)
     (harg : fn.argument = some e) {u₁ u₂ : Table}
     (hp : (u₁.map e.eval).Perm (u₂.map e.eval)) :
@@ -176,31 +178,21 @@ private theorem eval_of_map_eval_perm (fn : Aggregate) (e : Expr)
   | sum e' =>
     simp only [Aggregate.argument, Option.some.injEq] at harg
     subst harg
-    have hnum : (numbers e' u₁).Perm (numbers e' u₂) := by
-      rw [numbers_eq_map_filterMap, numbers_eq_map_filterMap]
-      exact List.Perm.filterMap Cell.number? hp
+    have hnum := numbers_perm_of_map_eval_perm e' hp
     simp [Aggregate.eval, hnum.length_eq, hnum.sum_eq]
   | avg e' =>
     simp only [Aggregate.argument, Option.some.injEq] at harg
     subst harg
-    have hnum : (numbers e' u₁).Perm (numbers e' u₂) := by
-      rw [numbers_eq_map_filterMap, numbers_eq_map_filterMap]
-      exact List.Perm.filterMap Cell.number? hp
+    have hnum := numbers_perm_of_map_eval_perm e' hp
     simp [Aggregate.eval, SummonDB.avg, hnum.length_eq, hnum.sum_eq]
   | min e' =>
     simp only [Aggregate.argument, Option.some.injEq] at harg
     subst harg
-    have hnum : (numbers e' u₁).Perm (numbers e' u₂) := by
-      rw [numbers_eq_map_filterMap, numbers_eq_map_filterMap]
-      exact List.Perm.filterMap Cell.number? hp
-    exact min?_perm_eq hnum
+    exact min?_perm_eq (numbers_perm_of_map_eval_perm e' hp)
   | max e' =>
     simp only [Aggregate.argument, Option.some.injEq] at harg
     subst harg
-    have hnum : (numbers e' u₁).Perm (numbers e' u₂) := by
-      rw [numbers_eq_map_filterMap, numbers_eq_map_filterMap]
-      exact List.Perm.filterMap Cell.number? hp
-    exact max?_perm_eq hnum
+    exact max?_perm_eq (numbers_perm_of_map_eval_perm e' hp)
 
 /-- Distinct aggregate calls depend only on the SET of input rows. -/
 theorem AggCall.run_distinct_set_congr (call : AggCall) (hd : call.distinct = true)

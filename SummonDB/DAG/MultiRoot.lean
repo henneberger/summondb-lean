@@ -17,53 +17,46 @@ def offsetToId (g : Graph) (pos : Nat) : Option NodeId :=
 def idToOffset (g : Graph) (id : NodeId) : Option Nat :=
   if id < g.length then some (g.length - 1 - id) else none
 
-theorem offsetToId_lt {g : Graph} {pos : Nat} {id : NodeId}
-    (h : offsetToId g pos = some id) : pos < g.length ∧ id < g.length := by
-  unfold offsetToId at h
+private def flipIndex (g : Graph) (x : Nat) : Option Nat :=
+  if x < g.length then some (g.length - 1 - x) else none
+
+private theorem flipIndex_lt {g : Graph} {x y : Nat}
+    (h : flipIndex g x = some y) : x < g.length ∧ y < g.length := by
+  unfold flipIndex at h
   split at h
   · rename_i hlt
-    injection h with hid
-    subst hid
-    exact ⟨hlt, by change g.length - 1 - pos < g.length; omega⟩
+    injection h with hy
+    subst hy
+    exact ⟨hlt, by omega⟩
   · cases h
 
-theorem idToOffset_lt {g : Graph} {id : NodeId} {pos : Nat}
-    (h : idToOffset g id = some pos) : id < g.length ∧ pos < g.length := by
-  unfold idToOffset at h
+private theorem flipIndex_involutive {g : Graph} {x y : Nat}
+    (h : flipIndex g x = some y) : flipIndex g y = some x := by
+  unfold flipIndex at h ⊢
   split at h
   · rename_i hlt
-    injection h with hpos
-    subst hpos
-    exact ⟨hlt, by dsimp [NodeId] at *; omega⟩
-  · cases h
-
-theorem idToOffset_offsetToId {g : Graph} {pos : Nat} {id : NodeId}
-    (h : offsetToId g pos = some id) : idToOffset g id = some pos := by
-  unfold offsetToId at h
-  split at h
-  · rename_i hlt
-    injection h with hid
-    subst hid
-    unfold idToOffset
-    have hlt' : g.length - 1 - pos < g.length := by omega
-    rw [if_pos hlt']
-    congr 1
-    omega
-  · cases h
-
-theorem offsetToId_idToOffset {g : Graph} {id : NodeId} {pos : Nat}
-    (h : idToOffset g id = some pos) : offsetToId g pos = some id := by
-  unfold idToOffset at h
-  split at h
-  · rename_i hlt
-    injection h with hpos
-    subst hpos
-    unfold offsetToId
-    dsimp [NodeId] at *
+    injection h with hy
+    subst hy
     rw [if_pos (by omega)]
     congr 1
     omega
   · cases h
+
+theorem offsetToId_lt {g : Graph} {pos : Nat} {id : NodeId}
+    (h : offsetToId g pos = some id) : pos < g.length ∧ id < g.length :=
+  flipIndex_lt h
+
+theorem idToOffset_lt {g : Graph} {id : NodeId} {pos : Nat}
+    (h : idToOffset g id = some pos) : id < g.length ∧ pos < g.length :=
+  flipIndex_lt h
+
+theorem idToOffset_offsetToId {g : Graph} {pos : Nat} {id : NodeId}
+    (h : offsetToId g pos = some id) : idToOffset g id = some pos :=
+  flipIndex_involutive h
+
+theorem offsetToId_idToOffset {g : Graph} {id : NodeId} {pos : Nat}
+    (h : idToOffset g id = some pos) : offsetToId g pos = some id :=
+  flipIndex_involutive h
 
 theorem idToOffset_prepend (xs g : Graph) (id : NodeId) (h : id < g.length) :
     idToOffset (xs ++ g) id = some (g.length - 1 - id + xs.length) := by

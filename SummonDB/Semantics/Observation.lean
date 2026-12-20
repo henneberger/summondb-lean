@@ -63,6 +63,22 @@ theorem equivalence : Equivalence ExactEq :=
 
 end ExactEq
 
+private theorem isEmpty_eq_of_nil_iff {t₁ t₂ : Table} (h : t₁ = [] ↔ t₂ = []) :
+    t₁.isEmpty = t₂.isEmpty := by
+  cases t₁ with
+  | nil => rw [h.mp rfl]
+  | cons _ _ =>
+    cases t₂ with
+    | nil => cases h.mpr rfl
+    | cons _ _ => rfl
+
+private theorem row_beq_eq (x r : Row) :
+    (x == r) = @BEq.beq Row instBEqOfDecidableEq x r := by
+  by_cases h : x = r
+  · subst h; simp
+  · rw [beq_false_of_ne h]
+    simp [BEq.beq, h]
+
 namespace BagEq
 
 theorem refl (t : Table) : BagEq t t := List.Perm.refl t
@@ -79,14 +95,7 @@ theorem iff_count {t₁ t₂ : Table} : BagEq t₁ t₂ ↔ ∀ r, t₁.count r 
     intro t r
     induction t with
     | nil => rfl
-    | cons x xs ih =>
-      simp only [List.count_cons, ih]
-      by_cases h : x = r
-      · subst h; simp
-      · have h1 : (x == r) = false := beq_false_of_ne h
-        have h2 : (@BEq.beq Row instBEqOfDecidableEq x r) = false := by
-          simp [BEq.beq, h]
-        rw [h1, h2]
+    | cons x xs ih => simp only [List.count_cons, ih, row_beq_eq]
   simpa only [hcount] using (List.perm_iff_count (l₁ := t₁) (l₂ := t₂))
 
 theorem length_eq {t₁ t₂ : Table} (h : BagEq t₁ t₂) : t₁.length = t₂.length :=
@@ -99,17 +108,8 @@ theorem nil_iff {t₁ t₂ : Table} (h : BagEq t₁ t₂) : t₁ = [] ↔ t₂ =
   ⟨fun h₁ => by subst h₁; exact (List.Perm.nil_eq h).symm,
    fun h₂ => by subst h₂; exact (List.Perm.nil_eq h.symm).symm⟩
 
-theorem isEmpty_eq {t₁ t₂ : Table} (h : BagEq t₁ t₂) : t₁.isEmpty = t₂.isEmpty := by
-  cases t₁ with
-  | nil =>
-    have h₂ : t₂ = [] := (nil_iff h).mp rfl
-    subst h₂; rfl
-  | cons a as =>
-    cases t₂ with
-    | nil =>
-      have h₁ : a :: as = [] := (nil_iff h).mpr rfl
-      cases h₁
-    | cons _ _ => rfl
+theorem isEmpty_eq {t₁ t₂ : Table} (h : BagEq t₁ t₂) : t₁.isEmpty = t₂.isEmpty :=
+  isEmpty_eq_of_nil_iff (nil_iff h)
 
 theorem contains_eq {t₁ t₂ : Table} (h : BagEq t₁ t₂) (r : Row) :
     t₁.contains r = t₂.contains r := by
@@ -121,15 +121,7 @@ theorem erase {t₁ t₂ : Table} (h : BagEq t₁ t₂) (r : Row) :
     intro t
     induction t with
     | nil => rfl
-    | cons x xs ih =>
-      simp only [List.erase_cons]
-      by_cases hxr : x = r
-      · subst hxr; simp
-      · have h1 : (x == r) = false := beq_false_of_ne hxr
-        have h2 : (@BEq.beq Row instBEqOfDecidableEq x r) = false := by
-          simp [BEq.beq, hxr]
-        rw [h1, h2]
-        simp [ih]
+    | cons x xs ih => simp only [List.erase_cons, row_beq_eq, ih]
   rw [herase t₁, herase t₂]
   exact List.Perm.erase r h
 
@@ -202,17 +194,8 @@ theorem nil_iff {t₁ t₂ : Table} (h : SetEq t₁ t₂) : t₁ = [] ↔ t₂ =
       have : x ∈ ([] : Table) := (h x).mp (by simp)
       cases this
 
-theorem isEmpty_eq {t₁ t₂ : Table} (h : SetEq t₁ t₂) : t₁.isEmpty = t₂.isEmpty := by
-  cases t₁ with
-  | nil =>
-    have h₂ : t₂ = [] := (nil_iff h).mp rfl
-    subst h₂; rfl
-  | cons a as =>
-    cases t₂ with
-    | nil =>
-      have h₁ : a :: as = [] := (nil_iff h).mpr rfl
-      cases h₁
-    | cons _ _ => rfl
+theorem isEmpty_eq {t₁ t₂ : Table} (h : SetEq t₁ t₂) : t₁.isEmpty = t₂.isEmpty :=
+  isEmpty_eq_of_nil_iff (nil_iff h)
 
 theorem contains_eq {t₁ t₂ : Table} (h : SetEq t₁ t₂) (r : Row) :
     t₁.contains r = t₂.contains r := by

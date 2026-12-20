@@ -72,29 +72,27 @@ theorem stepDirectDemand_zero_iff {d₁ d₂ : Nat → Nat} (h : ∀ i, d₁ i =
     simp only [hz, ↓reduceIte, Nat.add_eq_zero_iff, Nat.mul_eq_zero, hz2, false_or]
     exact ⟨fun ⟨a, b⟩ => ⟨h1.mp a, b⟩, fun ⟨a, b⟩ => ⟨h1.mpr a, b⟩⟩
 
+private theorem directCountsFrom_rel_pathCountsFrom (R : Nat → Nat → Prop)
+    (hstep : ∀ {d₁ d₂ : Nat → Nat}, (∀ i, R (d₁ i) (d₂ i)) →
+      ∀ n j, R (stepDirectDemand d₁ n j) (stepPathDemand d₂ n j))
+    {d₁ d₂ : Nat → Nat} (h : ∀ i, R (d₁ i) (d₂ i)) (g : Graph) :
+    List.Forall₂ R (directCountsFrom d₁ g) (pathCountsFrom d₂ g) := by
+  induction g generalizing d₁ d₂ with
+  | nil => exact List.Forall₂.nil
+  | cons n g ih =>
+    exact List.Forall₂.cons (h 0) (ih (hstep h n))
+
 /-- Every node's direct consumer count is bounded above by its tree-unfolded path count. -/
 theorem directCounts_le_pathCounts (g : Graph) :
-    List.Forall₂ (· ≤ ·) (directCounts g) (pathCounts g) := by
-  suffices ∀ (d₁ d₂ : Nat → Nat), (∀ i, d₁ i ≤ d₂ i) →
-      List.Forall₂ (· ≤ ·) (directCountsFrom d₁ g) (pathCountsFrom d₂ g) by
-    exact this rootDemand rootDemand (fun _ => Nat.le_refl _)
-  induction g with
-  | nil => intro _ _ _; exact List.Forall₂.nil
-  | cons n g ih =>
-    intro d₁ d₂ h
-    exact List.Forall₂.cons (h 0) (ih _ _ (stepDirectDemand_le_stepPathDemand h n))
+    List.Forall₂ (· ≤ ·) (directCounts g) (pathCounts g) :=
+  directCountsFrom_rel_pathCountsFrom (· ≤ ·) stepDirectDemand_le_stepPathDemand
+    (fun _ => Nat.le_refl _) g
 
 /-- A node is reachable under direct shared demand iff it is reachable under path demand. -/
 theorem directCounts_zero_iff_pathCounts_zero (g : Graph) :
-    List.Forall₂ (fun a b => a = 0 ↔ b = 0) (directCounts g) (pathCounts g) := by
-  suffices ∀ (d₁ d₂ : Nat → Nat), (∀ i, d₁ i = 0 ↔ d₂ i = 0) →
-      List.Forall₂ (fun a b => a = 0 ↔ b = 0) (directCountsFrom d₁ g) (pathCountsFrom d₂ g) by
-    exact this rootDemand rootDemand (fun _ => Iff.rfl)
-  induction g with
-  | nil => intro _ _ _; exact List.Forall₂.nil
-  | cons n g ih =>
-    intro d₁ d₂ h
-    exact List.Forall₂.cons (h 0) (ih _ _ (stepDirectDemand_zero_iff h n))
+    List.Forall₂ (fun a b => a = 0 ↔ b = 0) (directCounts g) (pathCounts g) :=
+  directCountsFrom_rel_pathCountsFrom (fun a b => a = 0 ↔ b = 0) stepDirectDemand_zero_iff
+    (fun _ => Iff.rfl) g
 
 /-- A graph is tree-structured (no shared reachable producer) when every node has at most 1 path from root. -/
 def isTree (g : Graph) : Bool := (pathCounts g).all (· ≤ 1)
@@ -236,15 +234,12 @@ private theorem serialFrom_refs_foldl (s : Stats) (w : Weights) (sz : RowSizing)
     rw [hcount, serialFrom_add]
 
 /-- Entry used by bottom-up compositional `tabulate` aggregations. -/
-structure AggEntry where
-  rows : Nat := 0
-  resources : ResourceVector := .zero
-  deriving Repr, DecidableEq, Inhabited
+abbrev AggEntry := ResourceEstimate
 
 /-- Mode 2b: Bottom-up compositional serial (tree-unfolded) transfer function. -/
 def serialTreeStep (s : Stats) (w : Weights) (sz : RowSizing := {})
     (get : Nat → AggEntry) (n : Node) : AggEntry :=
-  let rows := AggEntry.rows ∘ get
+  let rows := ResourceEstimate.rows ∘ get
   let out := n.cardinality s rows
   let loc := Node.localResources s w sz rows out n
   let kids := n.refs.foldl (fun acc j => acc.serial (get j).resources) .zero
@@ -256,12 +251,9 @@ def serialTreeResources (s : Stats) (w : Weights) (sz : RowSizing := {}) (g : Gr
 
 theorem serialTree_rows (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
     (read (tabulate (serialTreeStep s w sz) g) i).rows =
-      read (tabulate (Node.cardinality s) g) i := by
-  apply derive_related (serialTreeStep s w sz) (Node.cardinality s) (fun e n => e.rows = n)
-  · rfl
-  · intro a b h n
-    change n.cardinality s (AggEntry.rows ∘ a) = n.cardinality s b
-    rw [show AggEntry.rows ∘ a = b from funext h]
+      read (tabulate (Node.cardinality s) g) i :=
+  tabulate_proj_eq_cardinality s ResourceEstimate.rows (serialTreeStep s w sz)
+    rfl (fun _ _ => rfl) g i
 
 /-- Bottom-up serial tree accounting equals top-down path-multiplicity accounting at every node. -/
 theorem serialTree_eq_serialFrom_unit (s : Stats) (w : Weights) (sz : RowSizing)
@@ -275,13 +267,13 @@ theorem serialTree_eq_serialFrom_unit (s : Stats) (w : Weights) (sz : RowSizing)
     | zero =>
       simp only [tabulate, DAG.read, List.getElem?_cons_zero, Option.getD_some, serialTreeStep,
         serialFrom_cons, unitDemand, ↓reduceIte, ResourceVector.repeatSerial_one]
-      have hrows : AggEntry.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g) =
+      have hrows : ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g) =
           ResourceEstimate.rows ∘ DAG.read (tabulate (Node.resourceEstimate s w sz) g) := by
         funext k
         simp only [Function.comp_apply, serialTree_rows, resourceEstimate_rows]
       have hloc :
-          Node.localResources s w sz (AggEntry.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))
-            (n.cardinality s (AggEntry.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))) n =
+          Node.localResources s w sz (ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))
+            (n.cardinality s (ResourceEstimate.rows ∘ DAG.read (tabulate (serialTreeStep s w sz) g))) n =
           (headLocalResources s w sz n g).resources := by
         simp only [headLocalResources, Node.resourceEstimate, hrows]
       rw [hloc]
@@ -559,25 +551,24 @@ theorem sharedResources_mono_overhead (s : Stats) (w : Weights) (sz : RowSizing)
     simp only [sharedFrom_cons]
     exact ResourceVector.serial_le_serial (sharedNodeResources_mono_overhead h _ _ _) (ih _)
 
+private theorem resourceEstimate_rows_fn_eq (s : Stats) (w₁ w₂ : Weights) (sz : RowSizing)
+    (g : Graph) :
+    ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₁ sz) g) =
+      ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₂ sz) g) := by
+  funext k
+  simp only [Function.comp_apply, resourceEstimate_rows]
+
 /-- Monotonicity of `headLocalResources` in legacy `Weights`. -/
 theorem headLocalResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
     (sz : RowSizing) (n : Node) (g : Graph) :
     (headLocalResources s w₁ sz n g).resources ≤ (headLocalResources s w₂ sz n g).resources := by
-  have hrows : ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₁ sz) g) =
-      ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₂ sz) g) := by
-    funext k
-    simp only [Function.comp_apply, resourceEstimate_rows]
-  simp only [headLocalResources, Node.resourceEstimate, hrows]
+  simp only [headLocalResources, Node.resourceEstimate, resourceEstimate_rows_fn_eq s w₁ w₂ sz g]
   exact Node.localResources_mono_weights s hw sz _ _ n
 
 theorem headLocalResources_rows_eq (s : Stats) (w₁ w₂ : Weights) (sz : RowSizing)
     (n : Node) (g : Graph) :
     (headLocalResources s w₁ sz n g).rows = (headLocalResources s w₂ sz n g).rows := by
-  have hrows : ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₁ sz) g) =
-      ResourceEstimate.rows ∘ read (tabulate (Node.resourceEstimate s w₂ sz) g) := by
-    funext k
-    simp only [Function.comp_apply, resourceEstimate_rows]
-  simp only [headLocalResources, Node.resourceEstimate, hrows]
+  simp only [headLocalResources, Node.resourceEstimate, resourceEstimate_rows_fn_eq s w₁ w₂ sz g]
 
 theorem dagAllResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)
     (sz : RowSizing) (g : Graph) :
@@ -619,7 +610,7 @@ theorem sharedResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Wei
     additive concurrent peak memory), while parent pipelines serially after children. -/
 def parallelTreeStep (s : Stats) (w : Weights) (sz : RowSizing := {})
     (get : Nat → AggEntry) (n : Node) : AggEntry :=
-  let rows := AggEntry.rows ∘ get
+  let rows := ResourceEstimate.rows ∘ get
   let out := n.cardinality s rows
   let loc := Node.localResources s w sz rows out n
   let kids := n.refs.foldl (fun acc j => acc.concurrent (get j).resources) .zero
@@ -666,7 +657,7 @@ theorem parallel_rel_serialTree (s : Stats) (w : Weights) (sz : RowSizing) (g : 
   apply derive_related (parallelTreeStep s w sz) (serialTreeStep s w sz) ParSerialRel
   · exact ⟨rfl, rfl, rfl, Nat.le_refl 0, Nat.le_refl 0⟩
   · intro a b h n
-    have hrows : AggEntry.rows ∘ a = AggEntry.rows ∘ b := funext fun k => (h k).1
+    have hrows : ResourceEstimate.rows ∘ a = ResourceEstimate.rows ∘ b := funext fun k => (h k).1
     have hfold := foldl_par_serial_rel a b h n.refs .zero .zero
       ⟨rfl, rfl, Nat.le_refl 0, Nat.le_refl 0⟩
     rcases hfold with ⟨hw, hb, hl, hp⟩

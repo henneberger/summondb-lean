@@ -108,22 +108,7 @@ def rowPredProperty : Property (Option Pred) where
         simp only [hai, andOpt, Option.some.injEq] at hp
         subst hp
         simp [test_and, hab i p0 hai r hmem, hq]
-    | project es i =>
-      simp only [Node.exec, List.mem_map] at hr
-      rcases hr with ⟨x, _, rfl⟩
-      apply foldl_andOpt_sound _ _ ?_ none p (fun _ h => by cases h) hp
-      intro q hq
-      simp only [List.mem_filterMap] at hq
-      rcases hq with ⟨⟨e, c⟩, hmem, hsome⟩
-      cases e with
-      | lit v =>
-        simp only [Option.some.injEq] at hsome; subst hsome
-        have hget : es[c]? = some (.lit v) := by
-          simpa using (mem_zipIdx_getElem es 0 hmem).2
-        apply test_constColPred
-        simp [Row.atCol, SummonDB.project, List.getElem?_map, hget, Expr.eval]
-      | _ => cases hsome
-    | «calc» _ es i =>
+    | project es _ | «calc» _ es _ =>
       simp only [Node.exec, List.mem_map] at hr
       rcases hr with ⟨x, _, rfl⟩
       apply foldl_andOpt_sound _ _ ?_ none p (fun _ h => by cases h) hp
@@ -148,23 +133,13 @@ def rowPredProperty : Property (Option Pred) where
     | tableSpool i => exact hab i p hp r hr
     | sortExchange _ keys i => exact hab i p hp r ((orderRows_perm keys (b i)).subset hr)
     | snapshot _ _ _ i => exact hab i p hp r (List.mem_filter.mp hr).1
-    | intersect all i j =>
-      have hm := matchBag_mem_left true _ _ hr
+    | intersect all i _ | minus all i _ =>
+      have hm := matchBag_mem_left _ _ _ hr
       have hm' : r ∈ b i := by cases all; exact SetEq.mem_eraseDups.mp hm; exact hm
       exact hab i p hp r hm'
-    | minus all i j =>
-      have hm := matchBag_mem_left false _ _ hr
-      have hm' : r ∈ b i := by cases all; exact SetEq.mem_eraseDups.mp hm; exact hm
-      exact hab i p hp r hm'
-    | join k _ i _ =>
+    | join k _ i _ | correlate k _ _ i _ =>
       cases k with
-      | semi => exact hab i p hp r (List.mem_filter.mp hr).1
-      | anti => exact hab i p hp r (List.mem_filter.mp hr).1
-      | inner | left _ | right _ | full _ _ => cases hp
-    | correlate k _ _ i _ =>
-      cases k with
-      | semi => exact hab i p hp r (List.mem_filter.mp hr).1
-      | anti => exact hab i p hp r (List.mem_filter.mp hr).1
+      | semi | anti => exact hab i p hp r (List.mem_filter.mp hr).1
       | inner | left _ | right _ | full _ _ => cases hp
     | union all i j =>
       dsimp only at hp
@@ -229,14 +204,10 @@ def nodupTableProperty : Property Bool where
       cases all with
       | true => cases h
       | false => exact SetEq.nodup_eraseDups _
-    | intersect all i j =>
+    | intersect all i _ | minus all i _ =>
       cases all with
-      | false => exact matchBag_nodup_of_nodup true _ _ (SetEq.nodup_eraseDups _)
-      | true => exact matchBag_nodup_of_nodup true _ _ (hab i h)
-    | minus all i j =>
-      cases all with
-      | false => exact matchBag_nodup_of_nodup false _ _ (SetEq.nodup_eraseDups _)
-      | true => exact matchBag_nodup_of_nodup false _ _ (hab i h)
+      | false => exact matchBag_nodup_of_nodup _ _ _ (SetEq.nodup_eraseDups _)
+      | true => exact matchBag_nodup_of_nodup _ _ _ (hab i h)
     | repeatUnion spec i j =>
       cases hall : spec.all with
       | true => simp [hall] at h
@@ -254,11 +225,7 @@ def nodupTableProperty : Property Bool where
     | tableSpool i => exact hab i h
     | sortExchange _ keys i => exact (orderRows_perm keys (b i)).nodup_iff.mpr (hab i h)
     | snapshot _ _ _ i => exact (hab i h).filter _
-    | join k _ i _ =>
-      cases k with
-      | semi | anti => exact (hab i h).filter _
-      | inner | left _ | right _ | full _ _ => cases h
-    | correlate k _ _ i _ =>
+    | join k _ i _ | correlate k _ _ i _ =>
       cases k with
       | semi | anti => exact (hab i h).filter _
       | inner | left _ | right _ | full _ _ => cases h

@@ -244,69 +244,124 @@ theorem Expr.absorbNonNum_eval (r : Row) (e : Expr) : e.absorbNonNum.eval r = e.
     · rfl
   · rfl
 
-/-- Constant reassociation for nested addition with numeric literals. -/
-def Expr.reassocAdd : Expr → Expr
-  | .add (.add x (.lit (.scalar (.num a)))) (.lit (.scalar (.num b))) =>
-      .add x (.lit (.num (a + b)))
-  | .add (.add (.lit (.scalar (.num a))) x) (.lit (.scalar (.num b))) =>
-      .add x (.lit (.num (a + b)))
-  | .add (.lit (.scalar (.num a))) (.add x (.lit (.scalar (.num b)))) =>
-      .add x (.lit (.num (a + b)))
-  | .add (.lit (.scalar (.num a))) (.add (.lit (.scalar (.num b))) x) =>
-      .add x (.lit (.num (a + b)))
-  | x => x
+private def asAdd? : Expr → Option (Expr × Expr)
+  | .add a b => some (a, b)
+  | _ => none
 
-theorem Expr.reassocAdd_eval (r : Row) (e : Expr) : e.reassocAdd.eval r = e.eval r := by
-  unfold reassocAdd
-  split
-  · simp only [eval]
-    rw [Cell.arith_assoc (· + ·) add_assoc]
-    rfl
-  · simp only [eval]
-    rw [Cell.arith_comm (· + ·) add_comm (.scalar (.num _)),
-        Cell.arith_assoc (· + ·) add_assoc]
-    rfl
-  · simp only [eval]
-    rw [Cell.arith_comm (· + ·) add_comm (.scalar (.num _)),
-        Cell.arith_assoc (· + ·) add_assoc]
-    simp [Cell.arith, Cell.num, Cell.number?, add_comm]
-  · simp only [eval]
-    rw [← Cell.arith_assoc (· + ·) add_assoc,
-        Cell.arith_comm (· + ·) add_comm]
-    rfl
-  · rfl
+private def asMul? : Expr → Option (Expr × Expr)
+  | .mul a b => some (a, b)
+  | _ => none
+
+private def numLit? : Expr → Option ℚ
+  | .lit (.scalar (.num q)) => some q
+  | _ => none
+
+private theorem numLit?_sound {e : Expr} {q : ℚ} (h : numLit? e = some q) (r : Row) :
+    e.eval r = .num q := by
+  unfold numLit? at h
+  split at h
+  · cases h; rfl
+  · contradiction
+
+private def reassocLitPair (mk : Expr → Expr → Expr) (f : ℚ → ℚ → ℚ)
+    (x y : Expr) (c : ℚ) : Option Expr :=
+  match numLit? y, numLit? x with
+  | some d, _ => some (mk x (.lit (.num (f d c))))
+  | none, some d => some (mk y (.lit (.num (f d c))))
+  | none, none => none
+
+private theorem reassocLitPair_eval (mk : Expr → Expr → Expr) (f : ℚ → ℚ → ℚ)
+    (hcomm : ∀ a b, f a b = f b a) (hassoc : ∀ a b c, f (f a b) c = f a (f b c))
+    (hmk : ∀ r a b, (mk a b).eval r = Cell.arith f (a.eval r) (b.eval r))
+    {x y out : Expr} {c : ℚ} (h : reassocLitPair mk f x y c = some out) (r : Row) :
+    out.eval r = Cell.arith f (Cell.arith f (x.eval r) (y.eval r)) (.num c) := by
+  unfold reassocLitPair at h
+  cases hy : numLit? y with
+  | some d =>
+    simp [hy] at h; subst h
+    rw [hmk, numLit?_sound hy r, Cell.arith_assoc f hassoc]; rfl
+  | none =>
+    cases hx : numLit? x with
+    | none => simp [hy, hx] at h
+    | some d =>
+      simp [hy, hx] at h; subst h
+      rw [hmk, numLit?_sound hx r, Cell.arith_comm f hcomm (.num d), Cell.arith_assoc f hassoc]
+      rfl
+
+private def reassocBin (mk : Expr → Expr → Expr) (un : Expr → Option (Expr × Expr))
+    (f : ℚ → ℚ → ℚ) (e : Expr) : Expr :=
+  match un e with
+  | some (l, r) =>
+    let lhs := match un l, numLit? r with
+      | some (x, y), some b => reassocLitPair mk f x y b
+      | _, _ => none
+    lhs.getD <| match numLit? l, un r with
+      | some a, some (x, y) => (reassocLitPair mk f x y a).getD e
+      | _, _ => e
+  | none => e
+
+private theorem reassocBin_eval (mk : Expr → Expr → Expr) (un : Expr → Option (Expr × Expr))
+    (f : ℚ → ℚ → ℚ)
+    (hcomm : ∀ a b, f a b = f b a)
+    (hassoc : ∀ a b c, f (f a b) c = f a (f b c))
+    (hmk : ∀ r a b, (mk a b).eval r = Cell.arith f (a.eval r) (b.eval r))
+    (hun : ∀ {e a b}, un e = some (a, b) → ∀ r, e.eval r = Cell.arith f (a.eval r) (b.eval r))
+    (r : Row) (e : Expr) :
+    (reassocBin mk un f e).eval r = e.eval r := by
+  unfold reassocBin
+  cases he : un e with
+  | none => rfl
+  | some lr =>
+    rcases lr with ⟨l, rr⟩
+    have hev := hun he r
+    dsimp only
+    cases hleft : (match un l, numLit? rr with
+        | some (x, y), some b => reassocLitPair mk f x y b
+        | _, _ => none) with
+    | some out =>
+      dsimp only [Option.getD_some]
+      cases hl : un l with
+      | none => simp [hl] at hleft
+      | some xy =>
+        cases hr : numLit? rr with
+        | none => simp [hl, hr] at hleft
+        | some b =>
+          rcases xy with ⟨x, y⟩; simp only [hl, hr] at hleft
+          rw [reassocLitPair_eval mk f hcomm hassoc hmk hleft r, hev, hun hl r, numLit?_sound hr r]
+    | none =>
+      dsimp only [Option.getD_none]
+      cases hl : numLit? l with
+      | none => rfl
+      | some a =>
+        cases hr : un rr with
+        | none => rfl
+        | some xy =>
+          rcases xy with ⟨x, y⟩; dsimp only
+          cases hout : reassocLitPair mk f x y a with
+          | none => rfl
+          | some out =>
+            rw [Option.getD_some, reassocLitPair_eval mk f hcomm hassoc hmk hout r,
+                hev, hun hr r, numLit?_sound hl r, Cell.arith_comm f hcomm (.num a)]
+
+/-- Constant reassociation for nested addition with numeric literals. -/
+def Expr.reassocAdd : Expr → Expr :=
+  reassocBin .add asAdd? (· + ·)
+
+theorem Expr.reassocAdd_eval (r : Row) (e : Expr) : e.reassocAdd.eval r = e.eval r :=
+  reassocBin_eval .add asAdd? (· + ·) add_comm add_assoc
+    (fun _ _ _ => rfl)
+    (by intro e a b h r; cases e <;> simp [asAdd?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    r e
 
 /-- Constant reassociation for nested multiplication with numeric literals. -/
-def Expr.reassocMul : Expr → Expr
-  | .mul (.mul x (.lit (.scalar (.num a)))) (.lit (.scalar (.num b))) =>
-      .mul x (.lit (.num (a * b)))
-  | .mul (.mul (.lit (.scalar (.num a))) x) (.lit (.scalar (.num b))) =>
-      .mul x (.lit (.num (a * b)))
-  | .mul (.lit (.scalar (.num a))) (.mul x (.lit (.scalar (.num b)))) =>
-      .mul x (.lit (.num (a * b)))
-  | .mul (.lit (.scalar (.num a))) (.mul (.lit (.scalar (.num b))) x) =>
-      .mul x (.lit (.num (a * b)))
-  | x => x
+def Expr.reassocMul : Expr → Expr :=
+  reassocBin .mul asMul? (· * ·)
 
-theorem Expr.reassocMul_eval (r : Row) (e : Expr) : e.reassocMul.eval r = e.eval r := by
-  unfold reassocMul
-  split
-  · simp only [eval]
-    rw [Cell.arith_assoc (· * ·) mul_assoc]
-    rfl
-  · simp only [eval]
-    rw [Cell.arith_comm (· * ·) mul_comm (.scalar (.num _)),
-        Cell.arith_assoc (· * ·) mul_assoc]
-    rfl
-  · simp only [eval]
-    rw [Cell.arith_comm (· * ·) mul_comm (.scalar (.num _)),
-        Cell.arith_assoc (· * ·) mul_assoc]
-    simp [Cell.arith, Cell.num, Cell.number?, mul_comm]
-  · simp only [eval]
-    rw [← Cell.arith_assoc (· * ·) mul_assoc,
-        Cell.arith_comm (· * ·) mul_comm]
-    rfl
-  · rfl
+theorem Expr.reassocMul_eval (r : Row) (e : Expr) : e.reassocMul.eval r = e.eval r :=
+  reassocBin_eval .mul asMul? (· * ·) mul_comm mul_assoc
+    (fun _ _ _ => rfl)
+    (by intro e a b h r; cases e <;> simp [asMul?] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    r e
 
 /-- Algebraic `abs` simplifications (sign elimination, non-negative idempotence, self-product). -/
 def Expr.reduceAbs : Expr → Expr

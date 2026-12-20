@@ -1,4 +1,5 @@
 import SummonDB.Rewrite.Schema
+import SummonDB.Semantics.Observation
 
 namespace SummonDB.DAG
 
@@ -28,48 +29,11 @@ theorem matchBag_true_of_nodup_subset :
     have hzys : z ∈ ys := hsub z (List.mem_cons_of_mem x hz)
     exact (List.mem_erase_of_ne hzx).mpr hzys
 
-private theorem eraseDups_loop_nodup {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (as bs : List α), bs.Nodup → (List.eraseDups.loop as bs).Nodup
-  | [], bs, h => by
-    simpa [List.eraseDups.loop] using List.nodup_reverse.mpr h
-  | a :: as, bs, h => by
-    unfold List.eraseDups.loop
-    split
-    · exact eraseDups_loop_nodup as bs h
-    · rename_i hmem
-      have hnot : a ∉ bs := by
-        intro ha
-        have helem : List.elem a bs = true := by simpa [List.elem_iff] using ha
-        rw [helem] at hmem
-        cases hmem
-      exact eraseDups_loop_nodup as (a :: bs) (List.nodup_cons.mpr ⟨hnot, h⟩)
-
-private theorem eraseDups_loop_subset {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (as bs : List α) (x : α),
-      x ∈ List.eraseDups.loop as bs → x ∈ as ∨ x ∈ bs
-  | [], bs, x, hx => by
-    simp only [List.eraseDups.loop, List.mem_reverse] at hx
-    exact .inr hx
-  | a :: as, bs, x, hx => by
-    unfold List.eraseDups.loop at hx
-    split at hx
-    · rcases eraseDups_loop_subset as bs x hx with h | h
-      · exact .inl (List.mem_cons_of_mem a h)
-      · exact .inr h
-    · rcases eraseDups_loop_subset as (a :: bs) x hx with h | h
-      · exact .inl (List.mem_cons_of_mem a h)
-      · rcases List.mem_cons.mp h with rfl | h'
-        · exact .inl List.mem_cons_self
-        · exact .inr h'
-
 theorem matchBag_eraseDups_self (t : Table) :
-    matchBag true t.eraseDups t = t.eraseDups := by
-  apply matchBag_true_of_nodup_subset
-  · exact eraseDups_loop_nodup t [] List.nodup_nil
-  · intro x hx
-    rcases eraseDups_loop_subset t [] x hx with h | h
-    · exact h
-    · cases h
+    matchBag true t.eraseDups t = t.eraseDups :=
+  matchBag_true_of_nodup_subset t.eraseDups t
+    (SetEq.nodup_eraseDups t)
+    (fun _ hx => SetEq.mem_eraseDups.mp hx)
 
 /-- Reduce a `repeatUnion` whose iteration limit is zero.
     When `spec.all` is true, bypass directly to the seed producer `i` so shared seeds stay intact.

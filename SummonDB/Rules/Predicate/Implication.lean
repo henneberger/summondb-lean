@@ -125,6 +125,23 @@ def Pred.implies (p q : Pred) : Bool :=
     | .or p1 p2 => p1.implies q && p2.implies q
     | _ => p.conjuncts.any (·.conjunctImplies q)
 
+private theorem conjuncts_any_implies_sound {p q : Pred} {r : Row}
+    (h : p.conjuncts.any (·.conjunctImplies q) = true) (hp : test p r = true) :
+    test q r = true := by
+  rw [← Pred.test_conjuncts] at hp
+  simp only [List.any_eq_true] at h
+  obtain ⟨c, hcm, hci⟩ := h
+  exact Pred.conjunctImplies_sound c q r hci (List.all_eq_true.mp hp c hcm)
+
+private theorem or_implies_sound {p1 p2 q : Pred} {r : Row}
+    (h1 : test p1 r = true → test q r = true)
+    (h2 : test p2 r = true → test q r = true)
+    (hp : test (.or p1 p2) r = true) :
+    test q r = true := by
+  rcases (Pred.or_spec r p1 p2).mp ((testTrue_iff _ r).mp hp) with hp1 | hp2
+  · exact h1 ((testTrue_iff _ r).mpr hp1)
+  · exact h2 ((testTrue_iff _ r).mpr hp2)
+
 theorem Pred.implies_sound (p q : Pred) (r : Row)
     (hi : p.implies q = true) (hp : test p r = true) :
     test q r = true := by
@@ -139,15 +156,10 @@ theorem Pred.implies_sound (p q : Pred) (r : Row)
       · cases p with
         | or p1 p2 =>
           simp only [Bool.and_eq_true] at hi
-          have hor := (Pred.or_spec r p1 p2).mp ((testTrue_iff _ r).mp hp)
-          rcases hor with h1 | h2
-          · exact implies_sound p1 (.const false) r hi.1 ((testTrue_iff _ r).mpr h1)
-          · exact implies_sound p2 (.const false) r hi.2 ((testTrue_iff _ r).mpr h2)
-        | _ =>
-          rw [← Pred.test_conjuncts] at hp
-          simp only [List.any_eq_true] at hi
-          obtain ⟨c, hcm, hci⟩ := hi
-          exact conjunctImplies_sound c (.const false) r hci (List.all_eq_true.mp hp c hcm)
+          exact or_implies_sound
+            (implies_sound p1 (.const false) r hi.1)
+            (implies_sound p2 (.const false) r hi.2) hp
+        | _ => exact conjuncts_any_implies_sound hi hp
       · rfl
     | and q1 q2 =>
       simp only [Bool.and_eq_true] at hi
@@ -156,10 +168,7 @@ theorem Pred.implies_sound (p q : Pred) (r : Row)
     | or q1 q2 =>
       simp only [Bool.or_eq_true] at hi
       rcases hi with (hdirect | h1) | h2
-      · rw [← Pred.test_conjuncts] at hp
-        simp only [List.any_eq_true] at hdirect
-        obtain ⟨c, hcm, hci⟩ := hdirect
-        exact conjunctImplies_sound c (.or q1 q2) r hci (List.all_eq_true.mp hp c hcm)
+      · exact conjuncts_any_implies_sound hdirect hp
       · rw [testTrue_iff, Pred.or_spec]
         exact Or.inl ((testTrue_iff q1 r).mp (implies_sound p q1 r h1 hp))
       · rw [testTrue_iff, Pred.or_spec]
@@ -168,15 +177,10 @@ theorem Pred.implies_sound (p q : Pred) (r : Row)
       cases p with
       | or p1 p2 =>
         simp only [Bool.and_eq_true] at hi
-        have hor := (Pred.or_spec r p1 p2).mp ((testTrue_iff _ r).mp hp)
-        rcases hor with h1 | h2
-        · exact implies_sound p1 _ r hi.1 ((testTrue_iff _ r).mpr h1)
-        · exact implies_sound p2 _ r hi.2 ((testTrue_iff _ r).mpr h2)
-      | _ =>
-        rw [← Pred.test_conjuncts] at hp
-        simp only [List.any_eq_true] at hi
-        obtain ⟨c, hcm, hci⟩ := hi
-        exact conjunctImplies_sound c _ r hci (List.all_eq_true.mp hp c hcm)
+        exact or_implies_sound
+          (implies_sound p1 _ r hi.1)
+          (implies_sound p2 _ r hi.2) hp
+      | _ => exact conjuncts_any_implies_sound hi hp
 termination_by sizeOf p + sizeOf q
 
 end SummonDB

@@ -38,14 +38,9 @@ theorem scanSegment_eq_filter_eval (p : Pred) (seg : Segment) (hvalid : seg.Vali
 theorem scanSegments_eq_filter (p : Pred) (segs : List Segment)
     (hvalid : ∀ seg ∈ segs, seg.Valid) :
     scanSegments p segs = (concatSegments segs).filter (test p) := by
-  induction segs with
-  | nil => rfl
-  | cons seg rest ih =>
-    have hrest : scanSegments p rest = (concatSegments rest).filter (test p) :=
-      ih (fun s hs => hvalid s (List.mem_cons_of_mem _ hs))
-    unfold scanSegments concatSegments at hrest ⊢
-    simp only [List.flatMap_cons, List.filter_append]
-    rw [scanSegment_eq_filter p seg (hvalid seg (List.mem_cons_self ..)), hrest]
+  unfold scanSegments concatSegments
+  rw [List.filter_flatMap]
+  exact List.flatMap_congr fun seg hs => scanSegment_eq_filter p seg (hvalid seg hs)
 
 theorem scanSegments_eq_filter_eval (p : Pred) (segs : List Segment)
     (hvalid : ∀ seg ∈ segs, seg.Valid) :
@@ -62,12 +57,9 @@ theorem scanSegmentChecked_eq_filter (p : Pred) (seg : Segment) :
 
 theorem scanSegmentsChecked_eq_filter (p : Pred) (segs : List Segment) :
     scanSegmentsChecked p segs = (concatSegments segs).filter (test p) := by
-  induction segs with
-  | nil => rfl
-  | cons seg rest ih =>
-    unfold scanSegmentsChecked concatSegments at ih ⊢
-    simp only [List.flatMap_cons, List.filter_append]
-    rw [scanSegmentChecked_eq_filter p seg, ih]
+  unfold scanSegmentsChecked concatSegments
+  rw [List.filter_flatMap]
+  exact List.flatMap_congr fun seg _ => scanSegmentChecked_eq_filter p seg
 
 /-- Direct bridge to `SummonDB.DAG.Node.exec` for a `filter` over concatenated
 certified segments. -/

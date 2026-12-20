@@ -8,11 +8,6 @@ variable {α : Type}
 
 section PathLaws
 
-theorem Path.refl (fs : List (α → α)) (x : α) : Path fs x x := by
-  induction fs with
-  | nil => rfl
-  | cons _ _ ih => exact .inl ih
-
 theorem Path.append_left {fs₁ fs₂ : List (α → α)} {x y : α} (h : Path fs₁ x y) :
     Path (fs₁ ++ fs₂) x y := by
   induction fs₁ generalizing x with
@@ -134,6 +129,18 @@ theorem exactFrontierFits_cons (w : Nat) (f : α → α) (fs : List (α → α))
     | succ j =>
       simpa [List.take, states] using hrest j (by simp at hi; omega)
 
+private theorem beam_step_mem_iff (c : α → Nat) (w : Nat) (f : α → α) {xs ys : List α}
+    (hmem : ∀ a, a ∈ xs ↔ a ∈ ys) :
+    (states id [f] xs).length = (states id [f] ys).length ∧
+      ((states id [f] xs).length ≤ w →
+        ∀ a, a ∈ beam c w (states id [f] xs) ↔ a ∈ states id [f] ys) := by
+  have hstep_mem : ∀ a, a ∈ states id [f] xs ↔ a ∈ states id [f] ys :=
+    states_id_mem_iff_of_mem_iff [f] hmem
+  have hstep_len : (states id [f] xs).length = (states id [f] ys).length :=
+    ((List.perm_ext_iff_of_nodup (unique_nodup _) (unique_nodup _)).mpr hstep_mem).length_eq
+  exact ⟨hstep_len, fun hle a =>
+    (beam_mem_iff_of_length_le c w (states id [f] xs) hle a).trans (hstep_mem a)⟩
+
 private theorem beamFrontierFits_iff_exactFrontierFits_aux (c : α → Nat) (w : Nat)
     (fs : List (α → α)) :
     ∀ xs ys, (∀ a, a ∈ xs ↔ a ∈ ys) →
@@ -145,24 +152,13 @@ private theorem beamFrontierFits_iff_exactFrontierFits_aux (c : α → Nat) (w :
   | cons f fs ih =>
     intro xs ys hmem
     rw [BeamFrontierFits, exactFrontierFits_cons]
-    have hstep_mem : ∀ a, a ∈ states id [f] xs ↔ a ∈ states id [f] ys :=
-      states_id_mem_iff_of_mem_iff [f] hmem
-    have hstep_len : (states id [f] xs).length = (states id [f] ys).length := by
-      have hp : List.Perm (states id [f] xs) (states id [f] ys) :=
-        (List.perm_ext_iff_of_nodup (unique_nodup _) (unique_nodup _)).mpr hstep_mem
-      exact hp.length_eq
+    obtain ⟨hlen, hbeam⟩ := beam_step_mem_iff c w f hmem
     constructor
     · rintro ⟨hle, hrest⟩
-      refine ⟨hstep_len ▸ hle, ?_⟩
-      have hbeam : ∀ a, a ∈ beam c w (states id [f] xs) ↔ a ∈ states id [f] ys := fun a =>
-        (beam_mem_iff_of_length_le c w (states id [f] xs) hle a).trans (hstep_mem a)
-      exact (ih _ _ hbeam).mp hrest
+      exact ⟨hlen ▸ hle, (ih _ _ (hbeam hle)).mp hrest⟩
     · rintro ⟨hle, hrest⟩
-      have hle' : (states id [f] xs).length ≤ w := hstep_len.symm ▸ hle
-      refine ⟨hle', ?_⟩
-      have hbeam : ∀ a, a ∈ beam c w (states id [f] xs) ↔ a ∈ states id [f] ys := fun a =>
-        (beam_mem_iff_of_length_le c w (states id [f] xs) hle' a).trans (hstep_mem a)
-      exact (ih _ _ hbeam).mpr hrest
+      have hle' : (states id [f] xs).length ≤ w := hlen.symm ▸ hle
+      exact ⟨hle', (ih _ _ (hbeam hle')).mpr hrest⟩
 
 theorem beamFrontierFits_iff_exactFrontierFits (c : α → Nat) (w : Nat)
     (fs : List (α → α)) (xs : List α) :
@@ -189,14 +185,8 @@ private theorem states_beam_mem_iff_aux (c : α → Nat) (w : Nat) (fs : List (�
     intro xs ys hmem hfit y
     rw [exactFrontierFits_cons] at hfit
     obtain ⟨h0, hrest⟩ := hfit
-    have hstep_mem : ∀ a, a ∈ states id [f] xs ↔ a ∈ states id [f] ys :=
-      states_id_mem_iff_of_mem_iff [f] hmem
-    have hstep_len : (states id [f] xs).length = (states id [f] ys).length :=
-      ((List.perm_ext_iff_of_nodup (unique_nodup _) (unique_nodup _)).mpr hstep_mem).length_eq
-    have hle : (states id [f] xs).length ≤ w := hstep_len.symm ▸ h0
-    have hnext : ∀ a, a ∈ beam c w (states id [f] xs) ↔ a ∈ states id [f] ys := fun a =>
-      (beam_mem_iff_of_length_le c w (states id [f] xs) hle a).trans (hstep_mem a)
-    exact ih _ _ hnext hrest y
+    obtain ⟨hlen, hbeam⟩ := beam_step_mem_iff c w f hmem
+    exact ih _ _ (hbeam (hlen.symm ▸ h0)) hrest y
 
 /-- When every intermediate frontier fits in `w`, beam-bounded `DP.states` visits the exact same
     state set as unbounded `DP.states id`. -/

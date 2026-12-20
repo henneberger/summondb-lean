@@ -155,6 +155,11 @@ theorem limitRows_drop_limitRows (o₁ : Nat) (f₁ : Option Nat) (o₂ : Nat) (
     | zero => simp [limitRows]
     | succ k => rfl
 
+private def limitFallback (o₂ : Nat) (f₂ : Option Nat) (i : Nat) : Replacement :=
+  match f₂ with
+  | some 0 => .keep (.sort [] 0 (some 0) i)
+  | _ => .keep (.sort [] o₂ f₂ i)
+
 /-- Rewrite a single unordered limit node `.sort [] o₂ f₂ i` relative to prior instructions `g`. -/
 def composeUnorderedLimit (g : Graph) (o₂ : Nat) (f₂ : Option Nat) (i : Nat) : Replacement :=
   if o₂ == 0 && f₂.isNone then
@@ -166,10 +171,7 @@ def composeUnorderedLimit (g : Graph) (o₂ : Nat) (f₂ : Option Nat) (i : Nat)
       if o == 0 && f.isNone then .bypass j
       else if o == o₁ && f == f₁ then .bypass i
       else .keep (.sort [] o f j)
-    | _ =>
-      match f₂ with
-      | some 0 => .keep (.sort [] 0 (some 0) i)
-      | _ => .keep (.sort [] o₂ f₂ i)
+    | _ => limitFallback o₂ f₂ i
 
 private theorem exec_sort_nil (db : DB) (get : Nat → Table) (o : Nat) (f : Option Nat) (i : Nat) :
     (Node.sort [] o f i).exec db get = limitRows f ((get i).drop o) := rfl
@@ -179,6 +181,16 @@ private theorem keep_result (db : DB) (g : Graph) (n : Node) :
 
 private theorem bypass_result (db : DB) (g : Graph) (i : Nat) :
     (Replacement.bypass i).result db g = read (tables db g) i := rfl
+
+private theorem limitFallback_sound (db : DB) (g : Graph) (o₂ : Nat) (f₂ : Option Nat) (i : Nat) :
+    (limitFallback o₂ f₂ i).result db g = (Node.sort [] o₂ f₂ i).exec db (read (tables db g)) := by
+  unfold limitFallback
+  cases f₂ with
+  | none => rfl
+  | some n₂ =>
+    cases n₂ with
+    | zero => simp [keep_result, exec_sort_nil, limitRows]
+    | succ m => rfl
 
 private theorem composeUnorderedLimit_sound (db : DB) (g : Graph) (o₂ : Nat) (f₂ : Option Nat)
     (i : Nat) :
@@ -194,13 +206,7 @@ private theorem composeUnorderedLimit_sound (db : DB) (g : Graph) (o₂ : Nat) (
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks =>
-        cases f₂ with
-        | none => rfl
-        | some n₂ =>
-          cases n₂ with
-          | zero => simp [keep_result, exec_sort_nil, limitRows]
-          | succ m => rfl
+      | cons k ks => exact limitFallback_sound db g o₂ f₂ i
       | nil =>
         have hinner : read (tables db g) i = limitRows f₁ ((read (tables db g) j).drop o₁) := by
           rw [← prior_exec db g i, hp]
@@ -219,13 +225,7 @@ private theorem composeUnorderedLimit_sound (db : DB) (g : Graph) (o₂ : Nat) (
             rcases hsame with ⟨ho, hf⟩
             rw [bypass_result, exec_sort_nil, hinner, hcomp, ho, hf]
           · rw [keep_result, exec_sort_nil, exec_sort_nil, hinner, hcomp]
-    | _ =>
-      cases f₂ with
-      | none => rfl
-      | some n₂ =>
-        cases n₂ with
-        | zero => simp [keep_result, exec_sort_nil, limitRows]
-        | succ m => rfl
+    | _ => exact limitFallback_sound db g o₂ f₂ i
 
 /-- Verified expansion rule composing adjacent unordered offset and fetch limits. -/
 def composeLimitsRule : Expansion where
@@ -307,6 +307,13 @@ private theorem schema_sort_nil (sources : Schemas) (get : Nat → Option Schema
   simp only [Node.schema, Schema.sortable, List.all_nil, guard, pure, Option.bind_eq_bind]
   cases get i <;> rfl
 
+private theorem limitFallback_valid (g : Graph) (hg : valid g = true)
+    (o₂ : Nat) (f₂ : Option Nat) (i : Nat) (hi : i < g.length) :
+    let a := limitFallback o₂ f₂ i
+    valid (a.nodes ++ g) = true ∧ a.output < (a.nodes ++ g).length := by
+  unfold limitFallback
+  split <;> simp [Replacement.keep, valid, hg, hi, Node.refs]
+
 private theorem composeUnorderedLimit_valid (g : Graph) (hg : valid g = true)
     (o₂ : Nat) (f₂ : Option Nat) (i : Nat) (hi : i < g.length) :
     let a := composeUnorderedLimit g o₂ f₂ i
@@ -317,10 +324,7 @@ private theorem composeUnorderedLimit_valid (g : Graph) (hg : valid g = true)
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks =>
-        cases f₂ with
-        | none => simp [Replacement.keep, valid, hg, hi, Node.refs]
-        | some n₂ => cases n₂ <;> simp [Replacement.keep, valid, hg, hi, Node.refs]
+      | cons k ks => exact limitFallback_valid g hg o₂ f₂ i hi
       | nil =>
         have hj : j < g.length := by
           have hpr := prior_refs_lt g hg i hi
@@ -332,10 +336,7 @@ private theorem composeUnorderedLimit_valid (g : Graph) (hg : valid g = true)
         · split
           · simp [Replacement.bypass, hg, hi]
           · simp [Replacement.keep, valid, hg, hj, Node.refs]
-    | _ =>
-      cases f₂ with
-      | none => simp [Replacement.keep, valid, hg, hi, Node.refs]
-      | some n₂ => cases n₂ <;> simp [Replacement.keep, valid, hg, hi, Node.refs]
+    | _ => exact limitFallback_valid g hg o₂ f₂ i hi
 
 private theorem keep_schema_ok (sources : Schemas) (g : Graph) (n : Node)
     (hgs : (tabulate (Node.schema sources) g).all Option.isSome = true)
@@ -348,6 +349,21 @@ private theorem keep_schema_ok (sources : Schemas) (g : Graph) (n : Node)
   simp only [Replacement.keep, List.cons_append, List.nil_append, tabulate, List.all_cons,
     Bool.and_eq_true]
   exact ⟨hns, hgs⟩
+
+private theorem limitFallback_schema (sources : Schemas) (g : Graph)
+    (hgs : (tabulate (Node.schema sources) g).all Option.isSome = true)
+    (o₂ : Nat) (f₂ : Option Nat) (i : Nat)
+    (his : (read (tabulate (Node.schema sources) g) i).isSome = true) :
+    let a := limitFallback o₂ f₂ i
+    (tabulate (Node.schema sources) (a.nodes ++ g)).all Option.isSome = true ∧
+      read (tabulate (Node.schema sources) (a.nodes ++ g)) a.output =
+        read (tabulate (Node.schema sources) g) i := by
+  unfold limitFallback
+  split
+  · simpa [schema_sort_nil] using
+      keep_schema_ok sources g (.sort [] 0 (some 0) i) hgs (by rwa [schema_sort_nil])
+  · simpa [schema_sort_nil] using
+      keep_schema_ok sources g (.sort [] o₂ f₂ i) hgs (by rwa [schema_sort_nil])
 
 private theorem composeUnorderedLimit_schema (sources : Schemas) (g : Graph)
     (hgs : (tabulate (Node.schema sources) g).all Option.isSome = true)
@@ -364,20 +380,7 @@ private theorem composeUnorderedLimit_schema (sources : Schemas) (g : Graph)
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks =>
-        cases f₂ with
-        | none =>
-          have h := keep_schema_ok sources g (.sort [] o₂ none i) hgs (by rwa [schema_sort_nil])
-          simpa [schema_sort_nil] using h
-        | some n₂ =>
-          cases n₂ with
-          | zero =>
-            have h := keep_schema_ok sources g (.sort [] 0 (some 0) i) hgs (by rwa [schema_sort_nil])
-            simpa [schema_sort_nil] using h
-          | succ m =>
-            have h := keep_schema_ok sources g (.sort [] o₂ (some (m + 1)) i) hgs
-              (by rwa [schema_sort_nil])
-            simpa [schema_sort_nil] using h
+      | cons k ks => exact limitFallback_schema sources g hgs o₂ f₂ i his
       | nil =>
         have hij :
             read (tabulate (Node.schema sources) g) j =
@@ -392,20 +395,7 @@ private theorem composeUnorderedLimit_schema (sources : Schemas) (g : Graph)
               (.sort [] (composeLimit o₁ f₁ o₂ f₂).1 (composeLimit o₁ f₁ o₂ f₂).2 j) hgs
               (by rw [schema_sort_nil, hij]; exact his)
             simpa [schema_sort_nil, hij] using h
-    | _ =>
-      cases f₂ with
-      | none =>
-        have h := keep_schema_ok sources g (.sort [] o₂ none i) hgs (by rwa [schema_sort_nil])
-        simpa [schema_sort_nil] using h
-      | some n₂ =>
-        cases n₂ with
-        | zero =>
-          have h := keep_schema_ok sources g (.sort [] 0 (some 0) i) hgs (by rwa [schema_sort_nil])
-          simpa [schema_sort_nil] using h
-        | succ m =>
-          have h := keep_schema_ok sources g (.sort [] o₂ (some (m + 1)) i) hgs
-            (by rwa [schema_sort_nil])
-          simpa [schema_sort_nil] using h
+    | _ => exact limitFallback_schema sources g hgs o₂ f₂ i his
 
 private theorem apply_valid (g : Graph) (hg : valid g = true) (m : Node)
     (hm : m.refs.all (· < g.length) = true) :

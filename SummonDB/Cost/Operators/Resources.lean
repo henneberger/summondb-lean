@@ -47,9 +47,6 @@ def joinResources (w : Weights) (sz : RowSizing) (l r out work : Nat) : Resource
     startup := st
     latency := st + work }
 
-private def sortWork (n keys : Nat) : Nat :=
-  n * (Nat.log2 n + 1) * keys
-
 /-- Exact per-operator local resource model for every `DAG.Node`.
     Preserves `(localResources s w sz rows out n).work = n.work s w rows out` definitionally
     and models sequential/random I/O, bytes moved, peak working-set memory, blocking startup,
@@ -78,26 +75,20 @@ def Node.localResources (s : Stats) (w : Weights) (sz : RowSizing := {})
       bytes := b
       peakMemory := if out = 0 then 0 else sz.rowBytes
       latency := work }
-  | .filter _ i =>
+  | .filter _ i | .snapshot _ _ _ i | .matchRows _ i =>
     let b := (rows i + out) * sz.rowBytes
     { work := work
       bytes := b
       peakMemory := if rows i = 0 then 0 else sz.rowBytes
       latency := work }
-  | .project _ i =>
-    let b := (rows i + out) * sz.rowBytes
-    { work := work
-      bytes := b
-      peakMemory := if rows i = 0 && out = 0 then 0 else sz.rowBytes
-      latency := work }
-  | .calc _ _ i =>
+  | .project _ i | .calc _ _ i | .uncollect _ _ i =>
     let b := (rows i + out) * sz.rowBytes
     { work := work
       bytes := b
       peakMemory := if rows i = 0 && out = 0 then 0 else sz.rowBytes
       latency := work }
   | .join _ _ i j => joinResources w sz (rows i) (rows j) out work
-  | .correlate _ _ _ i j =>
+  | .correlate _ _ _ i j | .intersect _ i j | .minus _ i j =>
     let b := (rows i + rows j + out) * sz.rowBytes
     let mem := rows j * (sz.rowBytes + sz.hashEntryBytes)
     let st := buildWork w (rows j)
@@ -152,24 +143,6 @@ def Node.localResources (s : Stats) (w : Weights) (sz : RowSizing := {})
       peakMemory := mem
       startup := st
       latency := st + work }
-  | .intersect _ i j =>
-    let b := (rows i + rows j + out) * sz.rowBytes
-    let mem := rows j * (sz.rowBytes + sz.hashEntryBytes)
-    let st := buildWork w (rows j)
-    { work := work
-      bytes := b
-      peakMemory := mem
-      startup := st
-      latency := st + work }
-  | .minus _ i j =>
-    let b := (rows i + rows j + out) * sz.rowBytes
-    let mem := rows j * (sz.rowBytes + sz.hashEntryBytes)
-    let st := buildWork w (rows j)
-    { work := work
-      bytes := b
-      peakMemory := mem
-      startup := st
-      latency := st + work }
   | .exchange dist _ =>
     let mult := distributionMultiplier sz dist
     let b := out * sz.rowBytes * mult
@@ -195,24 +168,6 @@ def Node.localResources (s : Stats) (w : Weights) (sz : RowSizing := {})
       bytes := b
       peakMemory := b
       materialization := b
-      latency := work }
-  | .uncollect _ _ i =>
-    let b := (rows i + out) * sz.rowBytes
-    { work := work
-      bytes := b
-      peakMemory := if rows i = 0 && out = 0 then 0 else sz.rowBytes
-      latency := work }
-  | .snapshot _ _ _ i =>
-    let b := (rows i + out) * sz.rowBytes
-    { work := work
-      bytes := b
-      peakMemory := if rows i = 0 then 0 else sz.rowBytes
-      latency := work }
-  | .matchRows _ i =>
-    let b := (rows i + out) * sz.rowBytes
-    { work := work
-      bytes := b
-      peakMemory := if rows i = 0 then 0 else sz.rowBytes
       latency := work }
   | .repeatUnion _ i j =>
     let b := (rows i + rows j + out) * sz.rowBytes
@@ -318,25 +273,10 @@ theorem Node.localResources_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw :
     have hb := hbuild (rows j)
     exact ⟨hwork, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
            Nat.le_refl _, hb, Nat.add_le_add hb hwork, Nat.le_refl _, Nat.le_refl _⟩
-  | .asofJoin _ _ j =>
-    have hs : sortWork (rows j) 1 * w₁.scalar ≤ sortWork (rows j) 1 * w₂.scalar :=
-      Nat.mul_le_mul_left _ hscal
+  | .asofJoin _ _ _ | .aggregate _ _ | .sort _ _ _ _ | .window _ _ =>
     exact ⟨hwork, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-           Nat.le_refl _, hs, Nat.add_le_add hs hwork, Nat.le_refl _, Nat.le_refl _⟩
-  | .aggregate _ i =>
-    have hs : rows i * w₁.scalar ≤ rows i * w₂.scalar := Nat.mul_le_mul_left _ hscal
-    exact ⟨hwork, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-           Nat.le_refl _, hs, Nat.add_le_add hs hwork, Nat.le_refl _, Nat.le_refl _⟩
-  | .sort keys _ _ i =>
-    have hs : sortWork (rows i) keys.length * w₁.scalar ≤
-        sortWork (rows i) keys.length * w₂.scalar := Nat.mul_le_mul_left _ hscal
-    exact ⟨hwork, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-           Nat.le_refl _, hs, Nat.add_le_add hs hwork, Nat.le_refl _, Nat.le_refl _⟩
-  | .window spec i =>
-    have hs : sortWork (rows i) spec.order.length * w₁.scalar ≤
-        sortWork (rows i) spec.order.length * w₂.scalar := Nat.mul_le_mul_left _ hscal
-    exact ⟨hwork, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-           Nat.le_refl _, hs, Nat.add_le_add hs hwork, Nat.le_refl _, Nat.le_refl _⟩
+           Nat.le_refl _, Nat.mul_le_mul_left _ hscal,
+           Nat.add_le_add (Nat.mul_le_mul_left _ hscal) hwork, Nat.le_refl _, Nat.le_refl _⟩
   | .union all i j =>
     cases all
     · have hs : (rows i + rows j) * w₁.scalar ≤ (rows i + rows j) * w₂.scalar :=
@@ -374,12 +314,9 @@ def Node.resourceEstimate (s : Stats) (w : Weights) (sz : RowSizing := {})
 
 theorem resourceEstimate_rows (s : Stats) (w : Weights) (sz : RowSizing) (g : Graph) (i : Nat) :
     (read (tabulate (Node.resourceEstimate s w sz) g) i).rows =
-      read (tabulate (Node.cardinality s) g) i := by
-  apply derive_related (Node.resourceEstimate s w sz) (Node.cardinality s) (fun e n => e.rows = n)
-  · rfl
-  · intro a b h n
-    change n.cardinality s (ResourceEstimate.rows ∘ a) = n.cardinality s b
-    rw [show ResourceEstimate.rows ∘ a = b from funext h]
+      read (tabulate (Node.cardinality s) g) i :=
+  tabulate_proj_eq_cardinality s ResourceEstimate.rows (Node.resourceEstimate s w sz)
+    rfl (fun _ _ => rfl) g i
 
 theorem resourceEstimate_work_eq_localCost (s : Stats) (w : Weights) (sz : RowSizing)
     (g : Graph) (i : Nat) :

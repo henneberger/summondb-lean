@@ -6,6 +6,51 @@ namespace SummonDB.Statistics
 ## Estimator Arithmetic Laws (Interval Membership & Monotonicity)
 -/
 
+private theorem ratFloorNat_frac_le {num den : ℚ} {n : Nat}
+    (hnum : 0 ≤ num) (hden : 0 < den) (hle : num ≤ den) :
+    ratFloorNat ((num / den) * (n : ℚ)) ≤ n := by
+  have hfrac_nonneg : (0 : ℚ) ≤ num / den := div_nonneg hnum (le_of_lt hden)
+  have hfrac_le_one : num / den ≤ 1 := (div_le_iff₀ hden).mpr (by linarith)
+  have hr_le : (num / den) * (n : ℚ) ≤ (n : ℚ) := by
+    calc
+      (num / den) * (n : ℚ) ≤ 1 * (n : ℚ) :=
+        mul_le_mul_of_nonneg_right hfrac_le_one (Nat.cast_nonneg _)
+      _ = (n : ℚ) := one_mul _
+  exact ratFloorNat_le_of_le (mul_nonneg hfrac_nonneg (Nat.cast_nonneg _)) hr_le
+
+private theorem ratFloorNat_frac_mono {num1 num2 den : ℚ} {n : Nat}
+    (hnum1 : 0 ≤ num1) (hden : 0 < den) (hle : num1 ≤ num2) :
+    ratFloorNat ((num1 / den) * (n : ℚ)) ≤ ratFloorNat ((num2 / den) * (n : ℚ)) := by
+  have hr1_nonneg : (0 : ℚ) ≤ (num1 / den) * (n : ℚ) :=
+    mul_nonneg (div_nonneg hnum1 (le_of_lt hden)) (Nat.cast_nonneg _)
+  have hfrac : num1 / den ≤ num2 / den :=
+    div_le_div_of_nonneg_right hle (le_of_lt hden)
+  exact ratFloorNat_mono hr1_nonneg (mul_le_mul_of_nonneg_right hfrac (Nat.cast_nonneg _))
+
+private theorem sum_estimate_in_interval (bs : List HistogramBucket)
+    (est : HistogramBucket → Nat) (loPred hiPred : HistogramBucket → Bool)
+    (hlo : ∀ b ∈ bs, loPred b = true → b.count ≤ est b)
+    (hhi : ∀ b ∈ bs, est b ≤ if hiPred b then b.count else 0) :
+    ((bs.filter loPred).map (·.count)).sum ≤ (bs.map est).sum ∧
+    (bs.map est).sum ≤ ((bs.filter hiPred).map (·.count)).sum := by
+  induction bs with
+  | nil => simp
+  | cons b rest ih =>
+    have hrest := ih
+      (fun x hx => hlo x (List.mem_cons_of_mem _ hx))
+      (fun x hx => hhi x (List.mem_cons_of_mem _ hx))
+    have h1 := hlo b (List.mem_cons_self ..)
+    have h2 := hhi b (List.mem_cons_self ..)
+    simp only [List.filter_cons, List.map_cons, List.sum_cons]
+    constructor
+    · cases hlp : loPred b
+      · simp only [Bool.false_eq_true, ↓reduceIte]; omega
+      · have := h1 hlp
+        simp only [↓reduceIte, List.map_cons, List.sum_cons]; omega
+    · cases hhp : hiPred b
+      · simp only [hhp, Bool.false_eq_true, ↓reduceIte] at h2 ⊢; omega
+      · simp only [hhp, ↓reduceIte, List.map_cons, List.sum_cons] at h2 ⊢; omega
+
 theorem HistogramBucket.estimateGt_le_count (b : HistogramBucket) (c : ℚ) :
     b.estimateGt c ≤ b.count := by
   unfold HistogramBucket.estimateGt
@@ -16,19 +61,8 @@ theorem HistogramBucket.estimateGt_le_count (b : HistogramBucket) (c : ℚ) :
     · simp only [h1, h2, ↓reduceIte]
       have hlt : c < b.upper := not_le.mp h2
       have hle : b.lower ≤ c := not_lt.mp h1
-      have hden : (0 : ℚ) < b.upper - b.lower := sub_pos.mpr (lt_of_le_of_lt hle hlt)
-      have hfrac_nonneg : (0 : ℚ) ≤ (b.upper - c) / (b.upper - b.lower) :=
-        div_nonneg (sub_nonneg.mpr (le_of_lt hlt)) (le_of_lt hden)
-      have hfrac_le_one : (b.upper - c) / (b.upper - b.lower) ≤ 1 :=
-        (div_le_iff₀ hden).mpr (by linarith)
-      have hr_nonneg : (0 : ℚ) ≤ ((b.upper - c) / (b.upper - b.lower)) * (b.count : ℚ) :=
-        mul_nonneg hfrac_nonneg (Nat.cast_nonneg _)
-      have hr_le : ((b.upper - c) / (b.upper - b.lower)) * (b.count : ℚ) ≤ (b.count : ℚ) := by
-        calc
-          ((b.upper - c) / (b.upper - b.lower)) * (b.count : ℚ)
-            ≤ 1 * (b.count : ℚ) := mul_le_mul_of_nonneg_right hfrac_le_one (Nat.cast_nonneg _)
-          _ = (b.count : ℚ) := one_mul _
-      exact ratFloorNat_le_of_le hr_nonneg hr_le
+      exact ratFloorNat_frac_le (sub_nonneg.mpr (le_of_lt hlt))
+        (sub_pos.mpr (lt_of_le_of_lt hle hlt)) (by linarith)
 
 theorem HistogramBucket.estimateLt_le_count (b : HistogramBucket) (c : ℚ) :
     b.estimateLt c ≤ b.count := by
@@ -40,73 +74,32 @@ theorem HistogramBucket.estimateLt_le_count (b : HistogramBucket) (c : ℚ) :
     · simp only [h1, h2, ↓reduceIte]
       have hlt : b.lower < c := not_le.mp h2
       have hle : c ≤ b.upper := not_lt.mp h1
-      have hden : (0 : ℚ) < b.upper - b.lower := sub_pos.mpr (lt_of_lt_of_le hlt hle)
-      have hfrac_nonneg : (0 : ℚ) ≤ (c - b.lower) / (b.upper - b.lower) :=
-        div_nonneg (sub_nonneg.mpr (le_of_lt hlt)) (le_of_lt hden)
-      have hfrac_le_one : (c - b.lower) / (b.upper - b.lower) ≤ 1 :=
-        (div_le_iff₀ hden).mpr (by linarith)
-      have hr_nonneg : (0 : ℚ) ≤ ((c - b.lower) / (b.upper - b.lower)) * (b.count : ℚ) :=
-        mul_nonneg hfrac_nonneg (Nat.cast_nonneg _)
-      have hr_le : ((c - b.lower) / (b.upper - b.lower)) * (b.count : ℚ) ≤ (b.count : ℚ) := by
-        calc
-          ((c - b.lower) / (b.upper - b.lower)) * (b.count : ℚ)
-            ≤ 1 * (b.count : ℚ) := mul_le_mul_of_nonneg_right hfrac_le_one (Nat.cast_nonneg _)
-          _ = (b.count : ℚ) := one_mul _
-      exact ratFloorNat_le_of_le hr_nonneg hr_le
+      exact ratFloorNat_frac_le (sub_nonneg.mpr (le_of_lt hlt))
+        (sub_pos.mpr (lt_of_lt_of_le hlt hle)) (by linarith)
 
 theorem Histogram.estimateGt_in_interval {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) (c : ℚ) :
-    h.rangeGtLower c ≤ h.estimateGt c ∧ h.estimateGt c ≤ h.rangeGtUpper c := by
-  rcases h with ⟨kind, bs, tot⟩
-  simp only [Histogram.rangeGtLower, Histogram.rangeGtUpper, Histogram.estimateGt] at hwf ⊢
-  induction bs with
-  | nil => simp
-  | cons b rest ih =>
-    have hb : b.lower ≤ b.upper := hwf b (List.mem_cons_self ..)
-    have hrest := ih (fun x hx => hwf x (List.mem_cons_of_mem _ hx))
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    have hle_cnt := HistogramBucket.estimateGt_le_count b c
-    constructor
-    · by_cases h1 : c < b.lower
-      · have hhead : b.estimateGt c = b.count := by simp [HistogramBucket.estimateGt, h1]
-        simp only [decide_eq_true_eq, h1, ↓reduceIte, List.map_cons, List.sum_cons, hhead]
-        omega
-      · simp only [decide_eq_true_eq, h1, ↓reduceIte]; omega
-    · by_cases h2 : c < b.upper
-      · simp only [decide_eq_true_eq, h2, ↓reduceIte, List.map_cons, List.sum_cons]
-        omega
-      · have hzero : b.estimateGt c = 0 := by
-          unfold HistogramBucket.estimateGt
-          have h1 : ¬ c < b.lower := not_lt.mpr (le_trans hb (not_lt.mp h2))
-          simp [h1, not_lt.mp h2]
-        simp only [decide_eq_true_eq, h2, ↓reduceIte, hzero]; omega
+    h.rangeGtLower c ≤ h.estimateGt c ∧ h.estimateGt c ≤ h.rangeGtUpper c :=
+  sum_estimate_in_interval h.buckets (·.estimateGt c)
+    (fun b => decide (c < b.lower)) (fun b => decide (c < b.upper))
+    (fun b _ h1 => by simp [HistogramBucket.estimateGt, of_decide_eq_true h1])
+    (fun b hb => by
+      by_cases h2 : c < b.upper
+      · simp [h2, HistogramBucket.estimateGt_le_count]
+      · have h1 : ¬ c < b.lower := not_lt.mpr (le_trans (hwf b hb) (not_lt.mp h2))
+        simp [HistogramBucket.estimateGt, h1, h2, not_lt.mp h2])
 
 theorem Histogram.estimateLt_in_interval {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) (c : ℚ) :
-    h.rangeLtLower c ≤ h.estimateLt c ∧ h.estimateLt c ≤ h.rangeLtUpper c := by
-  rcases h with ⟨kind, bs, tot⟩
-  simp only [Histogram.rangeLtLower, Histogram.rangeLtUpper, Histogram.estimateLt] at hwf ⊢
-  induction bs with
-  | nil => simp
-  | cons b rest ih =>
-    have hb : b.lower ≤ b.upper := hwf b (List.mem_cons_self ..)
-    have hrest := ih (fun x hx => hwf x (List.mem_cons_of_mem _ hx))
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    have hle_cnt := HistogramBucket.estimateLt_le_count b c
-    constructor
-    · by_cases h1 : b.upper < c
-      · have hhead : b.estimateLt c = b.count := by simp [HistogramBucket.estimateLt, h1]
-        simp only [decide_eq_true_eq, h1, ↓reduceIte, List.map_cons, List.sum_cons, hhead]
-        omega
-      · simp only [decide_eq_true_eq, h1, ↓reduceIte]; omega
-    · by_cases h2 : b.lower < c
-      · simp only [decide_eq_true_eq, h2, ↓reduceIte, List.map_cons, List.sum_cons]
-        omega
-      · have hzero : b.estimateLt c = 0 := by
-          unfold HistogramBucket.estimateLt
-          have h1 : ¬ b.upper < c := not_lt.mpr (le_trans (not_lt.mp h2) hb)
-          simp [h1, not_lt.mp h2]
-        simp only [decide_eq_true_eq, h2, ↓reduceIte, hzero]; omega
+    h.rangeLtLower c ≤ h.estimateLt c ∧ h.estimateLt c ≤ h.rangeLtUpper c :=
+  sum_estimate_in_interval h.buckets (·.estimateLt c)
+    (fun b => decide (b.upper < c)) (fun b => decide (b.lower < c))
+    (fun b _ h1 => by simp [HistogramBucket.estimateLt, of_decide_eq_true h1])
+    (fun b hb => by
+      by_cases h2 : b.lower < c
+      · simp [h2, HistogramBucket.estimateLt_le_count]
+      · have h1 : ¬ b.upper < c := not_lt.mpr (le_trans (not_lt.mp h2) (hwf b hb))
+        simp [HistogramBucket.estimateLt, h1, h2, not_lt.mp h2])
 
 private theorem HistogramBucket.estimateEq_bounds (b : HistogramBucket) (c : ℚ) :
     (if b.lower = c ∧ b.upper = c then b.count else 0) ≤ b.estimateEq c ∧
@@ -123,33 +116,11 @@ private theorem HistogramBucket.estimateEq_bounds (b : HistogramBucket) (c : ℚ
     · simp [heq, hin]
 
 theorem Histogram.estimateEq_in_interval (h : Histogram) (c : ℚ) :
-    h.eqLower c ≤ h.estimateEq c ∧ h.estimateEq c ≤ h.eqUpper c := by
-  rcases h with ⟨kind, bs, tot⟩
-  simp only [Histogram.eqLower, Histogram.eqUpper, Histogram.estimateEq]
-  induction bs with
-  | nil => simp
-  | cons b rest ih =>
-    have hb := HistogramBucket.estimateEq_bounds b c
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    by_cases heq : b.lower = c ∧ b.upper = c
-    · have hin : b.lower ≤ c ∧ c ≤ b.upper := ⟨le_of_eq heq.1, le_of_eq heq.2.symm⟩
-      have h1 : decide (b.lower = c ∧ b.upper = c) = true := decide_eq_true heq
-      have h2 : decide (b.lower ≤ c ∧ c ≤ b.upper) = true := decide_eq_true hin
-      simp only [h1, h2, ↓reduceIte, List.map_cons, List.sum_cons]
-      have hb1 : b.count ≤ b.estimateEq c := by simpa [heq] using hb.1
-      have hb2 : b.estimateEq c ≤ b.count := by simpa [hin] using hb.2
-      omega
-    · by_cases hin : b.lower ≤ c ∧ c ≤ b.upper
-      · have h1 : decide (b.lower = c ∧ b.upper = c) = false := decide_eq_false heq
-        have h2 : decide (b.lower ≤ c ∧ c ≤ b.upper) = true := decide_eq_true hin
-        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.sum_cons]
-        have hb2 : b.estimateEq c ≤ b.count := by simpa [hin] using hb.2
-        omega
-      · have h1 : decide (b.lower = c ∧ b.upper = c) = false := decide_eq_false heq
-        have h2 : decide (b.lower ≤ c ∧ c ≤ b.upper) = false := decide_eq_false hin
-        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
-        have hb2 : b.estimateEq c ≤ 0 := by simpa [hin] using hb.2
-        omega
+    h.eqLower c ≤ h.estimateEq c ∧ h.estimateEq c ≤ h.eqUpper c :=
+  sum_estimate_in_interval h.buckets (·.estimateEq c)
+    (fun b => decide (b.lower = c ∧ b.upper = c)) (fun b => decide (b.lower ≤ c ∧ c ≤ b.upper))
+    (fun b _ h1 => by simpa [of_decide_eq_true h1] using (HistogramBucket.estimateEq_bounds b c).1)
+    (fun b _ => by simpa [decide_eq_true_eq] using (HistogramBucket.estimateEq_bounds b c).2)
 
 theorem HistogramBucket.estimateGt_anti {b : HistogramBucket} (hlu : b.lower ≤ b.upper)
     {c1 c2 : ℚ} (hle : c1 ≤ c2) : b.estimateGt c2 ≤ b.estimateGt c1 := by
@@ -163,14 +134,9 @@ theorem HistogramBucket.estimateGt_anti {b : HistogramBucket} (hlu : b.lower ≤
     · have h1u : ¬ b.upper ≤ c1 := not_le.mpr (lt_of_le_of_lt hle (not_le.mp h2))
       have h2l : ¬ c2 < b.lower := not_lt.mpr (le_trans (not_lt.mp h1) hle)
       simp only [h1, h1u, h2, h2l, ↓reduceIte]
-      have hden : (0 : ℚ) < b.upper - b.lower :=
-        sub_pos.mpr (lt_of_le_of_lt (not_lt.mp h1) (lt_of_le_of_lt hle (not_le.mp h2)))
-      have hr2_nonneg : (0 : ℚ) ≤ ((b.upper - c2) / (b.upper - b.lower)) * (b.count : ℚ) :=
-        mul_nonneg (div_nonneg (sub_nonneg.mpr (le_of_lt (not_le.mp h2))) (le_of_lt hden))
-          (Nat.cast_nonneg _)
-      have hfrac : (b.upper - c2) / (b.upper - b.lower) ≤ (b.upper - c1) / (b.upper - b.lower) :=
-        div_le_div_of_nonneg_right (by linarith) (le_of_lt hden)
-      exact ratFloorNat_mono hr2_nonneg (mul_le_mul_of_nonneg_right hfrac (Nat.cast_nonneg _))
+      exact ratFloorNat_frac_mono (sub_nonneg.mpr (le_of_lt (not_le.mp h2)))
+        (sub_pos.mpr (lt_of_le_of_lt (not_lt.mp h1) (lt_of_le_of_lt hle (not_le.mp h2))))
+        (by linarith)
 
 theorem Histogram.estimateGt_anti {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) {c1 c2 : ℚ} (hle : c1 ≤ c2) :
@@ -197,14 +163,9 @@ theorem HistogramBucket.estimateLt_mono {b : HistogramBucket} (hlu : b.lower ≤
     · have h1u : ¬ b.upper < c1 := not_lt.mpr (le_trans hle (not_lt.mp h2))
       have h2l : ¬ c2 ≤ b.lower := not_le.mpr (lt_of_lt_of_le (not_le.mp h1) hle)
       simp only [h1, h1u, h2, h2l, ↓reduceIte]
-      have hden : (0 : ℚ) < b.upper - b.lower :=
-        sub_pos.mpr (lt_of_lt_of_le (not_le.mp h1) (le_trans hle (not_lt.mp h2)))
-      have hr1_nonneg : (0 : ℚ) ≤ ((c1 - b.lower) / (b.upper - b.lower)) * (b.count : ℚ) :=
-        mul_nonneg (div_nonneg (sub_nonneg.mpr (le_of_lt (not_le.mp h1))) (le_of_lt hden))
-          (Nat.cast_nonneg _)
-      have hfrac : (c1 - b.lower) / (b.upper - b.lower) ≤ (c2 - b.lower) / (b.upper - b.lower) :=
-        div_le_div_of_nonneg_right (by linarith) (le_of_lt hden)
-      exact ratFloorNat_mono hr1_nonneg (mul_le_mul_of_nonneg_right hfrac (Nat.cast_nonneg _))
+      exact ratFloorNat_frac_mono (sub_nonneg.mpr (le_of_lt (not_le.mp h1)))
+        (sub_pos.mpr (lt_of_lt_of_le (not_le.mp h1) (le_trans hle (not_lt.mp h2))))
+        (by linarith)
 
 theorem Histogram.estimateLt_mono {h : Histogram}
     (hwf : ∀ b ∈ h.buckets, b.lower ≤ b.upper) {c1 c2 : ℚ} (hle : c1 ≤ c2) :

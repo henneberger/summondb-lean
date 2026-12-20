@@ -164,6 +164,59 @@ private theorem gt_lit_status_sound (x y : Cell) :
   | none => intro r; simpa [PredStatus.ofTruth, Pred.eval, Expr.eval] using hg
   | some b => cases b <;> (intro r; simpa [PredStatus.ofTruth, Pred.eval, Expr.eval] using hg)
 
+private theorem staticStatus_eq_null_right (a : Expr) :
+    (Pred.eq a (.lit .null)).staticStatus = .alwaysUnknown := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_eq_lit_nonnull {x y : Cell} (hx : x ≠ .null) (hy : y ≠ .null) :
+    (Pred.eq (.lit x) (.lit y)).staticStatus =
+      if x == y then .alwaysTrue else .alwaysFalse := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_eq_nonlit_right {x : Cell} {b : Expr}
+    (hx : x ≠ .null) (hb : ∀ y, b ≠ .lit y) :
+    (Pred.eq (.lit x) b).staticStatus = .maybe := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_eq_nonlit_left {a : Expr} {y : Cell}
+    (ha : ∀ x, a ≠ .lit x) (hy : y ≠ .null) :
+    (Pred.eq a (.lit y)).staticStatus = .maybe := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_gt_null_right (a : Expr) :
+    (Pred.gt a (.lit .null)).staticStatus = .alwaysUnknown := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_gt_lit_nonnull {x y : Cell} (hx : x ≠ .null) (hy : y ≠ .null) :
+    (Pred.gt (.lit x) (.lit y)).staticStatus = PredStatus.ofTruth (x.sqlGt y) := by
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_gt_nonlit_right {x : Cell} {b : Expr}
+    (hx : x ≠ .null) (hb : ∀ y, b ≠ .lit y) :
+    (Pred.gt (.lit x) b).staticStatus = .maybe := by
+  have hne : (Expr.lit x == b) = false := by
+    cases h : (Expr.lit x == b)
+    · rfl
+    · exact absurd (eq_of_beq h).symm (hb x)
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
+private theorem staticStatus_gt_nonlit_left {a : Expr} {y : Cell}
+    (ha : ∀ x, a ≠ .lit x) (hy : y ≠ .null) :
+    (Pred.gt a (.lit y)).staticStatus = .maybe := by
+  have hne : (a == Expr.lit y) = false := by
+    cases h : (a == Expr.lit y)
+    · rfl
+    · exact absurd (eq_of_beq h) (ha y)
+  unfold Pred.staticStatus
+  split <;> simp_all [Cell.null]
+
 theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
   induction p with
   | const b => cases b <;> intro r <;> rfl
@@ -197,109 +250,46 @@ theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
   | eq a b =>
     cases a with
     | lit x =>
-      cases x with
-      | scalar ax =>
-        cases ax with
-        | null =>
-          simp only [staticStatus, PredStatus.holds]
-          intro r; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
-        | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-          cases b with
-          | lit y =>
-            cases y with
-            | scalar ay =>
-              cases ay with
-              | null =>
-                simp only [staticStatus, PredStatus.holds]
-                intro r; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
-              | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-                dsimp only [staticStatus]
-                exact eq_lit_status_sound _ _ (by simp [Cell.null]) (by simp [Cell.null])
-            | array _ | record _ | map _ =>
-              dsimp only [staticStatus]
-              exact eq_lit_status_sound _ _ (by simp [Cell.null]) (by simp [Cell.null])
-          | col _ | abs _ | add _ _ | mul _ _ => trivial
-      | array _ | record _ | map _ =>
-        cases b with
+      by_cases hx : x = .null
+      · subst hx; simp [staticStatus, Cell.null, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
+      · cases b with
         | lit y =>
-          cases y with
-          | scalar ay =>
-            cases ay with
-            | null =>
-              simp only [staticStatus, PredStatus.holds]
-              intro r; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
-            | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-              dsimp only [staticStatus]
-              exact eq_lit_status_sound _ _ (by simp [Cell.null]) (by simp [Cell.null])
-          | array _ | record _ | map _ =>
-            dsimp only [staticStatus]
-            exact eq_lit_status_sound _ _ (by simp [Cell.null]) (by simp [Cell.null])
-        | col _ | abs _ | add _ _ | mul _ _ => trivial
+          by_cases hy : y = .null
+          · subst hy; simp [staticStatus_eq_null_right, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
+          · rw [staticStatus_eq_lit_nonnull hx hy]
+            exact eq_lit_status_sound x y hx hy
+        | col _ | abs _ | add _ _ | mul _ _ =>
+          rw [staticStatus_eq_nonlit_right hx (by intro _ h; cases h)]; trivial
     | col _ | abs _ | add _ _ | mul _ _ =>
       cases b with
       | lit y =>
-        cases y with
-        | scalar ay =>
-          cases ay with
-          | null =>
-            simp only [staticStatus, PredStatus.holds]
-            intro r; simp [Pred.eval, Expr.eval, Cell.sqlEq, Cell.null]
-          | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ => trivial
-        | array _ | record _ | map _ => trivial
+        by_cases hy : y = .null
+        · subst hy; simp [staticStatus_eq_null_right, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlEq]
+        · rw [staticStatus_eq_nonlit_left (by intro _ h; cases h) hy]; trivial
       | col _ | abs _ | add _ _ | mul _ _ => trivial
   | gt a b =>
     cases a with
     | lit x =>
-      cases x with
-      | scalar ax =>
-        cases ax with
-        | null =>
-          simp only [staticStatus, PredStatus.holds]
-          intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_left]
-        | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-          cases b with
-          | lit y =>
-            cases y with
-            | scalar ay =>
-              cases ay with
-              | null =>
-                simp only [staticStatus, PredStatus.holds]
-                intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_right]
-              | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-                dsimp only [staticStatus]
-                exact gt_lit_status_sound _ _
-            | array _ | record _ | map _ =>
-              dsimp only [staticStatus]
-              exact gt_lit_status_sound _ _
-          | col _ | abs _ | add _ _ | mul _ _ => simp [staticStatus, PredStatus.holds]
-      | array _ | record _ | map _ =>
-        cases b with
+      by_cases hx : x = .null
+      · subst hx; simp [staticStatus, Cell.null, PredStatus.holds, Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_left]
+      · cases b with
         | lit y =>
-          cases y with
-          | scalar ay =>
-            cases ay with
-            | null =>
-              simp only [staticStatus, PredStatus.holds]
-              intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_right]
-            | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-              dsimp only [staticStatus]
-              exact gt_lit_status_sound _ _
-          | array _ | record _ | map _ =>
-            dsimp only [staticStatus]
-            exact gt_lit_status_sound _ _
-        | col _ | abs _ | add _ _ | mul _ _ => simp [staticStatus, PredStatus.holds]
+          by_cases hy : y = .null
+          · subst hy
+            rw [staticStatus_gt_null_right]
+            intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.null, cell_compare_null_right]
+          · rw [staticStatus_gt_lit_nonnull hx hy]
+            exact gt_lit_status_sound x y
+        | col _ | abs _ | add _ _ | mul _ _ =>
+          rw [staticStatus_gt_nonlit_right hx (by intro _ h; cases h)]; trivial
     | col _ | abs _ | add _ _ | mul _ _ =>
       cases b with
       | lit y =>
-        cases y with
-        | scalar ay =>
-          cases ay with
-          | null =>
-            simp only [staticStatus, PredStatus.holds]
-            intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, cell_compare_null_right]
-          | num _ | bool _ | text _ | binary _ | date _ | timestamp _ | interval _ =>
-            simp [staticStatus, PredStatus.holds]
-        | array _ | record _ | map _ => simp [staticStatus, PredStatus.holds]
+        by_cases hy : y = .null
+        · subst hy
+          rw [staticStatus_gt_null_right]
+          intro r; simp [Pred.eval, Expr.eval, Cell.sqlGt, Cell.null, cell_compare_null_right]
+        · rw [staticStatus_gt_nonlit_left (by intro _ h; cases h) hy]; trivial
       | col _ | abs _ | add _ _ | mul _ _ =>
         dsimp only [staticStatus]
         split

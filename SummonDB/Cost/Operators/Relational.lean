@@ -1,8 +1,13 @@
 import SummonDB.Cost.Resources
 import SummonDB.Cost.Operators.Scalar
 import SummonDB.Statistics.Cardinality
+import SummonDB.Metadata.Derivation
 
 namespace SummonDB.Cost
+
+/-- Comparison-sort work for `n` rows on `keys` sort keys. -/
+def sortWork (n keys : Nat) : Nat :=
+  n * (Nat.log2 n + 1) * keys
 
 /-- Probe-phase work for binary join/correlate operators (probing `l` rows against `r` rows). -/
 def probeWork (w : Weights) (p : Pred) (l r : Nat) : Nat :=
@@ -12,17 +17,15 @@ end SummonDB.Cost
 
 namespace SummonDB.DAG
 
-private def sorting (n keys : Nat) := n * (Nat.log2 n + 1) * keys
-
 private def aggWork (call : AggCall) (n : Nat) :=
-  n * (call.fn.work + (if call.filter == .const true then 0 else call.filter.work)) + sorting n call.order.length +
+  n * (call.fn.work + (if call.filter == .const true then 0 else call.filter.work)) + Cost.sortWork n call.order.length +
     (if call.distinct then n else 0)
 
 def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node → Nat
-  | .values _ _ | .tableFunctionScan _ => out * w.emitRow
+  | .values _ _ | .tableFunctionScan _ | .exchange _ _ | .tableSpool _ => out * w.emitRow
   | .scan _ => out * w.scan
   | .window spec i =>
-    (sorting (rows i) spec.order.length + rows i * spec.partitionBy.length +
+    (Cost.sortWork (rows i) spec.order.length + rows i * spec.partitionBy.length +
       (spec.functions.map fun f => match f with
         | .aggregate call _ => rows i * aggWork call (rows i)
         | _ => rows i).sum) * w.scalar
@@ -38,10 +41,9 @@ def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node 
     let sets := spec.sets.elim 1 List.length
     sets * (rows i * (spec.keys.map Expr.work).sum +
       (spec.calls.map (aggWork · (rows i))).sum) * w.scalar + out * w.emitRow
-  | .sort keys _ _ i => sorting (rows i) keys.length * w.scalar + out * w.emitRow
-  | .sortExchange _ keys i => sorting (rows i) keys.length * w.scalar + out * w.emitRow
-  | .exchange _ _ | .tableSpool _ => out * w.emitRow
-  | .asofJoin spec i j => sorting (rows j) 1 * w.scalar +
+  | .sort keys _ _ i | .sortExchange _ keys i =>
+    Cost.sortWork (rows i) keys.length * w.scalar + out * w.emitRow
+  | .asofJoin spec i j => Cost.sortWork (rows j) 1 * w.scalar +
     rows i * rows j * (w.pair + spec.condition.work * w.scalar)
   | .matchRows ps i => rows i * (ps.map Pred.work).sum * w.scalar
   | .snapshot _ _ _ i => 2 * rows i * w.scalar
@@ -54,5 +56,17 @@ def Node.localCost (s : Stats) (w : Weights) (get : Nat → Estimate) (n : Node)
   let rows := Estimate.rows ∘ get
   let out := n.cardinality s rows
   ⟨out, n.work s w rows out⟩
+
+/-- Any transfer function whose row projection computes `Node.cardinality s` agrees with
+    `tabulate (Node.cardinality s)` at every node. -/
+theorem tabulate_proj_eq_cardinality {α : Type} [Inhabited α] (s : Stats)
+    (proj : α → Nat) (step : Transfer α)
+    (hbase : proj default = 0)
+    (hstep : ∀ get n, proj (step get n) = n.cardinality s (proj ∘ get))
+    (g : Graph) (i : Nat) :
+    proj (read (tabulate step g) i) = read (tabulate (Node.cardinality s) g) i := by
+  apply derive_related step (Node.cardinality s) (fun e n => proj e = n) hbase
+  intro a b h n
+  rw [hstep, show proj ∘ a = b from funext h]
 
 end SummonDB.DAG
