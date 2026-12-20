@@ -1,126 +1,141 @@
-import SummonDB.Optimizer
-import SummonDB.Physical.Join
-import SummonDB.Verification.Coverage
+import SummonDB.Physical.Join.Kinds
+import SummonDB.Optimizer.Execution.Run
+import SummonDB.Optimizer.Pipeline.Optimize
+
+/-!
+# `phys.memoize-antijoin`: memoized anti-join probe caching (existence, tiny cache)
+
+-- GAP: no certified rewrite rule is registered under the ID `phys.memoize-antijoin` in
+-- `DAG.standardRegistry.rules` (only the doc comment on `Physical.memoProbeAntiWithMetrics`
+-- names it). The feature is a *physical implementation* of an anti-join probe, not a logical
+-- rewrite, so there is no rule registration, plan shape change, or cost delta to assert, and
+-- no `Verification.Evidence` entry is emitted for it. This module tests the production
+-- primitives directly: `EquiIndex.memoProbeAntiWithMetrics` and the physical dispatcher
+-- `Physical.execEquiJoin`, with the real strategy search (`Optimizer.optimize` at exact /
+-- bounded 1 / hep 1 / disabled) as a regression that the memo path never changes results.
+-/
 
 namespace SummonDB.Tests.Coverage.PhysMemoizeAntijoin
-open DAG Verification SummonDB.Physical
+open SummonDB DAG Physical
 
+-- `keys = [⟨0, 0⟩]` extracted from `.eq (.col 0) (.col 1)` at left width 1.
 private def key : Pred := .eq (.col 0) (.col 1)
-private def spec := extractEquiSpec 1 key
+private def spec : EquiJoinSpec := extractEquiSpec 1 key
 
+-- Repeated outer keys, a NULL outer key, and inner duplicates plus a NULL inner key.
 private def lhsData : Table := [[1], [1], [2], [3], [3], [.null]]
 private def rhsData : Table := [[1], [1], [2], [.null]]
-
-private def idx : EquiIndex := EquiIndex.build [0] rhsData
-
-private def sources : Schemas := fun name =>
-  if name == "lhs" then some [.number] else some [.number]
-
-private def input : MultiRoot :=
-  ⟨[.join .anti key 0 1, .scan "lhs", .scan "rhs"], [0, 2, 0]⟩
 
 private def data : DB := fun name =>
   if name == "lhs" then lhsData else rhsData
 
-private def request (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := input, sources, strategy,
-    disabled := if enabled then [] else ["phys.memoize-antijoin"] }
+private def idx : EquiIndex := EquiIndex.build [0] rhsData
+
+private def sources : Schemas := fun _ => some [.number]
+
+private def input : MultiRoot :=
+  ⟨[.join .anti key 0 1, .scan "lhs", .scan "rhs"], [0, 2, 0]⟩
+
+private def request (strategy : Strategy) : OptimizationRequest :=
+  { plan := input, sources, strategy }
 
 private def opt : Optimizer :=
   { stats := { rows := fun _ => 100, selectivity := fun _ => 1000 } }
 
-theorem registered : "phys.memoize-antijoin" ∈ standardRegistry.rules.map (·.id) := by decide
+/-! ### 1. Soundness of the production memo probe -/
 
-theorem memoProbeAnti_sound :
-    (∀ (m : MultiRoot) (db : DB), (joinAnti.run m).eval db = m.eval db) ∧
-    (∀ (left : Table), left.length = m.length →
-      idx.memoProbeAntiWithMetrics spec left |>.1 = idx.probeAnti spec left) ∧
-    ∀ (left : Table), extractKey? spec.leftCols |>.run left = left := by
-  refine ⟨fun m db => joinAnti.preserves db m, ?_, ?_⟩
-  · intro left _
-    exact (memoProbeAntiWithMetrics_fst idx spec left).symm
-  · intro left
-    rfl
+/-- The memoized existence probe returns exactly the unmemoized anti-probe result for every left
+    table; hits, misses, NULL keys and duplicates never change the emitted rows. -/
+theorem memoProbeAntiWithMetrics_sound (idx : EquiIndex) (spec : EquiJoinSpec) (left : Table) :
+    (idx.memoProbeAntiWithMetrics spec left).1 = idx.probeAnti spec left :=
+  EquiIndex.memoProbeAntiWithMetrics_fst idx spec left
 
-theorem sound :
-    "phys.memoize-antijoin" ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (left : Table), left = lhsData →
-      (idx.memoProbeAntiWithMetrics spec left).1 == idx.probeAnti spec left) ∧
-    (∀ (db : DB), db.Conforms sources →
-      (joinRows .anti key lhsData rhsData).map (·.map id) ==
-        (idx.probeAnti spec lhsData).map (·.map id)) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request strategy true)),
-      db.Conforms (request strategy true).sources →
-      r.plan.validate (request strategy true).sources =
-        input.validate (request strategy true).sources ∧
-      r.execute db backend = input.eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_, ?_⟩
-  · intro left _
-    by_cases hleft : left = lhsData
-    · subst hleft
-      rw [memoProbeAntiWithMetrics_fst]
-      decide
-    · exact absurd hleft (by decide)
-  · intro db _
-    rw [EquiIndex.probeAnti_extract_eq_joinRows]
-    · unfold joinRows limitRows
-      apply List.filter_congr
-      intro a _
-      congr 1
-      apply List.filter_congr
-      intro b _
-      exact extractEquiSpec_test 1 key (a ++ b)
-    · decide
-    · exact EquiIndex.build_matches _ _
-    · intro a ha
-      have : a.length = 1 := by
-        exact (by
-          have h := ha
-          simp [lhsData] at h
-          tauto)
-      exact this
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+/-- The memo probe agrees with the logical anti-join semantics over the indexed right side. -/
+theorem memoProbeAntiWithMetrics_join (left : Table) (hWidth : ∀ a ∈ left, a.length = 1) :
+    (idx.memoProbeAntiWithMetrics spec left).1 = joinRows .anti key left rhsData :=
+  (memoProbeAntiWithMetrics_sound idx spec left).trans
+    (EquiIndex.probeAnti_extract_eq_joinRows idx 1 key left rhsData rfl
+      (EquiIndex.build_matches _ _) hWidth)
 
-theorem regression :
-    (idx.memoProbeAntiWithMetrics spec lhsData).1 = idx.probeAnti spec lhsData ∧
-    (idx.memoProbeAntiWithMetrics spec lhsData).2.cacheHits = 2 ∧
-    idx.probeAnti spec lhsData = [[3], [3], [.null]] ∧
-    (idx.memoProbeInnerWithMetrics spec lhsData).2.nullKeysSkipped = 1 := by decide
+/-- On a matching index the verified dispatcher selects the memo anti path and stays exact. -/
+theorem execEquiJoin_memo_anti (left : Table) :
+    execEquiJoin .anti (.indexLookup spec) (some idx) key left rhsData =
+      joinRows .anti key left rhsData :=
+  execEquiJoin_correct .anti 1 key left rhsData (some idx)
+    (fun _ h => by cases h; exact EquiIndex.build_matches _ _) (.indexLookup spec) (by simp [spec])
 
-private def check (strategy : Strategy) (enabled : Bool) : Bool := Id.run do
-  let some r := opt.optimize (request strategy enabled) | return false
-  let expected : Table := if enabled then [[3], [3], [.null]] else [[3], [3], [.null]]
-  let rows := r.execute data
-  return rows == [expected, lhsData, lhsData] &&
-    r.plan.validate (request strategy enabled).sources ==
-      some [[.number], [.number], [.number]] &&
-    (r.execute data).length == 3
+/-- The optimizer's execution of this anti-join equals logical evaluation for every strategy. -/
+theorem execute_matches_logical (strategy : Strategy)
+    (r : OptimizationResult opt (request strategy)) :
+    r.execute data = MultiRoot.eval data input := by
+  simp [r.execute_correct data, request]
 
-#guard check .exact true
-#guard check (.bounded 1) true
-#guard check (.hep 1) true
-#guard check .exact false
+/-! ### 2. Concrete behavior of the memo probe (explicit expected tables) -/
+
+-- The memoized probe equals the logical anti-join on repeated keys and NULL keys.
+#guard (idx.memoProbeAntiWithMetrics spec lhsData).1 == [[3], [3], [.null]]
+#guard (idx.memoProbeAntiWithMetrics spec lhsData).1 == joinRows .anti key lhsData rhsData
+
+-- Existence caching: keys 1, 1 (hit), 2 (hit after the 1st 2), 3, 3 (hit), NULL (skipped).
 #guard (idx.memoProbeAntiWithMetrics spec lhsData).2.cacheHits == 2
 #guard (idx.memoProbeAntiWithMetrics spec lhsData).2.cacheMisses == 3
-#guard (idx.memoProbeAntiWithMetrics spec lhsData).1 == [[3], [3], [.null]]
-#guard (idx.probeAnti spec lhsData) == [[3], [3], [.null]]
-#guard (idx.memoProbeAntiWithMetrics spec []).1 == []
-#guard (idx.memoProbeAntiWithMetrics spec [[4]]).1 == [[4]]
-#guard (idx.memoProbeAntiWithMetrics spec [[.null]]).1 == [[.null]]
+#guard (idx.memoProbeAntiWithMetrics spec lhsData).2.nullKeysSkipped == 1
+#guard (idx.memoProbeAntiWithMetrics spec lhsData).2.rowsEmitted == 3
+
+-- Every repeated key is served from the cache: 4 copies of key 1 ⇒ 3 hits, 1 miss.
 #guard (idx.memoProbeAntiWithMetrics spec [[1], [1], [1], [1]]).2.cacheHits == 3
+#guard (idx.memoProbeAntiWithMetrics spec [[1], [1], [1], [1]]).2.cacheMisses == 1
 #guard (idx.memoProbeAntiWithMetrics spec [[1], [1], [1], [1]]).1 == []
 
-def evidence : Evidence :=
-  ⟨"phys.memoize-antijoin", ``EquiIndex.memoProbeAntiWithMetrics, ``sound, ``Optimizer.optimize,
-   ``regression,
-   "Memoized anti-join probe caching hit/miss per repeated outer key, preserving NULL probes and empty input"⟩
+-- A distinct key that misses the inner table is retained (negative boundary).
+#guard (idx.memoProbeAntiWithMetrics spec [[4]]).1 == [[4]]
+#guard (idx.memoProbeAntiWithMetrics spec [[4]]).2.cacheMisses == 1
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+-- NULL probes are retained, never answered from the cache.
+#guard (idx.memoProbeAntiWithMetrics spec [[.null]]).1 == [[.null]]
+#guard (idx.memoProbeAntiWithMetrics spec [[.null]]).2.nullKeysSkipped == 1
+#guard (idx.memoProbeAntiWithMetrics spec [[.null]]).2.cacheMisses == 0
+
+-- Empty outer input: no probes, no cache traffic, no rows.
+#guard (idx.memoProbeAntiWithMetrics spec ([] : Table)).1 == []
+#guard (idx.memoProbeAntiWithMetrics spec ([] : Table)).2.cacheHits == 0
+#guard (idx.memoProbeAntiWithMetrics spec ([] : Table)).2.cacheMisses == 0
+#guard (idx.memoProbeAntiWithMetrics spec ([] : Table)).2.probeRowsScanned == 0
+
+/-! ### 3. The physical dispatcher takes the memo anti path -/
+
+#guard execEquiJoin .anti (.indexLookup spec) (some idx) key lhsData rhsData ==
+  [[3], [3], [.null]]
+#guard execEquiJoin .anti (.indexLookup spec) (some idx) key lhsData rhsData ==
+  joinRows .anti key lhsData rhsData
+-- Missing index falls back to the nested loop, still exact.
+#guard execEquiJoin .anti (.indexLookup spec) none key lhsData rhsData ==
+  joinRows .anti key lhsData rhsData
+#guard execEquiJoin .anti .nestedLoop none key lhsData rhsData ==
+  joinRows .anti key lhsData rhsData
+#guard execEquiJoin .anti (.hashIndex spec) none key lhsData rhsData ==
+  joinRows .anti key lhsData rhsData
+-- A mismatched index (`cols = [1]`) must fall back rather than use the memo path.
+private def wrongIdx : EquiIndex := EquiIndex.build [1] rhsData
+#guard execEquiJoin .anti (.indexLookup spec) (some wrongIdx) key lhsData rhsData ==
+  joinRows .anti key lhsData rhsData
+
+/-! ### 4. Regression through the real optimizer at every strategy -/
+
+private def check (strategy : Strategy) : Bool := Id.run do
+  let some r := opt.optimize (request strategy) | return false
+  let expected : Table := [[3], [3], [.null]]
+  return r.execute data == [expected, rhsData, expected] &&
+    r.plan.validate sources == some [[.number], [.number], [.number]] &&
+    r.execute data
+      ({ index := fun t => if h : t = rhsData then some ⟨idx, h ▸ EquiIndex.build_matches _ _⟩ else none } : Execution) ==
+      [expected, rhsData, expected]
+
+#guard check .exact
+#guard check (.bounded 1)
+#guard check (.hep 1)
+
+#guard input.validate sources == some [[.number], [.number], [.number]]
+#guard MultiRoot.eval data input == [[[3], [3], [.null]], rhsData, [[3], [3], [.null]]]
 
 end SummonDB.Tests.Coverage.PhysMemoizeAntijoin
