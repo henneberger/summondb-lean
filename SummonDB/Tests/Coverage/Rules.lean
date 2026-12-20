@@ -55,7 +55,7 @@ private def extraCases : List (String × Witness × String) :=
      "Left correlate over a singleton")]
 
 private def scheduledCases : List (String × String × String) :=
-  subqueryTopics ++ analyticalTopics ++ [("expr.cse", "expr.cse", "Compute repeated expressions once and restore output positions"),
+  orderingTopics ++ subqueryTopics ++ analyticalTopics ++ [("expr.cse", "expr.cse", "Compute repeated expressions once and restore output positions"),
    ("pred.pushdown-window", "pred.pushdown-window", "Filter on partition keys"),
    ("phys.distribution", "physical.exchange", "Remove redundant nested exchanges"),
    ("pred.pushdown-agg", "pred.pushdown-agg", "HAVING on computed grouping key"),

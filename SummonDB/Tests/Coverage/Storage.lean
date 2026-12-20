@@ -194,8 +194,82 @@ private def sharedCond : Pred := .notDistinct (.col 0) (.col 1)
 #guard exercise (.aggregate (byCode true) 0) viaDict
 #guard exercise (.aggregate (byCode false) 0) viaDict
 
+private def prefixPart (a : Nat) : Partition :=
+  let entries : Table := [[.num a,2],[.num a,3],[.num a,3]]
+  {summary := Segment.ofRows entries [0]
+   valid := Segment.ofRows_valid _ _
+   groups := [Segment.ofRows entries [1]]
+   grouped := rfl
+   certified := by simp [Segment.ofRows_valid]
+   suffixIndex := some ⟨_, Physical.EquiIndex.build_matches [1] entries⟩}
+
+private def prefixes := [prefixPart 1, prefixPart 5]
+private def prefixRows := prefixes.flatMap (·.summary.rows)
+private def viaPrefix : Execution where
+  encoded t := if h : prefixRows = t then some (.partitions prefixes h) else none
+private def suffixEq : Pred := .eq (.col 1) (.lit 3)
+private def composite : Pred :=
+  .or (.and (.eq (.col 0) (.lit 1)) suffixEq)
+      (.and five (.eq (.col 1) (.lit 2)))
+#guard (prefixPart 1).probe suffixEq |>.isSome
+#guard (prefixPart 1).scan composite == [[1,3],[1,3]]
+#guard (prefixPart 5).scan composite == [[5,2]]
+#guard decideSegment (prefixPart 1).summary pairPred == .skip
+#guard exercise (.filter suffixEq 0) viaPrefix prefixRows [] [.number,.number]
+#guard exercise (.filter composite 0) viaPrefix prefixRows ["scalar.normalize"] [.number,.number]
+#guard exercise (.filter pairPred 0) viaPrefix prefixRows ["access.prewhere-split"] [.number,.number]
+
+private def textRows : Table := [[.text "uk"], [.text "us"], [.text "uk"], [.null]]
+private def textCodes : DictColumn :=
+  ⟨⟨[.text "us", .text "uk"]⟩, [some 1, some 0, some 1, none]⟩
+private def viaText : Execution where
+  encoded t := if h : textRows = t then
+    some (.dictionary textCodes ((DictColumn.checkCodes_iff _).mp (by decide)) h)
+    else none
+#guard exercise (.join .inner sharedCond 0 0) viaText textRows [] [.scalar .text]
+#guard exercise (.aggregate (byCode true) 0) viaText textRows [] [.scalar .text]
+#guard (dictGroup viaText.encoded (byCode true) textRows).map (·.val) ==
+    some [[.text "uk",2],[.text "us",1],[.null,1]]
+#guard (projectCodes viaDict.encoded [.add (.col 0) (.lit 1)] rows).map (·.val) ==
+    some [[2],[6],[6],[.null]]
+#guard exercise (.project [.add (.col 0) (.lit 1)] 0) viaDict
+
+private def checkSharedCodec (rightCodes : DictColumn) (hv : rightCodes.ValidCodes)
+    (expectHit : Bool) : Bool := Id.run do
+  let right := unaryRows rightCodes.decodeAll
+  let backend : Execution :=
+    {encoded := fun t => if h : right = t then some (.dictionary rightCodes hv h)
+      else viaText.encoded t}
+  let m : MultiRoot := ⟨[.join .inner sharedCond 0 1, .scan "l", .scan "r"], [0,1,0,2]⟩
+  let data : DB := fun name => if name == "l" then textRows else right
+  let opt : Optimizer := {stats := {rows := fun _ => 4, selectivity := fun _ => 1000}}
+  let req : OptimizationRequest := {plan := m, sources := fun _ => some [.scalar .text], strategy := .bounded 2}
+  let some r := opt.optimize req | return false
+  return r.plan == m && (sharedJoin backend.encoded textRows right).isSome == expectHit &&
+    r.execute data backend == m.eval data && r.execute data {} == m.eval data
+
+#guard checkSharedCodec ⟨textCodes.codec, [none, some 1, some 0]⟩
+  ((DictColumn.checkCodes_iff _).mp (by decide)) true
+#guard checkSharedCodec ⟨⟨[.text "uk", .text "us"]⟩, [none, some 0, some 1]⟩
+  ((DictColumn.checkCodes_iff _).mp (by decide)) false
+
 def storageTopics : List (String × String) :=
   [("access.bitmap", "Compose certified predicate masks with AND and OR while preserving positions"),
+   ("access.index-scan", "Select verified point lookups for matching index keys and scan on mismatches"),
+   ("access.index-only", "Return ordered covering buckets directly for residual-free equality probes"),
+   ("access.partial-index", "Probe a filtered index when its condition matches the leading query conjunct"),
+   ("access.partition-prune", "Skip partitions using certified whole-partition bounds before subgroup evaluation"),
+   ("access.composite-literal-probes", "Probe disjoint composite literal pairs by resolving the leading key per partition"),
+   ("access.skip-scan", "Probe the non-leading suffix in each indexed prefix partition"),
+   ("col.shard-segment-prune", "Apply shard summaries before touching subordinate segment groups"),
+   ("col.cluster-group-prune", "Prune groups and accept all matches under residual partition predicates"),
+   ("col.sort-key-prefix", "Restrict prefix-clustered partitions by leading equality before suffix lookup"),
+   ("col.global-dict", "Share a verified unary dictionary across two scans and reject mismatched codebooks"),
+   ("col.dict-join", "Join on integer codes for null-safe unary equality and decode matched pairs"),
+   ("col.virtual-column-pushdown", "Compute unary projected arithmetic expressions once per dictionary entry"),
+   ("col.inverted-index-distinct", "Deduplicate dictionary codes in encounter order and decode only distinct keys"),
+   ("col.array-dict-grouper", "Accumulate group counts in a direct-address array with a separate NULL slot"),
+   ("col.term-dict-facet-pushdown", "Compute text term counts on dictionary codes while preserving first occurrence"),
    ("access.icp", "Evaluate arithmetic predicates in columnar batches before gathering projected values"),
    ("access.tid-scan", "Gather exact predicate matches by stable physical row positions in page arrays"),
    ("access.topn-pushdown", "Apply OFFSET and FETCH in a certified storage order before gathering rows"),

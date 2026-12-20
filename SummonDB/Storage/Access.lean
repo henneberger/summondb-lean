@@ -1,3 +1,4 @@
+import SummonDB.Physical.Aggregate.Streaming
 import SummonDB.Storage.Partition
 import SummonDB.Storage.RowIds
 import SummonDB.Storage.Columnar.Capability
@@ -151,7 +152,7 @@ def metadataAggregate (provider : CountsProvider) (spec : Grouping) (rows : Tabl
     match provider rows i with
     | some ss => [[.num ((metaCountNonNull i ss.val).getD 0)]]
     | none => spec.run rows
-  | _ => spec.run rows
+  | _ => Physical.execGrouping .streamAgg spec rows
 
 theorem metadataAggregate_correct (provider : CountsProvider) (spec : Grouping) (rows : Table) :
     metadataAggregate provider spec rows = spec.run rows := by
@@ -169,5 +170,5 @@ theorem metadataAggregate_correct (provider : CountsProvider) (spec : Grouping) 
       simp [Grouping.run, project, AggCall.run, orderRows, test, Pred.eval, Truth.accept,
         Aggregate.eval, count, present, Expr.eval, List.countP_eq_length_filter]
     · rfl
-  · rfl
+  · exact Physical.execGrouping_correct _ _ _
 end SummonDB.Storage

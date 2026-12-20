@@ -1,3 +1,4 @@
+import SummonDB.Tests.Coverage.Joins
 import SummonDB.Tests.Coverage.Feedback
 import SummonDB.Tests.Coverage.Streams
 import SummonDB.Tests.Coverage.Storage
@@ -68,7 +69,7 @@ run_cmd do
 
 def checkedTopics := evidence.map Evidence.topic ++ Integration.ruleCases.map Prod.fst ++
   Integration.planningTopics.map Prod.fst ++ Integration.storageTopics.map Prod.fst ++
-  Integration.streamTopics.map Prod.fst ++ Integration.feedbackTopics.map Prod.fst
+  Integration.joinExecutionTopics.map Prod.fst ++ Integration.streamTopics.map Prod.fst ++ Integration.feedbackTopics.map Prod.fst
 def remainingTopics := topics.filter fun id => !checkedTopics.contains id
 
 #guard checkedTopics.all topics.contains

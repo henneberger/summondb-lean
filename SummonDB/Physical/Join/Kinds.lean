@@ -396,7 +396,7 @@ def memoProbeInnerWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (left : Ta
     Table × MemoProbeMetrics :=
   let rec go (cache : Std.HashMap (List Cell) Table) (acc : Table) (m : MemoProbeMetrics) :
       Table → Table × MemoProbeMetrics
-    | [] => (acc, m)
+    | [] => (acc.reverse, m)
     | a :: as =>
       match extractKey? spec.leftCols a with
       | none =>
@@ -418,14 +418,14 @@ def memoProbeInnerWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (left : Ta
           cacheMisses := m.cacheMisses + if hit then 0 else 1
           rowsEmitted := m.rowsEmitted + out.length
         }
-        go cache' (acc ++ out) m' as
+        go cache' (out.reverse ++ acc) m' as
   go ∅ [] {} left
 
 private theorem memoProbeInner_go_fst (idx : EquiIndex) (spec : EquiJoinSpec)
     (left : Table) (cache : Std.HashMap (List Cell) Table) (acc : Table) (m : MemoProbeMetrics)
     (hCache : ∀ k b, cache.get? k = some b → b = idx.lookup k) :
     (memoProbeInnerWithMetrics.go idx spec cache acc m left).1 =
-      acc ++ idx.probeInner spec left := by
+      acc.reverse ++ idx.probeInner spec left := by
   induction left generalizing cache acc m with
   | nil => simp [memoProbeInnerWithMetrics.go, probeInner, HashIndex.probeInner]
   | cons a as ih =>
@@ -440,7 +440,7 @@ private theorem memoProbeInner_go_fst (idx : EquiIndex) (spec : EquiJoinSpec)
       | some b =>
         have hb : b = idx.lookup k := hCache k b hget
         subst hb
-        rw [ih cache (acc ++ HashIndex.probeBucket spec.residual a (idx.lookup k)) _ hCache]
+        rw [ih cache ((HashIndex.probeBucket spec.residual a (idx.lookup k)).reverse ++ acc) _ hCache]
         simp [probeInner, HashIndex.probeInner, HashIndex.probeRow, hk, EquiIndex.lookup,
           List.append_assoc]
       | none =>
@@ -455,7 +455,7 @@ private theorem memoProbeInner_go_fst (idx : EquiIndex) (spec : EquiJoinSpec)
             simp only [hne, Bool.false_eq_true, ↓reduceIte] at h'
             exact hCache k' b' (by simpa [Std.HashMap.get?_eq_getElem?] using h')
         rw [ih (cache.insert k (idx.lookup k))
-              (acc ++ HashIndex.probeBucket spec.residual a (idx.lookup k)) _ hCache']
+              ((HashIndex.probeBucket spec.residual a (idx.lookup k)).reverse ++ acc) _ hCache']
         simp [probeInner, HashIndex.probeInner, HashIndex.probeRow, hk, EquiIndex.lookup,
           List.append_assoc]
 
@@ -471,11 +471,11 @@ def memoProbeAntiWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (left : Tab
     Table × MemoProbeMetrics :=
   let rec go (cache : Std.HashMap (List Cell) Bool) (acc : Table) (m : MemoProbeMetrics) :
       Table → Table × MemoProbeMetrics
-    | [] => (acc, m)
+    | [] => (acc.reverse, m)
     | a :: as =>
       match extractKey? spec.leftCols a with
       | none =>
-        go cache (acc ++ [a])
+        go cache (a :: acc)
           { m with probeRowsScanned := m.probeRowsScanned + 1,
                    nullKeysSkipped := m.nullKeysSkipped + 1,
                    rowsEmitted := m.rowsEmitted + 1 } as
@@ -495,7 +495,7 @@ def memoProbeAntiWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (left : Tab
             cacheMisses := m.cacheMisses + if hit then 0 else 1
             rowsEmitted := m.rowsEmitted + out.length
           }
-          go cache' (acc ++ out) m' as
+          go cache' (out.reverse ++ acc) m' as
         else
           let matched := (idx.lookup k).any fun b => test spec.residual (a ++ b)
           let out := if matched then [] else [a]
@@ -506,14 +506,14 @@ def memoProbeAntiWithMetrics (idx : EquiIndex) (spec : EquiJoinSpec) (left : Tab
             cacheMisses := m.cacheMisses + 1
             rowsEmitted := m.rowsEmitted + out.length
           }
-          go cache (acc ++ out) m' as
+          go cache (out.reverse ++ acc) m' as
   go ∅ [] {} left
 
 private theorem memoProbeAnti_go_fst (idx : EquiIndex) (spec : EquiJoinSpec)
     (left : Table) (cache : Std.HashMap (List Cell) Bool) (acc : Table) (m : MemoProbeMetrics)
     (hCache : ∀ k v, cache.get? k = some v → v = !(idx.lookup k).isEmpty) :
     (memoProbeAntiWithMetrics.go idx spec cache acc m left).1 =
-      acc ++ idx.probeAnti spec left := by
+      acc.reverse ++ idx.probeAnti spec left := by
   induction left generalizing cache acc m with
   | nil => simp [memoProbeAntiWithMetrics.go, probeAnti, HashIndex.probeAnti]
   | cons a as ih =>
@@ -527,7 +527,7 @@ private theorem memoProbeAnti_go_fst (idx : EquiIndex) (spec : EquiJoinSpec)
     simp only [memoProbeAntiWithMetrics.go]
     cases hk : extractKey? spec.leftCols a with
     | none =>
-      rw [ih cache (acc ++ [a]) _ hCache]
+      rw [ih cache (a :: acc) _ hCache]
       simp [HashIndex.probeSemiRow, hk, List.append_assoc]
     | some k =>
       dsimp only
@@ -651,7 +651,14 @@ theorem selectEquiJoin_le (w : Weights) (caps : JoinCapabilities) (kind : JoinKi
 def execEquiJoin (kind : JoinKind) (algo : PhysicalJoinAlgo)
     (prebuilt : Option EquiIndex := none) (p : Pred) (left right : Table) : Table :=
   match kind with
-  | .inner => execInnerJoin algo prebuilt p left right
+  | .inner =>
+    match algo, prebuilt with
+    | .indexLookup spec, some idx =>
+      if idx.cols == spec.rightCols && left.all (fun a => a.length == spec.leftWidth) &&
+          spec.eligible then
+        (idx.memoProbeInnerWithMetrics spec left).1
+      else nestedLoopInnerJoin p left right
+    | _, _ => execInnerJoin algo prebuilt p left right
   | .semi =>
     match algo with
     | .nestedLoop => joinRows .semi p left right
@@ -664,7 +671,7 @@ def execEquiJoin (kind : JoinKind) (algo : PhysicalJoinAlgo)
       | some idx =>
         if idx.cols == spec.rightCols && left.all (fun a => a.length == spec.leftWidth) &&
             spec.eligible then
-          idx.probeSemi spec left
+          idx.probeSemi spec (idx.domainFilter spec.leftCols left)
         else joinRows .semi p left right
       | none => joinRows .semi p left right
   | .anti =>
@@ -679,7 +686,7 @@ def execEquiJoin (kind : JoinKind) (algo : PhysicalJoinAlgo)
       | some idx =>
         if idx.cols == spec.rightCols && left.all (fun a => a.length == spec.leftWidth) &&
             spec.eligible then
-          idx.probeAnti spec left
+          (idx.memoProbeAntiWithMetrics spec left).1
         else joinRows .anti p left right
       | none => joinRows .anti p left right
   | .left w =>
@@ -708,7 +715,10 @@ theorem execEquiJoin_correct (kind : JoinKind) (width : Nat) (p : Pred) (left ri
       .indexLookup (extractEquiSpec width p)]) :
     execEquiJoin kind algo prebuilt p left right = joinRows kind p left right := by
   cases kind with
-  | inner => exact execInnerJoin_correct width p left right prebuilt hIdx algo ha
+  | inner =>
+    rw [← execInnerJoin_correct width p left right prebuilt hIdx algo ha]
+    cases algo <;> cases prebuilt <;> try rfl
+    simp only [execEquiJoin, execInnerJoin, EquiIndex.memoProbeInnerWithMetrics_fst]
   | right w => rfl
   | full u v => rfl
   | semi =>
@@ -728,8 +738,9 @@ theorem execEquiJoin_correct (kind : JoinKind) (width : Nat) (p : Pred) (left ri
         split
         · next h =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-          exact EquiIndex.probeSemi_extract_eq_joinRows idx width p left right
-            h.1.1 (hIdx idx hPre) h.1.2
+          rw [EquiIndex.probeSemi_extract_eq_joinRows idx width p (idx.domainFilter (extractEquiSpec width p).leftCols left) right
+            h.1.1 (hIdx idx hPre) (fun a ha => h.1.2 a (List.mem_filter.mp ha).1)]
+          exact idx.domainFilter_semi_eq width p left right h.1.1 (hIdx idx hPre) h.1.2
         · rfl
   | anti =>
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
@@ -748,6 +759,7 @@ theorem execEquiJoin_correct (kind : JoinKind) (width : Nat) (p : Pred) (left ri
         split
         · next h =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+          rw [EquiIndex.memoProbeAntiWithMetrics_fst]
           exact EquiIndex.probeAnti_extract_eq_joinRows idx width p left right
             h.1.1 (hIdx idx hPre) h.1.2
         · rfl

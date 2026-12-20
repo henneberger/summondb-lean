@@ -1,3 +1,4 @@
+import SummonDB.Rules.JoinOrder.Strategies
 import SummonDB.Rules.Access.TopFetch
 import SummonDB.Rules.Graph.EdgeBind
 import SummonDB.Rules.Projection.PushExpr
@@ -43,7 +44,7 @@ def standardRules : List Rule :=
     Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
     setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++
     recursionExtendedRules ++ Rules.Graph.graphRules ++ storageRules ++ streamCandidateRules
-    ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule,
+    ++ orderStrategyRules ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule,
       LiteralsTopicRule, SelfTopicRule, ExclusionTopicRule, CountLimitTopicRule,
       InequalityTopicRule, JoinWidthTopicRule, OptionalTopicRule, ConstantAntiTopicRule,
       UnionReuseTopicRule, PushExprTopicRule, EdgeBindTopicRule, TopFetchTopicRule]
