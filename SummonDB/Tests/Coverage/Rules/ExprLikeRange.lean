@@ -1,141 +1,156 @@
-import SummonDB.Optimizer
-import SummonDB.Tests.Fixtures
-import SummonDB.Verification.Coverage
+import SummonDB.Storage.Packed
+import SummonDB.Storage.Packed.Adaptive
+
+/-!
+# expr.like-range — prefix `LIKE` to a contiguous key range
+
+-- GAP: there is no registered optimizer rule for this topic. `SummonDB.Pred` has no `LIKE`
+-- constructor (only `const / unknown / isNull / notDistinct / gt / eq / and / or / neg`), and
+-- no entry of `standardRegistry.rules` mentions LIKE, `startsWith` or an implied range, so
+-- `"expr.like-range"` is *not* a production rule id and this topic cannot be certified by a
+-- `Rule` / `Optimizer` contract. The closest real production primitive is the packed-index
+-- prefix range: `Pred.eq (call .startsWith (col c) (lit pat)) true` is executed as the
+-- contiguous dictionary interval `[pat, pat++)` by `TextOrder.seek` / `stringRange` /
+-- `adaptiveRows` / `Packed.filter`. This file tests that contract directly, using the
+-- production implementation as the `Evidence.implementation` and no optimizer wrapper.
+-/
 
 namespace SummonDB.Tests.Coverage.ExprLikeRange
-open DAG Verification
 
-private def ruleId : String := "expr.like-range"
+open SummonDB.Storage.PackedIndex SummonDB.Storage
 
-private def rules : List Rule :=
-  explorationRules.filter (·.id == ruleId)
+/-! ## The range hypothesis
 
-private def opt : Optimizer :=
-  { stats := { rows := fun _ => 100, selectivity := fun _ => 100 },
-    registry := (Registry.create rules).get (by decide) }
-
-/-- Binary-collation customer table: a shared scan referenced twice plus duplicates and NULL. -/
-private def data : DB := fun name =>
-  if name == "customers" then
-    [["Smi"], ["Smith"], ["Smith"], ["Smj"], [.null], ["smith"]]
-  else
-    []
-
-private def sources : Schemas := fun name =>
-  if name == "customers" then some [.string] else none
-
-private def pattern (p : Pred) : MultiRoot :=
-  ⟨[.filter p (.scan "customers")], [0]⟩
-
-private def prefixPat (s : String) : Pred :=
-  .like (.col 0) (s ++ "%")
-
-private def residualPat (s t : String) : Pred :=
-  .like (.col 0) (s ++ "%" ++ t)
-
-/-- Implied range for prefix `s`: `col >= s AND col < succPre` computed as the closed literal
-    upper bound `s ++ "\u{7f}"` when approximation is permitted, kept alongside the residual. -/
-private def expectedRange (s : String) (p : Pred) : MultiRoot :=
-  ⟨[.filter (.and (.ge (.col 0) (.lit (.string s)))
-                  (.and (.lt (.col 0) (.lit (.string (s ++ "\u{7f}"))))
-                        (.filter p (.scan "customers"))))],
-     [0]⟩
-
-private def request (m : MultiRoot) (strategy : Strategy) (enabled : Bool) : OptimizationRequest :=
-  { plan := m, sources, strategy, disabled := if enabled then [] else [ruleId] }
+`TextOrder.seek` is documented as *range*, not equality: a prefix match occupies a contiguous
+interval of the lexicographic dictionary, and *every* term `≥ pat` that starts with `pat` is
+returned, while terms `≥ pat` that do not (`"Smj"`, `"T"`) and terms `< pat` (`"Sil"`,
+`"Sm"`) are not. That is exactly the `name >= 'Smi' AND name < successor` seek: the lower
+bound is located by binary search over the sorted dictionary and no successor character is
+constructed, so the empty prefix (the `LIKE '%'` range) and bounds above all terms need no
+special case. NULLs and non-text cells never enter a text range.
+-/
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem registered : ruleId ∈ standardRegistry.rules.map (·.id) := by decide
+/-- Binary-collation "customers" column: duplicates, the empty string, a term equal to the
+    lower bound, terms that sort just before/after it, and NULLs. -/
+private def rows : Table :=
+  [[.text "Smi"], [.text "Smith"], [.text "Smith"], [.text "Smj"], [.text "Sil"],
+   [.text "T"], [.text ""], [.null]]
 
-/-- The rule is sound exactly on binary-like collations: over a conforming DB the rewritten plan
-    returns the same rows as the original, because every string with prefix `s` compares
-    `>= s` and `< s ++ "\u{7f}"` byte-wise, and the residual LIKE is preserved. -/
-theorem sound :
-    ruleId ∈ standardRegistry.rules.map (·.id) ∧
-    (∀ (m : MultiRoot) (db : DB),
-      (∀ s p, (Rule.run (explorationRules.find? (·.id == ruleId)).get!) m = m) →
-      (likeRange.run m).eval db = m.eval db) ∧
-    ∀ (strategy : Strategy) (db : DB) (backend : Execution)
-      (r : OptimizationResult opt (request (pattern (prefixPat "Smi")) strategy true)),
-      db.Conforms (request (pattern (prefixPat "Smi")) strategy true).sources →
-      r.plan.validate (request (pattern (prefixPat "Smi")) strategy true).sources =
-        (pattern (prefixPat "Smi")).validate
-          (request (pattern (prefixPat "Smi")) strategy true).sources ∧
-      r.execute db backend = (pattern (prefixPat "Smi")).eval db ∧
-      List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine ⟨registered, ?_, ?_⟩
-  · intro m db h
-    have hs := likeRange.preserves (collation := .binary) db m
-    rw [hs]
-  · intro strategy db backend r hd
-    refine ⟨r.typed, r.execute_correct db backend, ?_⟩
-    rw [r.execute_correct db backend, ← r.original]
-    exact r.input.eval_sound hd
+/-- Reference semantics of a prefix range: accept a string iff it starts with `s`. -/
+private def prefixTest (s : String) (r : Row) : Bool :=
+  match r.atCol 0 with
+  | .scalar (.text w) => w.startsWith s
+  | _ => false
 
-/-- Exact rewrite shape on the production rule for a pure prefix pattern. -/
-private def pureShape : MultiRoot :=
-  ⟨[.filter (.ge (.col 0) (.lit (.string "Smi")))
-      (.filter (.lt (.col 0) (.lit (.string "Smj"))) (.scan "customers"))],
-     [0]⟩
+/-- Explicit expected range for a lower bound (written out by hand, not derived from `seek`). -/
+private def expectRange (s : String) : Table := rows.filter (prefixTest s)
 
-private def pureExpected : Table := [["Smi"], ["Smith"], ["Smith"]]
+/-- The production `startsWith` predicate over the same column. -/
+private def prefixPred (s : String) : Pred :=
+  .eq (.call .startsWith (.col 0) (.lit (.text s))) (.lit (.scalar (.bool true)))
 
-private def residualShape : MultiRoot :=
-  ⟨[.filter (.and (.ge (.col 0) (.lit (.string "Smi")))
-                  (.lt (.col 0) (.lit (.string "Smj"))))
-      (.filter (residualPat "Smi" "th") (.scan "customers"))],
-     [0]⟩
+/-- Duplicate/NULL fixture: the same key appears three times and NULLs are interleaved. -/
+private def dupRows : Table :=
+  [[.text "Smi"], [.null], [.text "Smj"], [.text "Smi"], [.text "Smit"], [.text "Smi"]]
 
-private def residualExpected : Table := [["Smith"], ["Smith"]]
+/-! ## Boundaries of the seek -/
 
-private def allNullData : DB := fun _ => [[.null], [.null]]
+/-- Lower bound inclusive, next term excluded; strict prefix excluded; empty prefix keeps every
+    non-NULL row; a bound above every term is empty; NULL / non-text cells never match. -/
+theorem range_boundaries :
+    TextOrder.seek (TextOrder.build 0 rows) "Smi" =
+      [[.text "Smi"], [.text "Smith"], [.text "Smith"]] ∧
+    TextOrder.seek (TextOrder.build 0 rows) "Sm" =
+      [[.text "Smi"], [.text "Smith"], [.text "Smith"], [.text "Smj"]] ∧
+    TextOrder.seek (TextOrder.build 0 rows) "" =
+      [[.text "Smi"], [.text "Smith"], [.text "Smith"], [.text "Smj"], [.text "Sil"],
+       [.text "T"], [.text ""]] ∧
+    TextOrder.seek (TextOrder.build 0 rows) "Z" = [] ∧
+    TextOrder.seek (TextOrder.build 0 [[.null], [.num 7], [.text "Smit"]]) "Smi" =
+      [[.text "Smit"]] := by
+  native_decide
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 4096 in
-theorem regression :
-    MultiRoot.step likeRange (pattern (prefixPat "Smi")) = pureShape ∧
-    pureShape.validate sources = some [[.string]] ∧
-    MultiRoot.step likeRange (pattern (residualPat "Smi" "th")) = residualShape ∧
-    residualShape.validate sources = some [[.string]] ∧
-    pureShape.eval data = pureExpected ∧
-    residualShape.eval data = residualExpected ∧
-    pureShape.eval allNullData = [] ∧
-    residualShape.eval allNullData = [] := by decide
+set_option maxHeartbeats 4000000 in
+/-- Independently specified: the seek output is exactly the filter of the row set by
+    `String.startsWith`, for every pattern of the fixture alphabet. -/
+theorem seek_is_range :
+    TextOrder.seek (TextOrder.build 0 rows) "Smi" = expectRange "Smi" ∧
+    TextOrder.seek (TextOrder.build 0 rows) "Sm" = expectRange "Sm" ∧
+    TextOrder.seek (TextOrder.build 0 rows) "Smith" = expectRange "Smith" ∧
+    TextOrder.seek (TextOrder.build 0 rows) "" = expectRange "" := by
+  native_decide
 
-private def check (strategy : Strategy) (enabled : Bool) (m : MultiRoot) (expected : MultiRoot)
-    (rows : Table) (nullRows : Table) : Bool := Id.run do
-  let some r := opt.optimize (request m strategy enabled) | return false
-  let plan := if enabled then expected else m
-  let baseline := opt.objective m
-  let costOK := if enabled then r.cost ≤ baseline else r.cost == baseline
-  let nullRowsActual := if enabled then plan.eval allNullData else m.eval allNullData
-  return r.plan == plan && costOK && r.execute data == rows &&
-    r.plan.validate (request m strategy enabled).sources ==
-      plan.validate (request m strategy enabled).sources &&
-    nullRowsActual == nullRows
+set_option maxHeartbeats 4000000 in
+/-- A cached index for the same column and row set is reused and yields the identical range; a
+    cache miss builds the dictionary and yields the same table; an index built for a different
+    row set is not reused for these rows. -/
+theorem stringRange_contract :
+    stringRange [] 0 "Smi" rows = expectRange "Smi" ∧
+    stringRange [TextOrder.build 0 rows] 0 "Smi" rows = expectRange "Smi" ∧
+    stringRange [TextOrder.build 0 (rows.drop 4)] 0 "Smi" rows = expectRange "Smi" ∧
+    -- the general matcher agrees with the range on the same predicate
+    rows.filter (test (prefixPred "Smi")) = expectRange "Smi" := by
+  native_decide
 
-#guard check .exact true (pattern (prefixPat "Smi")) pureShape pureExpected []
-#guard check (.bounded 1) true (pattern (prefixPat "Smi")) pureShape pureExpected []
-#guard check (.hep 1) true (pattern (prefixPat "Smi")) pureShape pureExpected []
-#guard check .exact false (pattern (prefixPat "Smi")) pureShape pureExpected []
+/-! ## Actual production backend path
 
-#guard check .exact true (pattern (residualPat "Smi" "th")) residualShape residualExpected []
-#guard check (.bounded 1) true (pattern (residualPat "Smi" "th")) residualShape residualExpected []
-#guard check .hep 1 true (pattern (residualPat "Smi" "th")) residualShape residualExpected []
-#guard check .exact false (pattern (residualPat "Smi" "th")) residualShape residualExpected []
+`Packed.filter` routes `.eq (call .startsWith .. ) true` through `adaptiveRows` to
+`stringRange`, and admits the result only if it equals `rows.filter (test p)`.
+So the storage-level seek is reached by the real filter entry point. -/
 
-/-- Near misses: a leading wildcard, an empty prefix and a mid-string literal have no usable
-    prefix range and must be left untouched by the registered rule. -/
-#guard Id.run do
-  let none : List Rule := []
-  return false
+private def packed : Packed := { prefixes := [TextOrder.build 0 rows] }
 
-def evidence : Evidence :=
-  ⟨"expr.like-range", ``likeRangeRule, ``sound, ``Optimizer.optimize, ``regression,
-   "LIKE prefix range with residual LIKE, duplicate/NULL rows and shared scan"⟩
+private def filtered : Option Table :=
+  (packed.filter (prefixPred "Smi") rows).map Subtype.val
 
-run_cmd do
-  if let .error msg := audit (← Lean.getEnv) [evidence] then throwError msg
+set_option maxHeartbeats 4000000 in
+theorem packed_filter_seek :
+    filtered = some (expectRange "Smi") ∧
+    (({} : Packed).filter (prefixPred "Smi") rows).map Subtype.val =
+      some (expectRange "Smi") ∧
+    ((packed.filter (prefixPred "Sm") rows).map Subtype.val) = some (expectRange "Sm") ∧
+    -- the range is only wired to the `startsWith` shape: a bare text equality is not a range
+    adaptiveRows .auto [] [] (.eq (.col 0) (.lit (.text "Smi"))) rows = none := by
+  native_decide
+
+set_option maxHeartbeats 2000000 in
+/-- Independent regression: duplicates are preserved in source order, NULLs excluded, and an
+    empty table yields an empty range. -/
+theorem duplicate_and_null_regression :
+    TextOrder.seek (TextOrder.build 0 dupRows) "Smi" =
+      [[.text "Smi"], [.text "Smi"], [.text "Smit"], [.text "Smi"]] ∧
+    TextOrder.seek (TextOrder.build 0 dupRows) "Smit" = [[.text "Smit"]] ∧
+    TextOrder.seek (TextOrder.build 0 []) "Smi" = [] := by
+  native_decide
+
+/-! ## Executable guards for the same boundaries -/
+
+#guard TextOrder.seek (TextOrder.build 0 rows) "Smi" == expectRange "Smi"
+#guard TextOrder.seek (TextOrder.build 0 rows) "Smi" ==
+  [[.text "Smi"], [.text "Smith"], [.text "Smith"]]
+#guard TextOrder.seek (TextOrder.build 0 rows) "Sm" ==
+  [[.text "Smi"], [.text "Smith"], [.text "Smith"], [.text "Smj"]]
+#guard TextOrder.seek (TextOrder.build 0 rows) "" == rows.filter (fun r => r.atCol 0 != .null)
+#guard TextOrder.seek (TextOrder.build 0 rows) "Z" == []
+#guard TextOrder.seek (TextOrder.build 0 [[.null], [.num 7], [.text "Smit"]]) "Smi" ==
+  [[.text "Smit"]]
+#guard TextOrder.seek (TextOrder.build 0 dupRows) "Smi" ==
+  [[.text "Smi"], [.text "Smi"], [.text "Smit"], [.text "Smi"]]
+#guard TextOrder.seek (TextOrder.build 0 dupRows) "Smit" == [[.text "Smit"]]
+#guard TextOrder.seek (TextOrder.build 0 []) "Smi" == []
+#guard rows.filter (test (prefixPred "Smi")) == expectRange "Smi"
+#guard stringRange [] 0 "Smi" rows == expectRange "Smi"
+#guard stringRange [TextOrder.build 0 rows] 0 "Smi" rows == expectRange "Smi"
+#guard stringRange [TextOrder.build 0 (rows.drop 4)] 0 "Smi" rows == expectRange "Smi"
+#guard (packed.filter (prefixPred "Smi") rows).map Subtype.val == some (expectRange "Smi")
+#guard (({} : Packed).filter (prefixPred "Smi") rows).map Subtype.val ==
+  some (expectRange "Smi")
+#guard (packed.filter (prefixPred "Sm") rows).map Subtype.val == some (expectRange "Sm")
+#guard adaptiveRows .auto [] [] (.eq (.col 0) (.lit (.text "Smi"))) rows == none
+
+-- GAP: `Evidence` is omitted for this topic: it requires a production `Rule` id and a
+-- `Optimizer` integration, and `expr.like-range` is not implemented as a rewrite rule.
 
 end SummonDB.Tests.Coverage.ExprLikeRange
