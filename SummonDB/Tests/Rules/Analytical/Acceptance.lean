@@ -407,13 +407,13 @@ private def analyticalCandidateRules : List Rule :=
 private def analyticalRegistry : Registry :=
   (Registry.create analyticalCandidateRules).get (by decide)
 
-private def analyticalSources : Schemas := fun
+def analyticalSources : Schemas := fun
   | "left" => some [.number, .scalar .text]
   | "right" => some [.number, .scalar .text]
   | "nums" => some [.number]
   | _ => none
 
-private def analyticalDB : DB := fun
+def analyticalDB : DB := fun
   | "left" =>
       [ [10, .text "a"]
       , [20, .text "a"]
@@ -513,7 +513,7 @@ private def winMergeWitness : Graph :=
   , .window { partitionBy := [], order := [], functions := [.aggregate { fn := .sum (.col 0) } (.rows none none)] } 0
   , .scan "left" ]
 
-private def candidateWitnesses : List (String × Graph) :=
+def candidateWitnesses : List (String × Graph) :=
   [ ("aggregate.call-simplify", aggCallWitness)
   , ("aggregate.reuse", aggReuseWitness)
   , ("aggregate.const-keys", aggConstKeyWitness)

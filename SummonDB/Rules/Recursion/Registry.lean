@@ -15,7 +15,7 @@ def recursionRules : List Rule :=
 /-- Extended certified recursion rules for Coordinator 00 integration. -/
 def recursionExtendedRules : List Rule :=
   [.ofExpansion ⟨"recursive.empty-seed", "recursion", cleanupPhases, 29,
-     fun | .repeatUnion .. => true | _ => false⟩ Rules.Recursion.emptySeedRule,
+     fun | .repeatUnion spec .. => spec.limit != 0 | _ => false⟩ Rules.Recursion.emptySeedRule,
    .ofExpansion ⟨"recursive.unroll-one", "recursion", [.explore], 32,
      fun | .repeatUnion spec .. => spec.limit == 1 | _ => false⟩ Rules.Recursion.unrollOneRule,
    .ofExpansion ⟨"recursive.pred-pushdown", "recursion", [.normalize, .explore], 33,

@@ -40,11 +40,11 @@ private theorem repeatUnion_schema_eq_seed (sources : Schemas) (get : Nat → Op
 
 /-! ## 1. Empty-Seed Recursion Elimination -/
 
-/-- Bypass `repeatUnion spec i j` directly to `i` whenever `i` is provably empty. -/
+/-- Bypass `repeatUnion spec i j` directly to `i` for nonzero limits when `i` is provably empty. -/
 def emptySeedRule : Expansion where
   apply g n := match n with
-    | .repeatUnion _ i _ =>
-      if (DAG.read (tabulate cardBounds.derive g) i).isEmpty then .bypass i
+    | .repeatUnion spec i _ =>
+      if spec.limit != 0 && (DAG.read (tabulate cardBounds.derive g) i).isEmpty then .bypass i
       else .keep n
     | _ => .keep n
   sound := by
@@ -54,7 +54,8 @@ def emptySeedRule : Expansion where
       dsimp only
       split
       · next hempty =>
-        have hnil := CardBound.eq_nil_of_isEmpty hempty (cardBounds.correct db trivial g i)
+        simp only [Bool.and_eq_true] at hempty
+        have hnil := CardBound.eq_nil_of_isEmpty hempty.2 (cardBounds.correct db trivial g i)
         simp only [Replacement.result, Replacement.bypass, List.nil_append, Node.exec,
           Iteration.run, hnil, iterateRows_nil_seed]
       · rfl

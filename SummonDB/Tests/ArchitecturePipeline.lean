@@ -1,8 +1,11 @@
+import SummonDB.Tests.Integration.Analytical
+import SummonDB.Tests.Integration.Recursive
+import SummonDB.Tests.Integration.Relational
 import SummonDB.Verification.Alternatives
 import SummonDB.Tests.Fixtures
 
 namespace SummonDB.Tests.ArchitecturePipeline
-open DAG Optimizer Verification
+open DAG Optimizer Verification Integration
 
 private def opt : Optimizer := {stats := {rows := fun _ => 100, selectivity := fun _ => 1000}}
 private def sources : Schemas := fun _ => some [.number]
@@ -68,14 +71,12 @@ private def witnesses : List (String × Graph) :=
    ("setop.factor-union", [.union true 0 1, .project [double] 1, .project [double] 1,
      .scan "items", .scan "right"])]
 
-private def exercises (r : DAG.Rule) : Bool := Id.run do
-  let some (_, g) := witnesses.find? (·.1 == r.id) | return false
-  let some p := CertifiedPlan.check sources (.single g) | return false
-  return (r.offer p.val).any fun a => a.output.dag != p.val.dag &&
-    a.output.dag.eval db == p.val.dag.eval db
+private def allWitnesses : List Witness :=
+  (witnesses.map fun (id, graph) => ({id, graph} : Witness)) ++ relational ++ analytical ++ recursiveCases
 
-#guard witnesses.length == standardRegistry.rules.length
-#guard standardRegistry.rules.all exercises
+#guard allWitnesses.length == standardRegistry.rules.length
+#guard standardRegistry.rules.all fun r => allWitnesses.any (·.id == r.id)
+#guard (witnesses.map fun (id, graph) => Witness.mk id graph sources db [0]).all checkWitness
 
 #guard Id.run do
   let m : MultiRoot := ⟨counted, [0,1,0]⟩

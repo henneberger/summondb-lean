@@ -261,7 +261,7 @@ def anchorEdgeSpecializeRule : Expansion where
                 change spec.run (DAG.read (tables db g) i)
                     ((DAG.read (tables db g) j).filter (test pAnchor)) =
                   spec.run (DAG.read (tables db g) i) (DAG.read (tables db g) j)
-                rw [iteration_run_one_eq_union spec hlim, iteration_run_one_eq_union spec hlim]
+                rw [Recursion.Iteration.run_one spec hlim, Recursion.Iteration.run_one spec hlim]
                 congr 2
                 congr 1
                 exact joinRows_inner_anchor_filter spec.condition pAnchor

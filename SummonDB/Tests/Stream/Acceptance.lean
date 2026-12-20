@@ -379,10 +379,10 @@ private def joinMeas : TraceMeasurement := measureJoinTrace pEq01 joinL0 joinR0 
 
 /-! ## Certified `streamCandidateRules` DAG Rewrite Witnesses (Positive, Negative, Diamond) -/
 
-private def streamSources : Schemas := fun _ => some [.number]
-private def streamDB : DB := fun _ => [[1], [5], [8], [.null]]
+def streamSources : Schemas := fun _ => some [.number]
+def streamDB : DB := fun _ => [[1], [5], [8], [.null]]
 
-private def streamWitnesses : List (String × DAG.Graph) :=
+def streamWitnesses : List (String × DAG.Graph) :=
   [ ("stream.filter-fuse",
       [.filter (.gt (.lit 10) (.col 0)) 0, .filter (.gt (.col 0) (.lit 2)) 0, .scan "items"])
   , ("stream.calc-fuse",

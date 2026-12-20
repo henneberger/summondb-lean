@@ -19,8 +19,8 @@ def duplicate : Graph := [.union true 0 1, .scan "items", .scan "items"]
 #guard !valid [.filter (.const true) 0]
 #guard eval db single == [[8],[8],[10]]
 #guard score single == 800
-#guard score (choose score single) == 640
-#guard score (choose score single (perNode (.single single)) (some 1)) == 640
+#guard score (choose score single) == 440
+#guard score (choose score single (perNode (.single single)) (some 1)) == 440
 #guard choose score single DAG.schedule (some 0) == single
 #guard eval db diamond == [[8],[8],[10],[2],[8],[8],[10]]
 #guard eval db (step DAG.pushDown diamond) == eval db diamond
@@ -38,14 +38,14 @@ def duplicate : Graph := [.union true 0 1, .scan "items", .scan "items"]
 -- A repeated idempotent rewrite has only two distinct final states.
 def repeated := List.replicate 24 (MultiRoot.step pushDown)
 #guard (DP.states id repeated [.single q]).length == 2
-#guard choose score q schedule == pushed
-#guard choose score q schedule (some 1) == pushed
+#guard choose score q schedule == normalizedPush
+#guard choose score q schedule (some 1) == normalizedPush
 
 def selective : Pred := .gt (.col 0) (.lit 4)
 def expensive : Pred := .gt double (.lit 0)
 def chain : Graph := [.filter selective 0, .filter expensive 0, .scan "items"]
 def selectCost := DAG.cost { s with selectivity := fun p => if p = selective then 1000 else 9000 } {}
-#guard choose selectCost chain == [.filter expensive 0, .filter selective 1, .values [] [], .scan "items"]
+#guard choose selectCost chain == [.filter selective 2, .values [] [], .values [] [], .scan "items"]
 #guard eval db (step swapFilters (.union true 0 1 :: chain)) == [[5],[1],[4],[4],[5]]
 #guard selectCost (choose selectCost chain) == selectCost (perfect (selectCost ∘ MultiRoot.graph) schedule (.single chain)).first
 
@@ -53,8 +53,8 @@ def opt : Optimizer := { stats := s }
 def measures : List Aggregate := [.count, .sum (.col 0), .avg (.col 0)]
 def shared : Graph := [.union true 0 0, .scan "items"]
 
-#guard selectedGraph opt q == pushed
-#guard selectedGraph opt q (some 1) == pushed
+#guard selectedGraph opt q == normalizedPush
+#guard selectedGraph opt q (some 1) == normalizedPush
 #guard opt.objective (.single shared) == score shared
 #guard Cost.weightedScore .allNodes opt.stats opt.weights opt.sizing opt.prices measures shared == 1301
 #guard aggregateNumbers opt measures shared db == [some 8, some 28, some (7/2)]

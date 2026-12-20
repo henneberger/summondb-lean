@@ -7,8 +7,6 @@ namespace SummonDB.DAG
 def storageRules : List Rule :=
   [.ofExpansion ⟨"storage.prewhere-order", "storage", [.explore], 52,
      fun | .filter (.and _ _) _ => true | _ => false⟩ prewhereOrderRule,
-   .ofExpansion ⟨"storage.late-mat-calc", "storage", [.explore], 53,
-     fun | .project _ _ => true | _ => false⟩ lateMatCalcFuseRule,
    .ofExpansion ⟨"storage.calc-prewhere-order", "storage", [.explore], 54,
      fun | .calc (.and _ _) _ _ => true | _ => false⟩ calcPrewhereOrderRule]
 

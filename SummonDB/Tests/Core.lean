@@ -11,9 +11,9 @@ open DAG
 #guard step pushDown q == pushed
 #guard bounded ((costAt 1000) ∘ MultiRoot.graph) [pushDown] (.single q) 0 == .single q
 #guard bounded ((costAt 1000) ∘ MultiRoot.graph) [pushDown] (.single q) 1 == .single pushed
-#guard perfect ((costAt 1000) ∘ MultiRoot.graph) schedule (.single q) == .single pushed
-#guard perfect ((costAt 9000) ∘ MultiRoot.graph) schedule (.single q) == .single q
-#guard hep schedule (.single q) 2 == .single pushed
+#guard perfect ((costAt 1000) ∘ MultiRoot.graph) schedule (.single q) == .single normalizedPush
+#guard perfect ((costAt 9000) ∘ MultiRoot.graph) schedule (.single q) == .single normalizedPush
+#guard hep schedule (.single q) 2 == .single normalizedPush
 #guard count (eval db q) == 3
 #guard avg (.col 0) (eval db q) == some (26 / 3)
 #guard avg (.col 0) [] == none

@@ -1,3 +1,4 @@
+import SummonDB.Rules.Join.Existence
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Predicate.Normalize
 import SummonDB.Rules.Predicate.TypedEmpty
@@ -23,7 +24,11 @@ def explorationRules : List Rule :=
   [.ofPass ⟨"filter.swap", "predicate", [.explore], 10,
      fun | .filter .. => true | _ => false⟩ (fun _ => swapFilters),
    .ofExpansion ⟨"filter.push", "predicate", [.explore], 20,
-     fun | .filter .. => true | _ => false⟩ pushDownRule]
+     fun | .filter .. => true | _ => false⟩ pushDownRule,
+   .ofExpansion ⟨"pred.pushdown-join", "predicate", [.explore], 21,
+     fun | .filter .. => true | _ => false⟩ filterThroughExistence.expand,
+   .ofExpansion ⟨"pred.pushdown-cte", "predicate", [.explore], 22,
+     fun | .filter .. => true | _ => false⟩ filterThroughSpool.expand]
 
 /-- Family registry fragment for Wave 08 scalar, non-null, and projection rules
     (prepared for coordinator 00 to enable together without altering existing registered lists). -/

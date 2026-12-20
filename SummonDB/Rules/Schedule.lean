@@ -1,3 +1,12 @@
+import SummonDB.Rules.Access.Registry
+import SummonDB.Rules.Decorrelation.Registry
+import SummonDB.Rules.Graph.Registry
+import SummonDB.Rules.Physical.Registry
+import SummonDB.Rules.SetOperation.Registry
+import SummonDB.Rules.Storage.Registry
+import SummonDB.Rules.Stream.Registry
+import SummonDB.Rules.Window.Registry
+import SummonDB.Rules.Join.CandidateRegistry
 import SummonDB.Rewrite.Scheduling.HEP
 import SummonDB.Rules.Predicate.Registry
 import SummonDB.Rules.Aggregate.Registry
@@ -11,8 +20,13 @@ namespace SummonDB.DAG
 
 def standardRules : List Rule :=
   normalizationRules ++ aggregateRules ++ joinRules ++ sortRules ++ recursionRules ++
-    filterRules ++ sharingRules ++ explorationRules ++ [factorUnionAlternative]
+    filterRules ++ sharingRules ++ explorationRules ++ [factorUnionAlternative] ++
+    scalarWave08Rules ++ accessRules ++ joinCandidateRules ++ joinOrderCandidateRules ++
+    Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
+    setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++
+    recursionExtendedRules ++ Rules.Graph.graphRules ++ storageRules ++ streamCandidateRules
 
+set_option maxHeartbeats 2000000 in
 def standardRegistry : Registry :=
   (Registry.create standardRules).get (by decide)
 

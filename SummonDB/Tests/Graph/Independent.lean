@@ -1,3 +1,4 @@
+import SummonDB.Rules.Recursion.Simplify
 import SummonDB.Rules.Graph.Registry
 import SummonDB.Rules.Graph.Metrics
 import SummonDB.Rewrite.Scheduling.HEP
@@ -5,6 +6,7 @@ import SummonDB.Rewrite.Scheduling.HEP
 namespace SummonDB.Tests.Graph.Independent
 open SummonDB
 open SummonDB.DAG
+open SummonDB.Rules.Recursion
 open SummonDB.Rules.Graph
 open SummonDB.Rules.Graph.Reachability
 open SummonDB.Rules.Graph.Pruning
@@ -52,9 +54,9 @@ def advDB : DB
 def reachEq : Pred := .eq (.col 0) (.col 1)
 def labeledReachEq : Pred := .eq (.col 0) (.col 2)
 
-/-! ## Positive Changed-DAG Witnesses for All 7 Rules in `graphRules` -/
+/-! ## Positive Changed-DAG Witnesses for Graph and Recursive Rules -/
 
--- 1. `graph.empty-seed`: provably empty seed eliminates `repeatUnion`.
+-- 1. `recursive.empty-seed`: provably empty seed eliminates `repeatUnion`.
 def wEmptySeed : MultiRoot :=
   .single [.repeatUnion { condition := reachEq, project := [.col 2], all := false, limit := 4 } 0 2,
            .filter (.and (.eq (.col 0) (.lit 1)) (.eq (.col 0) (.lit 2))) 0,
@@ -86,7 +88,7 @@ def wAnchorEdge : MultiRoot :=
            .values nodeSchema [[1]],
            .scan "edges"]
 
--- 5. `graph.unroll-one`: 1-hop `repeatUnion` unrolls to `.union` + `.project` + `.join .inner`.
+-- 5. `recursive.unroll-one`: 1-hop `repeatUnion` unrolls to `.union` + `.project` + `.join .inner`.
 def wUnrollOne : MultiRoot :=
   .single [.repeatUnion { condition := reachEq, project := [.col 2], all := true, limit := 1 } 0 1,
            .scan "dup_seeds",
@@ -108,11 +110,9 @@ def wRedundantLabel : MultiRoot :=
            .scan "seeds"]
 
 def witnesses : List (String × MultiRoot) :=
-  [("graph.empty-seed", wEmptySeed),
-   ("graph.transition-prune", wTransitionPrune),
+  [("graph.transition-prune", wTransitionPrune),
    ("graph.seed-prune", wSeedPrune),
    ("graph.anchor-edge-specialize", wAnchorEdge),
-   ("graph.unroll-one", wUnrollOne),
    ("graph.bfs-depth-reuse", wBfsDepthReuse),
    ("graph.redundant-label-check", wRedundantLabel)]
 
@@ -340,17 +340,17 @@ run_cmd do
       `SummonDB.Rules.Graph.Pruning.iterateRows_go_congr_width,
       `SummonDB.Rules.Graph.Pruning.iteration_run_transition_prune,
       `SummonDB.Rules.Graph.Pruning.transitionPruneRule,
-      `SummonDB.Rules.Graph.Pruning.emptySeedRule,
+      `SummonDB.Rules.Recursion.emptySeedRule,
       `SummonDB.Rules.Graph.Pruning.conjunctsEntail_sound,
       `SummonDB.Rules.Graph.Pruning.eraseDups_filter_comm,
       `SummonDB.Rules.Graph.Pruning.iterateRows_go_filter_seed_prune,
       `SummonDB.Rules.Graph.Pruning.filter_iteration_run_seed_prune,
       `SummonDB.Rules.Graph.Pruning.seedPruneRule,
       `SummonDB.Rules.Graph.Pruning.unguarded_seed_prune_counterexample,
-      `SummonDB.Rules.Graph.BoundedReuse.eraseDups_append,
-      `SummonDB.Rules.Graph.BoundedReuse.eraseDups_flatMap_eraseDups,
-      `SummonDB.Rules.Graph.BoundedReuse.iteration_run_one_eq_union,
-      `SummonDB.Rules.Graph.BoundedReuse.unrollOneRule,
+      `SummonDB.Rules.Recursion.eraseDups_append,
+      `SummonDB.Rules.Recursion.eraseDups_flatMap_eraseDups,
+      `SummonDB.Rules.Recursion.Iteration.run_one,
+      `SummonDB.Rules.Recursion.unrollOneRule,
       `SummonDB.Rules.Graph.BoundedReuse.iteration_run_bfs_depth_reuse,
       `SummonDB.Rules.Graph.BoundedReuse.bfsDepthReuseRule,
       `SummonDB.Rules.Graph.Anchor.deriveAnchorEdgePred_sound,

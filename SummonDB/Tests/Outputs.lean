@@ -29,7 +29,7 @@ private def shared : MultiRoot := ⟨[.scan "items"], [0, 0, 0]⟩
 #guard selected repeated (.bounded 0) == some repeated
 #guard selected repeated (.hep 8) == some shared
 #guard shared.eval db == repeated.eval db
-#guard (opt.optimize {request repeated with disabled := ["materialize.share"]}).map
+#guard (opt.optimize {request repeated with disabled := ["materialize.share", "materialize.equiv-share"]}).map
   (·.plan) == some repeated
 #guard (opt.optimize (request diamond (.bounded 0))).map (·.certificate.complete) == some false
 #guard (opt.optimize (request repeated)).map (·.certificate.complete) == some true

@@ -1,4 +1,5 @@
 import SummonDB.Rewrite.Registry.Core
+import SummonDB.Rules.Join.Existence
 import SummonDB.Rules.Join.OuterToInner
 import SummonDB.Rules.Join.Elimination
 import SummonDB.Rules.Join.UniqueElim
@@ -25,7 +26,9 @@ def joinCandidateRules : List Rule :=
    .ofExpansion ⟨"join.elim-outer-unique", "join", cleanupPhases, 32,
       fun | .project .. => true | _ => false⟩ uniqueJoinElimExpansion,
    .ofExpansion ⟨"join.transitive-filter", "join", [.explore], 22,
-      fun | .join .inner .. => true | _ => false⟩ transitiveFilterExpansion]
+      fun | .join .inner .. => true | _ => false⟩ transitiveFilterExpansion,
+   .ofExpansion ⟨"join.redundant-distinct", "join", [.explore], 33,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ dropExistenceDistinct]
 
 /-- Candidate wave-09 exact join-order exploration rules for Coordinator 00 to enable together. -/
 def joinOrderCandidateRules : List Rule :=

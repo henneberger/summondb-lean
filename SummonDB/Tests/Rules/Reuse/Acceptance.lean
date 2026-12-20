@@ -222,7 +222,7 @@ private def plainGraph : Graph :=
 
 private def pairSchema : Schema := [.number, .number]
 
-private def extSources : Schemas := fun
+def extSources : Schemas := fun
   | "seed" => some numSchema
   | "edges" => some edgeSchema
   | "outer" => some numSchema
@@ -232,7 +232,7 @@ private def extSources : Schemas := fun
   | "versions" => some pairSchema
   | _ => none
 
-private def extDB : DB := fun
+def extDB : DB := fun
   | "seed" => [[1], [2], [2], [.null], [.null]]
   | "edges" => [[1, 2], [2, 3], [3, 1]]
   | "outer" => [[1], [2], [1], [3], [.null]]
@@ -342,7 +342,7 @@ private def tenantSpec : Iteration :=
     all := false,
     limit := 4 }
 
-private def tenantRecFiltered : Graph :=
+def tenantRecFiltered : Graph :=
   [.filter (.eq (.col 0) (.lit 42)) 0,
    .repeatUnion tenantSpec 0 1,
    .values pairSchema [[42, 1], [99, 1], [42, 1]],

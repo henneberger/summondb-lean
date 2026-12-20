@@ -57,6 +57,8 @@ def feedbackJoinReq : OptimizationRequest :=
   { plan := feedbackJoinPlan
     sources := fun n => if n == "left" then some [.number] else some [.number, .number]
     strategy := .exact
+    -- Keep the measured predicate intact so all four policies price the same input.
+    disabled := standardRegistry.rules.map (·.id)
     maxBuildRows := some 8 }
 
 def baseProvider : StatsProvider :=

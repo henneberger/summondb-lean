@@ -399,37 +399,7 @@ def transitionPruneRule : Expansion where
 
 def transitionPrune : Pass := transitionPruneRule.toPass "graph.transition-prune"
 
-/-! ## Rule 2: Empty-Seed Elimination on `repeatUnion` -/
-
-private def emptyBounds := refinedCardProperty predUnsatisfiable predUnsatisfiable_sound
-
-/-- Eliminate a `repeatUnion` (`limit != 0`) whose seed producer is provably empty. -/
-def emptySeedRule : Expansion where
-  apply g n := match n with
-    | .repeatUnion spec i _ =>
-      if spec.limit == 0 then .keep n
-      else
-        let cards := tabulate emptyBounds.derive g
-        if (DAG.read cards i).isEmpty then .bypass i else .keep n
-    | _ => .keep n
-  sound := by
-    intro db g n
-    cases n with
-    | repeatUnion spec i j =>
-      dsimp only
-      split
-      · rfl
-      · split
-        · next _ hempty =>
-          have hnil := CardBound.eq_nil_of_isEmpty hempty (emptyBounds.correct db trivial g i)
-          simp only [Replacement.result, Replacement.bypass, List.nil_append, Node.exec, hnil,
-            Iteration.run, iterateRows_nil_seed]
-        · rfl
-    | _ => rfl
-
-def emptySeed : Pass := emptySeedRule.toPass "graph.empty-seed"
-
-/-! ## Rule 3: Guarded Seed Pruning on `filter pOut (repeatUnion spec i j)` -/
+/-! ## Rule 2: Guarded Seed Pruning on `filter pOut (repeatUnion spec i j)` -/
 
 /-- Exact 3VL syntactic entailment: every conjunct of `target` appears in `premise.conjuncts`. -/
 def conjunctsEntail (premise target : Pred) : Bool :=

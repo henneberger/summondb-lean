@@ -1,4 +1,5 @@
 import SummonDB.Storage.Pruning
+import SummonDB.Tests.Storage.Columnar
 
 namespace SummonDB.Tests.Storage
 
