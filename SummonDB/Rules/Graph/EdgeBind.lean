@@ -100,29 +100,33 @@ theorem predColBound_le_of_colsBelow {w : Nat} {p : Pred}
     simp only [predColsBelow] at h
     simpa [predColBound] using ih h
 
-theorem project_bound_le (es : List Expr) (w : Nat)
-    (h : es.all (exprColsBelow w) = true) :
-    es.foldl (fun acc e => max acc (exprColBound e)) 0 ≤ w := by
-  induction es with
-  | nil => simp
+private theorem foldl_max_le (es : List Expr) (acc w : Nat)
+    (hacc : acc ≤ w) (h : es.all (exprColsBelow w) = true) :
+    es.foldl (fun acc e => max acc (exprColBound e)) acc ≤ w := by
+  induction es generalizing acc with
+  | nil => exact hacc
   | cons e es ih =>
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [List.foldl_cons]
-    exact max_le (exprColBound_le_of_colsBelow h.1) (ih h.2)
+    exact ih (max acc (exprColBound e)) (max_le hacc (exprColBound_le_of_colsBelow h.1)) h.2
+
+theorem project_bound_le (es : List Expr) (w : Nat)
+    (h : es.all (exprColsBelow w) = true) :
+    es.foldl (fun acc e => max acc (exprColBound e)) 0 ≤ w :=
+  foldl_max_le es 0 w (Nat.zero_le w) h
 
 /-- A guard that asks for zero edge columns whenever the condition and projection are
 fully visible in the frontier: the used prefix is then empty. -/
 theorem usedEdgePrefix_zero (w : Nat) (spec : Iteration)
-    (hproj : spec.project.all (exprColsBelow (w + usedEdgePrefix w spec)) = true)
-    (hcond : predColsBelow (w + usedEdgePrefix w spec) spec.condition = true) :
+    (hproj : spec.project.all (exprColsBelow w) = true)
+    (hcond : predColsBelow w spec.condition = true) :
     usedEdgePrefix w spec = 0 := by
   have h1 := predColBound_le_of_colsBelow hcond
-  have h2 := project_bound_le spec.project (w + usedEdgePrefix w spec) hproj
+  have h2 := project_bound_le spec.project w hproj
   have h3 : max (predColBound spec.condition)
-      (spec.project.foldl (fun acc e => max acc (exprColBound e)) 0) ≤
-      w + usedEdgePrefix w spec := max_le h1 h2
-  unfold usedEdgePrefix at h3 ⊢
-  omega
+      (spec.project.foldl (fun acc e => max acc (exprColBound e)) 0) ≤ w := max_le h1 h2
+  unfold usedEdgePrefix
+  exact Nat.sub_eq_zero_of_le h3
 
 theorem expr_eval_append_take (a b : Row) (k : Nat) (e : Expr)
     (he : exprColsBelow (a.length + k) e = true) :
@@ -269,7 +273,7 @@ def edgeBindElideRule : Expansion where
               Property.correct rowWidthProperty db trivial g i w hw
             rw [hlinks]
             exact iteration_run_edge_bind_elide spec w
-              (usedEdgePrefix w spec) hplen hcond hproj hseed rows
+              (usedEdgePrefix w spec) hplen hcond hproj _ rows hseed
           · rfl
       | _ => rfl
     | _ => rfl
