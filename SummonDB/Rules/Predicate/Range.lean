@@ -72,7 +72,7 @@ private theorem list_lex_eq {α : Type} (cmp : α → α → Ordering)
       rw [hab] at h
       rw [heq a b hab, list_lex_eq cmp heq h]
 
-private theorem cell_compare?_swap {x y : Cell} {o : Ordering} (h : x.compare? y = some o) :
+private theorem Cell.compare?_swap_local {x y : Cell} {o : Ordering} (h : x.compare? y = some o) :
     y.compare? x = some o.swap := by
   cases x with
   | array _ | record _ | map _ => simp [compare?] at h
@@ -181,11 +181,11 @@ theorem Cell.sqlGe_iff {x y : Cell} :
   rw [sqlGt_eq_some_false]
   constructor
   · rintro (h | h)
-    · exact Or.inl (cell_compare?_swap h)
-    · exact Or.inr (cell_compare?_swap h)
+    · exact Or.inl (compare?_swap_local h)
+    · exact Or.inr (compare?_swap_local h)
   · rintro (h | h)
-    · exact Or.inl (cell_compare?_swap h)
-    · exact Or.inr (cell_compare?_swap h)
+    · exact Or.inl (compare?_swap_local h)
+    · exact Or.inr (compare?_swap_local h)
 
 /-- Helper: `v1 ≥ v2` check on literal cells (`v1 == v2 || v1.sqlGt v2 == some true`). -/
 def Cell.geLit (v1 v2 : Cell) : Bool :=
