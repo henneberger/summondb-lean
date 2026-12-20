@@ -136,12 +136,6 @@ private theorem expandCols_eval (pairs : List (Nat × Nat)) (r : Row)
       simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hcond
       rw [← hp (a, b) hab]
       exact hcols a hcond.1
-    · next hcond =>
-      simp only [Option.some.injEq] at hsome
-      subst hsome
-      simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hcond
-      rw [hp (a, b) hab]
-      exact hcols b hcond.1
     · cases hsome
 
 private theorem eqClassLoop_eval (pairs : List (Nat × Nat)) (r : Row)
@@ -395,7 +389,7 @@ theorem dedupJoinIneqsLoop_test (n : Nat) (p : Pred) (r : Row) :
     unfold dedupJoinIneqsLoop
     dsimp only
     split
-    · next h => rw [h]
+    · rfl
     · exact (ih (dedupJoinIneqs p)).trans (dedupJoinIneqs_test p r)
 
 /-- Full equivalence-class deduplication preserves predicate acceptance under 3-valued
