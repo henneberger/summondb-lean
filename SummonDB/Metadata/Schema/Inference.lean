@@ -20,6 +20,10 @@ def Expr.type? (s : Schema) : Expr → Option DataType
   | .abs a => do
     guard ((← a.type? s).compatible .number)
     return .number
+  | .call op a b => do
+    let _ ← a.type? s
+    let _ ← b.type? s
+    return op.result
   | .add a b | .mul a b => do
     guard ((← a.type? s).compatible .number && (← b.type? s).compatible .number)
     return .number
@@ -81,6 +85,7 @@ set_option maxHeartbeats 1000000 in
 def Node.schema (sources : Schemas) (get : Nat → Option Schema) : Node → Option Schema
   | .scan name => sources name
   | .values s t => do guard (t.all s.accepts); return s
+  | .tableFunctionScan (.search ..) => some [.number]
   | .tableFunctionScan (.series _ _ step) => do guard (step != 0); return [.number]
   | .project es i => do es.mapM (Expr.type? (← get i))
   | .calc p es i => do

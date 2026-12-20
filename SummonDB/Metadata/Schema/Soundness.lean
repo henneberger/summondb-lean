@@ -108,6 +108,16 @@ theorem Expr.type_sound {s : Schema} {e : Expr} {t : DataType} {r : Row}
     simp only [pure, Option.pure_def, Option.some.injEq] at hret
     subst hret
     exact Cell.arith_accepts_number (· + ·) (a.eval r) (b.eval r)
+  | call op a b =>
+    unfold Expr.type? at he
+    rcases Option.bind_eq_some_iff.mp he with ⟨_, _, he⟩
+    rcases Option.bind_eq_some_iff.mp he with ⟨_, _, he⟩
+    simp only [pure, Option.pure_def, Option.some.injEq] at he
+    subst he
+    simp only [Expr.eval, Builtin.eval, DataType.checked]
+    split
+    · assumption
+    · exact DataType.accepts_null _
   | mul a b =>
     unfold Expr.type? at he
     rcases Option.bind_eq_some_iff.mp he with ⟨ta, _, he⟩
@@ -272,6 +282,10 @@ theorem Node.schema_sound {db : DB} {sources : Schemas}
     exact hall
   | tableFunctionScan fn =>
     cases fn with
+    | search q t =>
+      simp only [Node.schema, Option.some.injEq] at hs
+      subst hs
+      exact TableFunction.run_conforms (.search q t)
     | series start stop step =>
       unfold Node.schema at hs
       obtain ⟨_, hret⟩ := option_guard_bind hs

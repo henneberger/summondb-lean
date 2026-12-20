@@ -152,6 +152,7 @@ def exprSwapSides (wl wr : Nat) : Expr → Expr
   | .col c => if c < wl then .col (wr + c) else if c < wl + wr then .col (c - wl) else .col c
   | .abs x => .abs (exprSwapSides wl wr x)
   | .add a b => .add (exprSwapSides wl wr a) (exprSwapSides wl wr b)
+  | .call builtin a b => .call builtin (exprSwapSides wl wr a) (exprSwapSides wl wr b)
   | .mul a b => .mul (exprSwapSides wl wr a) (exprSwapSides wl wr b)
 
 def predSwapSides (wl wr : Nat) (p : Pred) : Pred :=
@@ -192,6 +193,9 @@ theorem exprSwapSides_eval (a b : Row) :
       rw [List.getElem?_append_left hlt, List.getElem?_append_right hge]
   | .abs x, h => by simp [exprSwapSides, Expr.eval, exprSwapSides_eval a b x h]
   | .add x y, h => by
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp [exprSwapSides, Expr.eval, exprSwapSides_eval a b x h.1, exprSwapSides_eval a b y h.2]
+  | .call builtin x y, h => by
     simp only [exprColsBelow, Bool.and_eq_true] at h
     simp [exprSwapSides, Expr.eval, exprSwapSides_eval a b x h.1, exprSwapSides_eval a b y h.2]
   | .mul x y, h => by

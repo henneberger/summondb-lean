@@ -8,7 +8,7 @@ def exprColsBelow (w : Nat) : Expr → Bool
   | .abs x => exprColsBelow w x
   | .lit _ => true
   | .col i => decide (i < w)
-  | .add a b | .mul a b => exprColsBelow w a && exprColsBelow w b
+  | .add a b | .mul a b | .call _ a b => exprColsBelow w a && exprColsBelow w b
 
 def predColsBelow (w : Nat) : Pred → Bool
   | .const _ | .unknown => true
@@ -26,6 +26,7 @@ def exprShiftCols (w : Nat) : Expr → Expr
   | .lit v => .lit v
   | .col i => .col (w + i)
   | .add a b => .add (exprShiftCols w a) (exprShiftCols w b)
+  | .call builtin a b => .call builtin (exprShiftCols w a) (exprShiftCols w b)
   | .mul a b => .mul (exprShiftCols w a) (exprShiftCols w b)
 
 def predShiftCols (w : Nat) (p : Pred) : Pred :=
@@ -39,6 +40,9 @@ theorem expr_eval_append_left (a b : Row) :
     have hi : i < a.length := of_decide_eq_true h
     simp [Expr.eval, Row.atCol, List.getElem?_append_left hi]
   | .add x y, h => by
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp [Expr.eval, expr_eval_append_left a b x h.1, expr_eval_append_left a b y h.2]
+  | .call builtin x y, h => by
     simp only [exprColsBelow, Bool.and_eq_true] at h
     simp [Expr.eval, expr_eval_append_left a b x h.1, expr_eval_append_left a b y h.2]
   | .mul x y, h => by
@@ -90,6 +94,9 @@ theorem expr_eval_shiftCols_append (a b : Row) :
     simp [exprShiftCols, Expr.eval, Row.atCol,
       List.getElem?_append_right (Nat.le_add_right a.length i)]
   | .add x y => by
+    simp [exprShiftCols, Expr.eval,
+      expr_eval_shiftCols_append a b x, expr_eval_shiftCols_append a b y]
+  | .call builtin x y => by
     simp [exprShiftCols, Expr.eval,
       expr_eval_shiftCols_append a b x, expr_eval_shiftCols_append a b y]
   | .mul x y => by

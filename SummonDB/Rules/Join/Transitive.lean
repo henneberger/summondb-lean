@@ -25,7 +25,7 @@ def exprOnlyCol (c : Nat) : Expr → Bool
   | .lit _ => true
   | .col k => k == c
   | .abs x => exprOnlyCol c x
-  | .add a b | .mul a b => exprOnlyCol c a && exprOnlyCol c b
+  | .add a b | .mul a b | .call _ a b => exprOnlyCol c a && exprOnlyCol c b
 
 def predOnlyCol (c : Nat) : Pred → Bool
   | .const _ | .unknown => true
@@ -39,6 +39,7 @@ def exprReplaceCol (src dst : Nat) : Expr → Expr
   | .col k => if k == src then .col dst else .col k
   | .abs x => .abs (exprReplaceCol src dst x)
   | .add a b => .add (exprReplaceCol src dst a) (exprReplaceCol src dst b)
+  | .call builtin a b => .call builtin (exprReplaceCol src dst a) (exprReplaceCol src dst b)
   | .mul a b => .mul (exprReplaceCol src dst a) (exprReplaceCol src dst b)
 
 def predReplaceCol (src dst : Nat) (p : Pred) : Pred :=
@@ -56,6 +57,9 @@ theorem exprReplaceCol_eval {src dst : Nat} {r₁ r₂ : Row}
   | .abs x, h => by
     simp [exprReplaceCol, Expr.eval, exprReplaceCol_eval heq x h]
   | .add a b, h => by
+    simp only [exprOnlyCol, Bool.and_eq_true] at h
+    simp [exprReplaceCol, Expr.eval, exprReplaceCol_eval heq a h.1, exprReplaceCol_eval heq b h.2]
+  | .call builtin a b, h => by
     simp only [exprOnlyCol, Bool.and_eq_true] at h
     simp [exprReplaceCol, Expr.eval, exprReplaceCol_eval heq a h.1, exprReplaceCol_eval heq b h.2]
   | .mul a b, h => by

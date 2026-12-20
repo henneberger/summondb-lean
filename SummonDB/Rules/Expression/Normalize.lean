@@ -9,7 +9,7 @@ def Expr.isNumericOrNull : Expr → Bool
   | .add _ _ => true
   | .mul _ _ => true
   | .lit v => v == .null || v.number?.isSome
-  | .col _ => false
+  | .col _ | .call .. => false
 
 /-- Whether an expression always evaluates to a non-negative numeric scalar or `Cell.null`. -/
 def Expr.isNonNegNumOrNull : Expr → Bool
@@ -110,7 +110,7 @@ theorem Cell.mul_absolute_self (x : Cell) :
 theorem Expr.isNumericOrNull_spec (r : Row) (e : Expr) (h : e.isNumericOrNull = true) :
     e.eval r = .null ∨ ∃ q, e.eval r = .num q := by
   cases e with
-  | col _ => cases h
+  | col _ | call _ _ _ => cases h
   | abs a =>
     simp only [eval, Cell.absolute]
     cases (a.eval r).number? with
@@ -144,7 +144,7 @@ theorem Expr.isNumericOrNull_spec (r : Row) (e : Expr) (h : e.isNumericOrNull = 
 theorem Expr.isNonNegNumOrNull_spec (r : Row) (e : Expr) (h : e.isNonNegNumOrNull = true) :
     e.eval r = .null ∨ ∃ q, e.eval r = .num q ∧ 0 ≤ q := by
   induction e with
-  | col _ => cases h
+  | col _ | call _ _ _ _ _ => cases h
   | lit v =>
     cases v with
     | scalar a =>

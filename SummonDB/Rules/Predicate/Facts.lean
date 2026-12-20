@@ -15,6 +15,9 @@ theorem Expr.strictIn_null (target e : Expr) (r : Row)
     (hs : e.strictIn target = true) (hn : target.eval r = .null) :
     e.eval r = .null := by
   induction e with
+  | call op a b _ _ =>
+    simp only [strictIn, beq_iff_eq] at hs
+    rw [hs, hn]
   | lit v =>
     simp only [strictIn, beq_iff_eq] at hs
     rw [hs, hn]

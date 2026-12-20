@@ -22,7 +22,9 @@ private def aggWork (call : AggCall) (n : Nat) :=
     (if call.distinct then n else 0)
 
 def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node → Nat
-  | .values _ _ | .tableFunctionScan _ | .exchange _ _ | .tableSpool _ => out * w.emitRow
+  | .tableFunctionScan (.search q t) =>
+    out * w.emitRow + (t.length * (q.residual.work + 1) + Cost.sortWork t.length 1) * w.scalar
+  | .values _ _ | .tableFunctionScan (.series ..) | .exchange _ _ | .tableSpool _ => out * w.emitRow
   | .scan _ => out * w.scan
   | .window spec i =>
     (Cost.sortWork (rows i) spec.order.length + rows i * spec.partitionBy.length +

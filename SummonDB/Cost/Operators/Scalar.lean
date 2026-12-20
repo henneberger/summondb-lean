@@ -5,7 +5,7 @@ namespace SummonDB
 
 def Expr.work : Expr → Nat
   | .abs a => 1 + a.work
-  | .add a b | .mul a b => 1 + a.work + b.work
+  | .add a b | .mul a b | .call _ a b => 1 + a.work + b.work
   | _ => 1
 
 def Pred.work : Pred → Nat

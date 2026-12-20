@@ -1,3 +1,4 @@
+import SummonDB.Stream.Refresh
 import SummonDB.Stream.EventTime
 import SummonDB.Physical.Join.EquiIndex
 import SummonDB.Metadata.Iteration
@@ -91,6 +92,14 @@ def Lookup.build (cols : List Nat) (rows : Table) : Lookup :=
   ⟨rows, .build cols rows, Physical.EquiIndex.build_matches cols rows⟩
 
 structure Maintenance where
+  projection : Option Serving.JoinProjection := none
+  ranking : Option Serving.RankStore := none
+  rolling : Option Serving.Rolling := none
+  firstBy : Option Serving.FirstBy := none
+  grouped : Option Serving.DistinctGroups := none
+  branches : Option Serving.BranchCounts := none
+  parents : Option Serving.Parents := none
+  sharedJoin : Option Serving.Materialized := none
   event : EventTime.Config := {}
   versions : Option Versions := none
   lookup : Option Lookup := none
@@ -192,10 +201,13 @@ def filteredCount (m : Maintenance) (p : Pred) (t : Table) :
   let fallback := fun (_ : Unit) =>
     (⟨.num (m.partialCount (t.filter (test p))), by rw [partialCount_eq]; rfl⟩ :
       {x : Cell // x = (AggCall.mk .count false p []).run t})
+  if let some hit := m.branches.bind (fun s => s.result p t) then hit else
   if let some c := m.commit then
     if hd : c.changes.applicableBool c.base then
       if ht : c.current.toTable = t then
-        ⟨.num ((Delta.aggCount p c.base.entries + Delta.aggCount p c.changes : Int) : ℚ), by
+        ⟨.num (Serving.CountVM.applyBatch (Serving.CountVM.compile p)
+            (Delta.aggCount p c.base.entries) c.changes : ℚ), by
+          rw [Serving.CountVM.applyBatch_eq]
           subst t
           have he := Snapshot.aggCount_incremental_sound p ((Snapshot.applicableBool_iff _ _).mp hd)
           exact congrArg (fun x : Option ℚ => (x.map Cell.num).getD .null) he⟩
@@ -323,9 +335,26 @@ def offer (m : Maintenance) (db : DB) (get : Nat → Table) (n : Node) :
     let c ← m.commit
     guard (name == m.source && c.changes.applicableBool c.base)
     if h : c.sink m.keys = db name then some ⟨_, h⟩ else none
-  | .filter p i => do
-    let cut ← m.event.source
-    cut.select p (get i)
+  | .project es i => m.projection.bind (fun s => s.serve es (get i))
+  | .filter p i =>
+    (m.firstBy.bind (fun s => s.select p (get i))) <|>
+      (m.rolling.bind (fun s => s.select p (get i))) <|>
+      (m.parents.bind (fun s => s.select p (get i))) <|>
+      (m.event.source.bind (fun s => s.select p (get i)))
+  | .calc p es i => do
+    let c ← m.commit
+    if h : c.current.toTable = get i then
+      some ⟨Serving.calcChanges p es c.current.entries, by
+        rw [Serving.calcChanges_eq]
+        change (c.current.toTable.filter (test p)).map (project es) = _
+        rw [h] <;> rfl⟩
+    else none
+  | .correlate kind p none i j => do
+    let s ← m.parents
+    s.correlated kind p (get i) (get j)
+  | .join .semi p i j => do
+    let s ← m.parents
+    s.correlated .semi p (get i) (get j)
   | .sort keys 0 none i => do
     let watermark ← m.event.watermark
     if h : keys = EventTime.timeKeys then
@@ -333,6 +362,8 @@ def offer (m : Maintenance) (db : DB) (get : Nat → Table) (n : Node) :
       some ⟨result.val, by rw [result.property, h]; rfl⟩
     else none
   | .sort (k :: ks) skip (some len) i =>
+    if let some hit := m.ranking.bind (fun s => s.serve (k :: ks) skip len (get i))
+      then some hit else
     if hs : m.schema.sortable (k :: ks) then
       if ha : (get i).all m.schema.accepts then
         some ⟨topKSlice (k :: ks) skip len (get i),
@@ -341,6 +372,7 @@ def offer (m : Maintenance) (db : DB) (get : Nat → Table) (n : Node) :
       else none
     else none
   | .aggregate spec i =>
+    if let some hit := m.grouped.bind (fun s => s.serve spec (get i)) then some hit else
     if let some hit := m.event.aggregate spec (get i) then some hit else
     some ⟨m.aggregate spec (get i), m.aggregate_eq spec (get i)⟩
   | .union false i j =>
@@ -353,6 +385,9 @@ def offer (m : Maintenance) (db : DB) (get : Nat → Table) (n : Node) :
       some ⟨v.lookup spec (get i), v.lookup_eq spec _ _ h.1 h.2⟩
     else none
   | .join .inner p i j =>
+    if let some hit := m.sharedJoin.bind (fun s => s.serve p (get i) (get j)) then some hit else
+    if let some hit := m.parents.bind (fun s => s.fk p (get i) (get j)) then some hit else
+    if let some hit := Serving.indexedRewrite m.schema p (get i) (get j) then some hit else
     if let some hit := m.event.frontier.bind (fun w => EventTime.interval w p (get i) (get j))
       then some hit else
     if let some hit := m.probe p (get i) (get j) then some hit else

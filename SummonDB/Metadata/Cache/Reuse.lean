@@ -29,7 +29,10 @@ theorem Transfer.pair_refRespecting {α β : Type}
       (hq.congr (Prod.snd ∘ get₁) (Prod.snd ∘ get₂) n fun r hr => congrArg Prod.snd (h r hr))
 
 theorem refRespecting_schema (sources : Schemas) : RefRespecting (Node.schema sources) where
-  mapRefs get f n := by cases n <;> rfl
+  mapRefs get f n := by
+    cases n with
+    | tableFunctionScan fn => cases fn <;> rfl
+    | _ => rfl
   congr get₁ get₂ n h := Node.schema_congr sources n get₁ get₂ h
 
 theorem refRespecting_cardBound (bounds : TableBounds) :
@@ -119,6 +122,7 @@ private theorem keysStep_mapRefs (cs : TableConstraints)
     keysStep cs getW getN getK (n.mapRefs f) =
       keysStep cs (getW ∘ f) (getN ∘ f) (getK ∘ f) n := by
   cases n with
+  | tableFunctionScan fn => cases fn <;> rfl
   | union all _ _ => cases all <;> rfl
   | _ => rfl
 
@@ -130,6 +134,7 @@ private theorem keysStep_congr (cs : TableConstraints)
     (hK : ∀ r ∈ n.refs, getK₁ r = getK₂ r) :
     keysStep cs getW₁ getN₁ getK₁ n = keysStep cs getW₂ getN₂ getK₂ n := by
   cases n with
+  | tableFunctionScan fn => cases fn <;> rfl
   | union all _ _ =>
     simp only [Node.refs, List.mem_cons, List.not_mem_nil, or_false,
       forall_eq_or_imp, forall_eq] at hW hN hK

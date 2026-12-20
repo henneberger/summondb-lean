@@ -18,6 +18,7 @@ def exprCols : Expr → List Nat
   | .lit _ => []
   | .col i => [i]
   | .add a b => exprCols a ++ exprCols b
+  | .call builtin a b => exprCols a ++ exprCols b
   | .mul a b => exprCols a ++ exprCols b
 
 /-- Collect all column indices referenced in a projection expression list. -/
@@ -51,6 +52,7 @@ def remapExpr (cols : List Nat) : Expr → Expr
   | .lit v => .lit v
   | .col i => .col ((findColIdx cols i).getD i)
   | .add a b => .add (remapExpr cols a) (remapExpr cols b)
+  | .call builtin a b => .call builtin (remapExpr cols a) (remapExpr cols b)
   | .mul a b => .mul (remapExpr cols a) (remapExpr cols b)
 
 /-- Check whether `cols` is strictly narrower than the schema of table `tbl` in `sources`. -/
@@ -138,6 +140,10 @@ theorem remapExpr_eval (cols : List Nat) (r : Row) (e : Expr)
     have hget : cols[k]? = some i := findColIdx_getElem? cols i k hk
     simp [remapExpr, hk, Expr.eval, Row.atCol, project, narrowExprs, hget]
   | add a b iha ihb =>
+    simp only [remapExpr, Expr.eval]
+    rw [iha fun c hc => h c (by simp [exprCols, hc]),
+        ihb fun c hc => h c (by simp [exprCols, hc])]
+  | call builtin a b iha ihb =>
     simp only [remapExpr, Expr.eval]
     rw [iha fun c hc => h c (by simp [exprCols, hc]),
         ihb fun c hc => h c (by simp [exprCols, hc])]

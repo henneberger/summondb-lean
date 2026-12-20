@@ -8,7 +8,7 @@ def Expr.isConst : Expr → Bool
   | .lit _ => true
   | .col _ => false
   | .abs x => x.isConst
-  | .add a b | .mul a b => a.isConst && b.isConst
+  | .add a b | .mul a b | .call _ a b => a.isConst && b.isConst
 
 theorem Expr.isConst_eval {e : Expr} (h : e.isConst = true) (r₁ r₂ : Row) :
     e.eval r₁ = e.eval r₂ := by
@@ -17,6 +17,9 @@ theorem Expr.isConst_eval {e : Expr} (h : e.isConst = true) (r₁ r₂ : Row) :
   | col _ => cases h
   | abs x ih => simp [Expr.eval, ih h]
   | add a b iha ihb =>
+    simp only [Expr.isConst, Bool.and_eq_true] at h
+    simp [Expr.eval, iha h.1, ihb h.2]
+  | call builtin a b iha ihb =>
     simp only [Expr.isConst, Bool.and_eq_true] at h
     simp [Expr.eval, iha h.1, ihb h.2]
   | mul a b iha ihb =>

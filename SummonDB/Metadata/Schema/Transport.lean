@@ -70,6 +70,17 @@ theorem Expr.type?_substCols {s s' : Schema} {es : List Expr}
         rw [ha, hb] at he
         simp only [Expr.substCols, Expr.type?, iha ha, ihb hb]
         exact he
+  | call builtin a b iha ihb =>
+    simp only [Expr.type?, Option.bind_eq_bind] at he
+    cases ha : a.type? s' with
+    | none => simp [ha] at he
+    | some ta =>
+      cases hb : b.type? s' with
+      | none => simp [ha, hb] at he
+      | some tb =>
+        rw [ha, hb] at he
+        simp only [Expr.substCols, Expr.type?, iha ha, ihb hb]
+        exact he
   | mul a b iha ihb =>
     simp only [Expr.type?, Option.bind_eq_bind] at he
     cases ha : a.type? s' with
@@ -133,6 +144,7 @@ theorem Node.schema_congr (sources : Schemas) (n : Node) (a b : Nat → Option S
     (h : ∀ i ∈ n.refs, a i = b i) :
     n.schema sources a = n.schema sources b := by
   cases n <;> simp [Node.refs] at h <;> simp_all [Node.schema]
+  rename_i fn; cases fn <;> rfl
 
 end DAG
 end SummonDB

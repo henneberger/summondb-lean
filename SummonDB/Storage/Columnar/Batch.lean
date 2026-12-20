@@ -131,6 +131,7 @@ def ColumnarBatch.evalExprAt (b : ColumnarBatch) (rowId : Nat) : Expr → Cell
   | .lit v => v
   | .col i => b.cellAt i rowId
   | .add a c => Cell.arith (· + ·) (b.evalExprAt rowId a) (b.evalExprAt rowId c)
+  | .call op a c => op.eval (b.evalExprAt rowId a) (b.evalExprAt rowId c)
   | .mul a c => Cell.arith (· * ·) (b.evalExprAt rowId a) (b.evalExprAt rowId c)
 
 /-- Direct projection-aware predicate evaluation at `rowId`: reads only columns
@@ -184,6 +185,7 @@ theorem ColumnarBatch.evalExprAt_eq_eval_reconstructRow {b : ColumnarBatch}
     exact (atCol_reconstructRow hw rowId i).symm
   | abs x ih => simp only [evalExprAt, Expr.eval, ih]
   | add a c iha ihc => simp only [evalExprAt, Expr.eval, iha, ihc]
+  | call op a c iha ihc => simp only [evalExprAt, Expr.eval, iha, ihc]
   | mul a c iha ihc => simp only [evalExprAt, Expr.eval, iha, ihc]
 
 theorem ColumnarBatch.evalPredAt_eq_eval_reconstructRow {b : ColumnarBatch}

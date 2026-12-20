@@ -59,7 +59,7 @@ def nonNullStep (cs : TableConstraints) (getW : Nat → Option Nat) (getN : Nat 
     Node → NonNullCols
   | .scan name => cs.nonNull name
   | .values s rows => valuesNonNull s rows
-  | .tableFunctionScan (.series _ _ _) => [0]
+  | .tableFunctionScan _ => [0]
   | .filter p i => (getN i ++ predNonNull p).eraseDups
   | .project es i => projectNonNull (getN i) es
   | .calc p es i => projectNonNull ((getN i ++ predNonNull p).eraseDups) es
@@ -225,6 +225,12 @@ theorem nonNullStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
       · exact bne_iff_ne.mp (List.all_eq_true.mp hc.2.2 r htl)
   | tableFunctionScan fn =>
     cases fn with
+    | search q t =>
+      intro c hc r hr
+      simp only [nonNullStep, List.mem_singleton] at hc; subst hc
+      simp only [Node.exec, TableFunction.run, SearchQuery.asRows, TableFunction.size, List.mem_map] at hr
+      rcases hr with ⟨_, _, rfl⟩
+      simp [Row.atCol, Cell.num, Cell.null]
     | series start stop step =>
       intro c hc r hr
       simp only [nonNullStep, List.mem_singleton] at hc; subst hc

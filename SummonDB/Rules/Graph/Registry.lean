@@ -5,6 +5,8 @@ import SummonDB.Rules.Graph.Pruning
 import SummonDB.Rules.Graph.BoundedReuse
 import SummonDB.Rules.Graph.Anchor
 import SummonDB.Rules.Graph.Patterns
+import SummonDB.Rules.Graph.Planning
+import SummonDB.Rules.Graph.Sparse
 import SummonDB.Rules.Graph.State
 import SummonDB.Rules.Graph.Boundary
 import SummonDB.Rules.Graph.Postings
@@ -90,8 +92,58 @@ def graphRules : List Rule :=
    .ofExpansion ⟨"graph.path-mat-elide", "graph", [.explore], 60,
      fun | .project [.col 0] _ => true | _ => false⟩ State.elidePath,
    .ofExpansion ⟨"rec.late-mat", "recursion", [.explore], 61,
-     fun | .repeatUnion s .. => s.all | _ => false⟩ State.lateMaterialize]
+     fun | .repeatUnion s .. => s.all | _ => false⟩ State.lateMaterialize,
+   .ofExpansion ⟨"rec.invariant-build-side", "recursion", [.explore], 62,
+     fun | .repeatUnion .. => true | _ => false⟩ Frontier.invariantBuild,
+   .ofExpansion ⟨"rec.using-key", "recursion", [.explore], 63,
+     fun | .aggregate .. => true | _ => false⟩ Frontier.usingKey,
+   .ofExpansion ⟨"rec.key-state-join", "recursion", [.explore], 64,
+     fun | .join .inner .. => true | _ => false⟩ Frontier.stateJoin,
+   .ofExpansion ⟨"rec.direction", "recursion", [.explore], 65,
+     fun | .join .semi .. => true | _ => false⟩ Frontier.direction,
+   .ofExpansion ⟨"rec.ordered-queue", "recursion", [.explore], 66,
+     fun | .sort _ 0 (some _) _ => true | _ => false⟩ Frontier.orderedQueue,
+   .ofExpansion ⟨"graph.shortest-path", "graph", [.explore], 67,
+     fun | .aggregate .. => true | _ => false⟩ Frontier.shortest,
+   .ofExpansion ⟨"graph.selective-path-nfa", "graph", [.explore], 68,
+     fun | .repeatUnion .. => true | _ => false⟩ Frontier.selectiveNfa,
+   .ofExpansion ⟨"graph.anonymous-chain-fuse", "graph", [.explore], 69,
+     fun | .project [.col 0, .col 3] _ => true | _ => false⟩ Sparse.anonymous,
+   .ofExpansion ⟨"graph.matrix-traverse", "graph", [.explore], 70,
+     fun | .project [.col 0, .col 3] _ => true | _ => false⟩ Sparse.reassociate,
+   .ofExpansion ⟨"graph.delta-mxm", "graph", [.explore], 71,
+     fun | .project [.col 0, .col 3] _ => true | _ => false⟩ Sparse.deltaProduct,
+   .ofExpansion ⟨"graph.triadic", "graph", [.explore], 72,
+     fun | .join .semi .. | .join .anti .. => true | _ => false⟩ Sparse.triangle,
+   .ofExpansion ⟨"graph.undirected-union", "graph", [.explore], 73,
+     fun | .repeatUnion .. => true | _ => false⟩ Sparse.undirected,
+   .ofExpansion ⟨"graph.split-trail", "graph", [.explore], 74,
+     fun | .repeatUnion .. => true | _ => false⟩ Sparse.splitTrail,
+   .ofExpansion ⟨"graph.rel-uniqueness", "graph", [.explore], 75,
+     fun | .join .inner (.and ..) .. => true | _ => false⟩ Sparse.uniqueRel,
+   .ofExpansion ⟨"graph.into-vs-all-heuristic", "graph", [.explore], 76,
+     fun | .project [.col 0, .col 1] _ => true | _ => false⟩ Sparse.chooseInto,
+   .ofExpansion ⟨"graph.ordered", "graph", [.explore], 77,
+     fun | .sort .. => true | _ => false⟩ Sparse.ordered,
+   .ofExpansion ⟨"graph.shortest-fixed-length", "graph", [.explore], 78,
+     fun | .aggregate .. => true | _ => false⟩ Sparse.shortestFixed,
+   .ofExpansion ⟨"graph.collect-distinct", "graph", [.explore], 79,
+     fun | .union false .. => true | _ => false⟩ Sparse.distinctCollection,
+   .ofExpansion ⟨"graph.label-infer", "graph", [.explore], 80,
+     fun | .join .inner .. => true | _ => false⟩ Planning.labelInfer,
+   .ofExpansion ⟨"graph.label-scan-join", "graph", [.explore], 81,
+     fun | .correlate .semi .. => true | _ => false⟩ Planning.labelScan,
+   .ofExpansion ⟨"graph.varlen-anchor-promotion", "graph", [.explore], 82,
+     fun | .join .semi .. => true | _ => false⟩ Planning.promote,
+   .ofExpansion ⟨"graph.eager", "graph", [.explore], 83,
+     fun | .tableModify .. => true | _ => false⟩ Planning.skipBarrier,
+   .ofExpansion ⟨"graph.merge-specialize", "graph", [.explore], 84,
+     fun | .tableModify _ .insert _ => true | _ => false⟩ Planning.mergeOne,
+   .ofExpansion ⟨"graph.tx-batching", "graph", [.explore], 85,
+     fun | .union true .. => true | _ => false⟩ Planning.batchInsert]
 
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
 /-- Standalone certified registry for the graph specialization fragment. -/
 def graphRegistry : Registry :=
   (Registry.create graphRules).get (by decide)

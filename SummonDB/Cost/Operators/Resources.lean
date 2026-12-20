@@ -217,7 +217,9 @@ theorem Node.work_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.l
   match n with
   | .scan _ =>
     exact Nat.mul_le_mul_left out hscan
-  | .values _ _ | .tableFunctionScan _ | .exchange _ _ | .tableSpool _ =>
+  | .tableFunctionScan (.search q t) =>
+    exact Nat.add_le_add (Nat.mul_le_mul_left out hemit) (Nat.mul_le_mul_left _ hscal)
+  | .values _ _ | .tableFunctionScan (.series ..) | .exchange _ _ | .tableSpool _ =>
     exact Nat.mul_le_mul_left out hemit
   | .filter _ _ | .window _ _ | .matchRows _ _ | .snapshot _ _ _ _ =>
     exact Nat.mul_le_mul_left _ hscal

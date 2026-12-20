@@ -378,7 +378,7 @@ def exprStepInvariant (width : Nat) (proj : List Expr) : Expr → Bool
   | .col c => decide (c < width) && (proj[c]? == some (.col c))
   | .lit _ => true
   | .abs a => exprStepInvariant width proj a
-  | .add a b | .mul a b => exprStepInvariant width proj a && exprStepInvariant width proj b
+  | .add a b | .mul a b | .call _ a b => exprStepInvariant width proj a && exprStepInvariant width proj b
 
 /-- True when every column referenced by `p` is `< width` and preserved identically
     by `proj`. Such predicates evaluate identically before and after every recursive hop. -/
@@ -404,6 +404,9 @@ private theorem expr_eval_stepInvariant {width : Nat} {proj : List Expr} {e : Ex
     simp only [exprStepInvariant] at he
     simp [Expr.eval, ih he]
   | add x y ihx ihy =>
+    simp only [exprStepInvariant, Bool.and_eq_true] at he
+    simp [Expr.eval, ihx he.1, ihy he.2]
+  | call builtin x y ihx ihy =>
     simp only [exprStepInvariant, Bool.and_eq_true] at he
     simp [Expr.eval, ihx he.1, ihy he.2]
   | mul x y ihx ihy =>

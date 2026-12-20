@@ -5,6 +5,25 @@ import SummonDB.Rules.SetOperation.Simplify
 
 namespace SummonDB.DAG
 
+/-- Consume both UNION ALL inputs directly and only concatenate surviving rows. -/
+def streamUnionCalc : Expansion where
+  apply g n := match n with
+    | .calc p es i => match prior g i with
+      | .union true a b =>
+        ⟨[.union true 0 1, .calc p es (a+1), .calc p es b],0⟩
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next p es i =>
+      split
+      · next a b hi =>
+        simp only [Node.exec, ← prior_exec db g i, hi, setRows, ↓reduceIte,
+          List.filter_append, List.map_append]
+        rfl
+      · rfl
+    · rfl
+
 /-- Candidate set-operation rules ready for coordinator (`00`) registration with witnesses. -/
 def setOpCandidateRules : List Rule :=
   [ .ofExpansion ⟨"setop.simplify", "setop", cleanupPhases, 32,
@@ -21,6 +40,8 @@ def setOpCandidateRules : List Rule :=
   , .ofExpansion ⟨"setop.union-distinct", "setop", cleanupPhases, 31,
       fun | .union false .. => true | _ => false⟩ unionDistinctRule
   , .ofExpansion ⟨"setop.intersect-except-join", "setop", [.explore], 28,
-      fun | .intersect false .. | .minus false .. => true | _ => false⟩ setJoinRule ]
+      fun | .intersect false .. | .minus false .. => true | _ => false⟩ setJoinRule
+  , .ofExpansion ⟨"setop.union-streaming", "setop", [.explore], 30,
+      fun | .calc .. => true | _ => false⟩ streamUnionCalc ]
 
 end SummonDB.DAG

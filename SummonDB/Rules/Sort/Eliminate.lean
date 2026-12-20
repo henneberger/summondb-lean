@@ -50,4 +50,45 @@ def sortElimRule : Expansion where
       · rfl
     | _ => rfl
 
+/-- Two states per requested order. Filters and spools preserve a known
+    order, while unsupported transitions forget it. -/
+private def followsOrder (ks : List SortKey) (g : Graph) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel+1, i => match prior g i with
+    | .values _ rows => decide (rows.Pairwise (fun a b => (compareRows a b ks != .gt) = true))
+    | .filter _ j | .tableSpool j => followsOrder ks g fuel j
+    | _ => false
+
+private theorem followsOrder_eq (ks : List SortKey) (db : DB) (g : Graph) (fuel i : Nat)
+    (h : followsOrder ks g fuel i = true) :
+    (read (tables db g) i).Pairwise (fun a b => (compareRows a b ks != .gt) = true) := by
+  induction fuel generalizing i with
+  | zero => cases h
+  | succ fuel ih =>
+    rw [← prior_exec db g i]
+    simp only [followsOrder] at h
+    split at h
+    · next schema rows hv => rw [hv]; exact of_decide_eq_true h
+    · next p j hf => rw [hf]; exact List.Pairwise.filter (test p) (ih j h)
+    · next j hs => rw [hs]; exact ih j h
+    · contradiction
+
+def interestingOrder : Expansion where
+  apply g n := match n with
+    | .sort (k :: ks) o f i =>
+      if followsOrder (k :: ks) g g.length i then .keep (.sort [] o f i)
+      else .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next k ks o f i =>
+      split
+      · next h =>
+        have ho : orderRows (k :: ks) (read (tables db g) i) = read (tables db g) i :=
+          List.mergeSort_of_sorted (followsOrder_eq _ db g _ _ h)
+        simp only [Node.exec, ho]
+        rfl
+      · rfl
+    · rfl
+
 end SummonDB.DAG

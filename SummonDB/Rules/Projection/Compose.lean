@@ -7,7 +7,7 @@ namespace SummonDB
 def Expr.size : Expr → Nat
   | .lit _ | .col _ => 1
   | .abs x => 1 + x.size
-  | .add a b | .mul a b => 1 + a.size + b.size
+  | .add a b | .mul a b | .call _ a b => 1 + a.size + b.size
 
 /-- Structural AST size of a predicate, used by growth guards and measurements. -/
 def Pred.size : Pred → Nat

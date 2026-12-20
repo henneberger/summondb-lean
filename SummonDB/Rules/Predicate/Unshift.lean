@@ -11,6 +11,9 @@ def exprUnshiftCols (w : Nat) : Expr → Option Expr
   | .add a b => match exprUnshiftCols w a, exprUnshiftCols w b with
     | some a', some b' => some (.add a' b')
     | _, _ => none
+  | .call builtin a b => match exprUnshiftCols w a, exprUnshiftCols w b with
+    | some a', some b' => some (.call builtin a' b')
+    | _, _ => none
   | .mul a b => match exprUnshiftCols w a, exprUnshiftCols w b with
     | some a', some b' => some (.mul a' b')
     | _, _ => none
@@ -60,6 +63,17 @@ theorem exprUnshiftCols_eval (a b : Row) :
       subst h
       simp [Expr.eval, exprUnshiftCols_eval a b hx]
   | .add x y, _, h => by
+    unfold exprUnshiftCols at h
+    cases hx : exprUnshiftCols a.length x with
+    | none => simp [hx] at h
+    | some x' =>
+      cases hy : exprUnshiftCols a.length y with
+      | none => simp [hx, hy] at h
+      | some y' =>
+        simp only [hx, hy, Option.some.injEq] at h
+        subst h
+        simp [Expr.eval, exprUnshiftCols_eval a b hx, exprUnshiftCols_eval a b hy]
+  | .call builtin x y, _, h => by
     unfold exprUnshiftCols at h
     cases hx : exprUnshiftCols a.length x with
     | none => simp [hx] at h

@@ -7,7 +7,7 @@ def isConstExpr : Expr → Bool
   | .lit _ => true
   | .col _ => false
   | .abs x => isConstExpr x
-  | .add a b | .mul a b => isConstExpr a && isConstExpr b
+  | .add a b | .mul a b | .call _ a b => isConstExpr a && isConstExpr b
 
 theorem isConstExpr_eval_eq {e : Expr} (h : isConstExpr e = true) (r₁ r₂ : Row) :
     e.eval r₁ = e.eval r₂ := by
@@ -18,6 +18,9 @@ theorem isConstExpr_eval_eq {e : Expr} (h : isConstExpr e = true) (r₁ r₂ : R
     simp only [isConstExpr] at h
     simp [Expr.eval, ih h]
   | add a b iha ihb =>
+    simp only [isConstExpr, Bool.and_eq_true] at h
+    simp [Expr.eval, iha h.1, ihb h.2]
+  | call builtin a b iha ihb =>
     simp only [isConstExpr, Bool.and_eq_true] at h
     simp [Expr.eval, iha h.1, ihb h.2]
   | mul a b iha ihb =>

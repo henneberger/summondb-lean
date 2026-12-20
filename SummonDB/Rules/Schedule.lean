@@ -1,3 +1,7 @@
+import SummonDB.Rules.Access.Interleaved
+import SummonDB.Rules.Join.Spool
+import SummonDB.Rules.Projection.Placement
+import SummonDB.Rules.Predicate.Sealed
 import SummonDB.Rules.Projection.Generated
 import SummonDB.Rules.Window.Pattern
 import SummonDB.Rules.Join.Temporal
@@ -48,7 +52,7 @@ def standardRules : List Rule :=
     Rules.Decorrelation.decorrelationRules ++ aggregateCandidateRules ++ sortCandidateRules ++
     setOpCandidateRules ++ windowCandidateRules ++ materializationExtendedRules ++ physicalRules ++
     recursionExtendedRules ++ Rules.Graph.graphRules ++ storageRules ++ streamCandidateRules
-    ++ [Generated.rule, singleRowPattern, temporalRule, uncollectRule]
+    ++ [interleavedRule, cteFilterRule, placementRule, sealValuesRule, Generated.rule, singleRowPattern, temporalRule, uncollectRule]
     ++ orderStrategyRules ++ membershipRules ++ [ShuffleTopicRule, FlattenTopicRule, PruneTopicRule, CycleTopicRule,
       LiteralsTopicRule, SelfTopicRule, ExclusionTopicRule, CountLimitTopicRule,
       InequalityTopicRule, JoinWidthTopicRule, OptionalTopicRule, ConstantAntiTopicRule,

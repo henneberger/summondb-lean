@@ -60,18 +60,18 @@ private def evidence : List Evidence :=
     ``SummonDB.Execution.runNode, ``Physical.Acceptance.dup_exact_refinement,
     "Inner join selection among nested loop, hash and verified index lookup"⟩]
 
+private def report : CoverageReport := ⟨evidence⟩
+
+def checkedTopics := report.checked
+def remainingTopics := report.remaining
+
 run_cmd do
   let env ← Lean.getEnv
-  if let .error msg := audit env evidence then throwError msg
+  if let .error msg := report.audit env then throwError msg
   if (audit env (evidence ++ evidence)).isOk then throwError "Duplicate evidence accepted"
   for e in evidence do
     if (audit env [{ e with proof := e.implementation }]).isOk then
       throwError "Non-theorem evidence accepted"
-
-def checkedTopics := evidence.map Evidence.topic ++ Integration.ruleCases.map Prod.fst ++
-  Integration.planningTopics.map Prod.fst ++ Integration.storageTopics.map Prod.fst ++
-  Integration.joinExecutionTopics.map Prod.fst ++ Integration.streamTopics.map Prod.fst ++ Integration.feedbackTopics.map Prod.fst ++ Integration.deltaTopics.map Prod.fst
-def remainingTopics := topics.filter fun id => !checkedTopics.contains id
 
 #guard checkedTopics.all topics.contains
 #guard checkedTopics.eraseDups.length == checkedTopics.length

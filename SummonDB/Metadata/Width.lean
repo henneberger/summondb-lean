@@ -212,6 +212,11 @@ def rowWidthProperty : Property (Option Nat) where
         · cases hw
     | tableFunctionScan fn =>
       cases fn with
+      | search q t =>
+        simp only [Option.some.injEq] at hw; subst hw
+        simp only [Node.exec, TableFunction.run, SearchQuery.asRows, TableFunction.size, List.mem_map] at hr
+        rcases hr with ⟨_, _, rfl⟩
+        rfl
       | series start stop step =>
         simp only [Option.some.injEq] at hw; subst hw
         simp only [Node.exec, TableFunction.run, List.mem_map] at hr

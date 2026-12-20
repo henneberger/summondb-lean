@@ -11,6 +11,7 @@ def Expr.substCol (i : Nat) (rep : Expr) : Expr → Expr
   | .lit v => .lit v
   | .abs a => .abs (Expr.substCol i rep a)
   | .add a b => .add (Expr.substCol i rep a) (Expr.substCol i rep b)
+  | .call builtin a b => .call builtin (Expr.substCol i rep a) (Expr.substCol i rep b)
   | .mul a b => .mul (Expr.substCol i rep a) (Expr.substCol i rep b)
 
 theorem Expr.substCol_eval (i : Nat) (rep : Expr) (r : Row)
@@ -28,6 +29,7 @@ theorem Expr.substCol_eval (i : Nat) (rep : Expr) (r : Row)
   | lit _ => rfl
   | abs a ih => simp [substCol, eval, ih]
   | add a b iha ihb => simp [substCol, eval, iha, ihb]
+  | call builtin a b iha ihb => simp [substCol, eval, iha, ihb]
   | mul a b iha ihb => simp [substCol, eval, iha, ihb]
 
 /-- Extract a sound column substitution `(i, rep)` guaranteed whenever `test c r = true`. -/

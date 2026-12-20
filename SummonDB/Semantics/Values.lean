@@ -1,9 +1,10 @@
 import SummonDB.IR.Predicates.Core
-import SummonDB.Semantics.Nulls
+import SummonDB.Semantics.Builtin
 
 namespace SummonDB
 
 def Expr.eval (r : Row) : Expr → Cell
+  | .call op a b => op.eval (a.eval r) (b.eval r)
   | .abs x => (x.eval r).absolute
   | .lit v => v
   | .col i => Row.atCol r i

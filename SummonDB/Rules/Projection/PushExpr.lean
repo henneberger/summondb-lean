@@ -15,6 +15,7 @@ def shiftRightExpr (wl k : Nat) : Expr → Expr
   | .lit v => .lit v
   | .col i => .col (if i < wl then i else i + k)
   | .add a b => .add (shiftRightExpr wl k a) (shiftRightExpr wl k b)
+  | .call builtin a b => .call builtin (shiftRightExpr wl k a) (shiftRightExpr wl k b)
   | .mul a b => .mul (shiftRightExpr wl k a) (shiftRightExpr wl k b)
 
 /-- Lift `shiftRightExpr` across all scalar expressions in a predicate. -/
@@ -39,6 +40,9 @@ theorem shiftRightExpr_eval (a c b : Row) :
       have hidx : i + c.length - a.length - c.length = i - a.length := by omega
       rw [hidx]
   | .add x y => by
+    simp only [shiftRightExpr, Expr.eval,
+      shiftRightExpr_eval a c b x, shiftRightExpr_eval a c b y]
+  | .call builtin x y => by
     simp only [shiftRightExpr, Expr.eval,
       shiftRightExpr_eval a c b x, shiftRightExpr_eval a c b y]
   | .mul x y => by

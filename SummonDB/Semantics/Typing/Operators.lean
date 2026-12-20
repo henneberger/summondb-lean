@@ -39,6 +39,11 @@ theorem AggCall.run_accepts_number (call : AggCall) (t : Table) :
 theorem TableFunction.run_conforms (fn : TableFunction) :
     fn.run.Conforms [.number] := by
   cases fn with
+  | search q t =>
+    apply Table.Conforms.map
+    intro i _
+    rw [Schema.accepts_cons]
+    simp [DataType.accepts_num]
   | series a b d =>
     apply Table.Conforms.map
     intro i _

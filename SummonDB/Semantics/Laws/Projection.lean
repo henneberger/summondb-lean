@@ -140,7 +140,7 @@ theorem remapSortKey_atCol {es : List Expr} {k k' : SortKey}
       subst h
       refine ⟨?_, rfl, rfl⟩
       simp [Row.atCol, project, hget, Expr.eval]
-    | abs _ | lit _ | add _ _ | mul _ _ => simp [hget] at h
+    | abs _ | lit _ | add _ _ | mul _ _ | call _ _ _ => simp [hget] at h
 
 theorem remapSortKeys_compareRows {es : List Expr} {keys keys' : List SortKey}
     (h : remapSortKeys es keys = some keys') (a b : Row) :

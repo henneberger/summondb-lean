@@ -1,3 +1,4 @@
+import SummonDB.Optimizer.Request.Requirements
 import SummonDB.Cost.Pricing
 import SummonDB.Rules.Schedule
 import SummonDB.Physical.Planning
@@ -39,6 +40,7 @@ structure OptimizationRequest where
   /-- Number of eligible join positions in the finite physical search space. -/
   physicalDepth : Option Nat := none
   cache : List PreparedPlan := []
+  requirements : Requirements := {}
 
 structure Optimizer where
   stats : Stats

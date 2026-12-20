@@ -173,7 +173,7 @@ theorem deriveAnchorEdgePred_sound (w : Nat) (pSeed cond pAnchor : Pred)
       | _ => simp at hsome
     | _ => simp at hsome
 
-private theorem joinRows_inner_anchor_filter (cond pAnchor : Pred) (seed links : Table)
+theorem joinRows_inner_anchor_filter (cond pAnchor : Pred) (seed links : Table)
     (himp : ∀ a ∈ seed, ∀ b ∈ links, test cond (a ++ b) = true → test pAnchor b = true) :
     joinRows .inner cond seed (links.filter (test pAnchor)) =
       joinRows .inner cond seed links := by

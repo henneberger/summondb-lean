@@ -1,3 +1,5 @@
+import SummonDB.Rules.Aggregate.TopKey
+import SummonDB.Rules.Aggregate.Domain
 import SummonDB.Rules.Aggregate.Keys
 import SummonDB.Rules.Aggregate.Combine
 import SummonDB.Rules.Aggregate.Distinct
@@ -49,6 +51,28 @@ def aggregateCandidateRules : List Rule :=
   , .ofExpansion ⟨"agg.groupby-reduce", "aggregate", cleanupPhases, 28,
       fun | .aggregate spec _ => spec.sets.isNone | _ => false⟩ (rekeyRule false)
   , .ofExpansion ⟨"agg.groupby-reorder", "aggregate", [.explore], 28,
-      fun | .aggregate spec _ => spec.sets.isNone | _ => false⟩ (rekeyRule true) ]
+      fun | .aggregate spec _ => spec.sets.isNone | _ => false⟩ (rekeyRule true)
+  , .ofExpansion ⟨"agg.distinct-split", "aggregate", [.explore], 29,
+      fun | .aggregate s _ => s.calls.any (·.distinct) | _ => false⟩ distinctSplit
+  , .ofExpansion ⟨"agg.injective-key-elim", "aggregate", [.explore], 29,
+      fun | .aggregate ⟨[_, .abs _],none,_⟩ _ => true | _ => false⟩ injectiveKey
+  , .ofExpansion ⟨"agg.domain-restriction", "aggregate", [.explore], 29,
+      fun | .join .semi .. => true | _ => false⟩ restrictDomain
+  , .ofExpansion ⟨"agg.distinct-join-components", "aggregate", [.explore], 29,
+      fun | .aggregate s _ => s.calls.isEmpty | _ => false⟩ distinctComponents
+  , .ofExpansion ⟨"agg.semi-cte-reuse", "aggregate", [.explore], 29,
+      fun | .join .semi .. => true | _ => false⟩ semiSink
+  , .ofExpansion ⟨"agg.limited-distinct", "aggregate", [.explore], 29,
+      fun | .sort [] 0 (some 1) _ => true | _ => false⟩ limitedDistinct
+  , .ofExpansion ⟨"agg.groupby-top-key", "aggregate", [.explore], 29,
+      fun | .sort [⟨0,_,_⟩] _ (some _) _ => true | _ => false⟩ groupTopKey
+  , .ofExpansion ⟨"agg.measures", "aggregate", [.explore], 29,
+      fun | .aggregate ⟨[],none,[⟨.avg _,_,_,_⟩]⟩ _ => true | _ => false⟩ expandMeasure
+  , .ofExpansion ⟨"agg.percentile-fusion", "aggregate", [.explore], 29,
+      fun | .join .inner (.const true) .. => true | _ => false⟩ fuseRanks
+  , .ofExpansion ⟨"col.topn-metric-first", "aggregate", [.explore], 29,
+      fun | .sort [⟨1,_,_⟩] _ (some _) _ => true | _ => false⟩ metricFirst
+  , .ofExpansion ⟨"col.tsdb-post-agg-dim-extract", "aggregate", [.explore], 29,
+      fun | .aggregate ⟨[_,.call _ _ _],none,_⟩ _ => true | _ => false⟩ lateDimension ]
 
 end SummonDB.DAG

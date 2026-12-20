@@ -1,5 +1,5 @@
 import SummonDB.IR.Relational.Operators
-import SummonDB.Semantics.Values
+import SummonDB.Semantics.Search
 
 namespace SummonDB
 
@@ -13,12 +13,14 @@ def matchBag (keep : Bool) : Table → Table → Table
     if found == keep then x :: rest else rest
 
 def TableFunction.size : TableFunction → Nat
+  | .search q t => q.count t
   | .series a b d =>
     if d = 0 ∨ (d > 0 ∧ a > b) ∨ (d < 0 ∧ a < b) then 0 else
     (b-a).natAbs / d.natAbs + 1
 
 def TableFunction.run (fn : TableFunction) : Table :=
   match fn with
+  | .search q t => SearchQuery.asRows (q.ids t)
   | .series a _ d => (List.range fn.size).map fun (i : Nat) => [.num ((a + d * i : Int) : ℚ)]
 
 def unnest (col : Nat) (ordinality : Bool) (r : Row) : Table :=

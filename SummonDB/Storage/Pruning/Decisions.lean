@@ -404,7 +404,7 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
                       exact cellGt_of_cellGt_of_cellLe h1 hle2
                 · simp only [hacc, ↓reduceIte]
                   intro r _; rfl
-    | abs _ | add _ _ | mul _ _ =>
+    | abs _ | add _ _ | mul _ _ | call _ _ _ =>
       intro r _; rfl
   | lit v =>
     cases b with
@@ -458,9 +458,9 @@ theorem decideGt_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
       | false =>
         simp only [h, Bool.false_eq_true, ↓reduceIte, SegmentDecision.Sound]
         intro r _; rw [test_gt]; exact h
-    | abs _ | add _ _ | mul _ _ =>
+    | abs _ | add _ _ | mul _ _ | call _ _ _ =>
       intro r _; rfl
-  | abs _ | add _ _ | mul _ _ =>
+  | abs _ | add _ _ | mul _ _ | call _ _ _ =>
     intro r _; rfl
 
 private theorem test_eq_iff (r : Row) (a b : Expr) :
@@ -678,7 +678,7 @@ theorem decideEq_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
                       exact ⟨hnull1, by simp [Expr.eval, hr1, hr2]⟩
                 · simp only [hacc, ↓reduceIte]
                   intro r _; rfl
-    | abs _ | add _ _ | mul _ _ => intro r _; rfl
+    | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
   | lit v =>
     cases b with
     | col c =>
@@ -704,8 +704,8 @@ theorem decideEq_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr) :
         subst heq
         apply h
         simp [hnn]
-    | abs _ | add _ _ | mul _ _ => intro r _; rfl
-  | abs _ | add _ _ | mul _ _ => intro r _; rfl
+    | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
+  | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
 
 private theorem test_notDistinct_comm (r : Row) (a b : Expr) :
     test (.notDistinct a b) r = test (.notDistinct b a) r := by
@@ -810,7 +810,7 @@ theorem decideNotDistinct_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr
   | col c =>
     cases b with
     | lit v => exact decideNotDistinct_col_lit_sound seg hvalid c v
-    | col _ | abs _ | add _ _ | mul _ _ => intro r _; rfl
+    | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
   | lit v =>
     cases b with
     | col c =>
@@ -827,8 +827,8 @@ theorem decideNotDistinct_sound (seg : Segment) (hvalid : seg.Valid) (a b : Expr
         intro r _; rw [test_notDistinct_iff]
       · simp only [beq_iff_eq, h, ↓reduceIte, SegmentDecision.Sound]
         intro r _; simp [test, Pred.eval, Expr.eval, Truth.accept, h]
-    | abs _ | add _ _ | mul _ _ => intro r _; rfl
-  | abs _ | add _ _ | mul _ _ => intro r _; rfl
+    | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
+  | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
 
 private theorem decideNeg_eq_col_lit_acceptAll {seg : Segment} (hvalid : seg.Valid)
     {c : Nat} {v : Cell} {zm : ColZoneMap} {lo hi : Cell}
@@ -887,7 +887,7 @@ theorem decideNeg_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) (inner :
             | some _ =>
               simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
               intro r _; rfl
-      | lit _ | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
+      | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
     | notDistinct a b =>
       simp only [decideNeg]
       have hnd := decideNotDistinct_sound seg hvalid a b
@@ -936,7 +936,7 @@ theorem decideNeg_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) (inner :
                   injection hb' with hbeq; subst hbeq
                   exact eval_gt_eq_some_false_of_cellLe (cellLe_trans hrow_hi hle_hi)
               · simp only [hz, hb, hacc, ↓reduceIte]; intro r _; rfl
-        | col _ | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
+        | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
       | lit v =>
         cases b with
         | col c =>
@@ -963,8 +963,8 @@ theorem decideNeg_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) (inner :
                   injection hb' with hbeq; subst hbeq
                   exact eval_gt_eq_some_false_of_cellLe (cellLe_trans hle_lo hlo_row)
               · simp only [hz, hb, hacc, ↓reduceIte]; intro r _; rfl
-        | lit _ | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
-      | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
+        | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
+      | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
     | eq a b =>
       cases a with
       | col c =>
@@ -988,7 +988,7 @@ theorem decideNeg_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) (inner :
                   have hin : (cellLe lo v && cellLe v hi) = false := Eq.mp (Bool.not_eq_true' _) hpair.2
                   exact decideNeg_eq_col_lit_acceptAll hvalid hvnull hz hb hnn hin
                 · simp only [hz, hb, hacc, ↓reduceIte]; intro r _; rfl
-        | col _ | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
+        | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
       | lit v =>
         cases b with
         | col c =>
@@ -1019,8 +1019,8 @@ theorem decideNeg_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) (inner :
                     · simp [heq] at hev
                     · simp [heq, Ne.symm heq]
                 · simp only [hz, hb, hacc, ↓reduceIte]; intro r _; rfl
-        | lit _ | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
-      | abs _ | add _ _ | mul _ _ => simp only [decideNeg]; intro r _; rfl
+        | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
+      | abs _ | add _ _ | mul _ _ | call _ _ _ => simp only [decideNeg]; intro r _; rfl
     | const _ | unknown | and _ _ | or _ _ | neg _ => simp only [decideNeg]; intro r _; rfl
 
 theorem decideSegment_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) :
@@ -1059,7 +1059,7 @@ theorem decideSegment_sound (seg : Segment) (hvalid : seg.Valid) (p : Pred) :
           | some _ =>
             simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
             intro r _; rfl
-    | lit _ | abs _ | add _ _ | mul _ _ => intro r _; rfl
+    | lit _ | abs _ | add _ _ | mul _ _ | call _ _ _ => intro r _; rfl
   | notDistinct a b => exact decideNotDistinct_sound seg hvalid a b
   | gt a b => exact decideGt_sound seg hvalid a b
   | eq a b => exact decideEq_sound seg hvalid a b

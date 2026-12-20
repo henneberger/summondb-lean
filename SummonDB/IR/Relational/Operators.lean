@@ -1,4 +1,5 @@
 import SummonDB.IR.Windows.Core
+import SummonDB.IR.Relational.Search
 
 namespace SummonDB
 
@@ -34,6 +35,7 @@ structure AsOf where
 
 inductive TableFunction where
   | series (start stop step : Int)
+  | search (query : SearchQuery) (snapshot : Table)
   deriving Repr, DecidableEq, Hashable
 
 end SummonDB

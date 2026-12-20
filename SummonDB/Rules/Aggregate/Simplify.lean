@@ -39,7 +39,7 @@ theorem AggCall.simplify_sound (c : AggCall) (t : Table) :
           List.filter_eq_self.mpr (fun _ _ => hnn)
         rw [hpres]
       · rfl
-    | abs _ | col _ | add _ _ | mul _ _ => simp [AggCall.simplify, hfn]
+    | abs _ | col _ | add _ _ | mul _ _ | call _ _ _ => simp [AggCall.simplify, hfn]
   | count | sum _ | avg _ => simp [AggCall.simplify, hfn]
 
 def Grouping.simplifyCalls (spec : Grouping) : Grouping :=
@@ -141,7 +141,7 @@ private theorem splitConstKeysAux_eval (ks : List Expr) (base : Nat) (r : Row) (
       simp only [splitConstKeysAux, project, List.map_cons, Expr.eval]
       have hrec := ih base prefixRow hp
       simpa [project] using hrec
-    | abs a | col a | add a b | mul a b =>
+    | abs a | col a | add a b | mul a b | call _ a b =>
       simp only [splitConstKeysAux, project, List.map_cons, List.cons_append]
       congr 1
       · simp only [Expr.eval, Row.atCol]
@@ -168,7 +168,7 @@ private theorem splitConstKeysAux_reconstruct_inj (ks : List Expr) (base : Nat) 
       intro prefixRow a b hp ha hb heq
       simp only [splitConstKeysAux, project, List.map_cons, List.cons.injEq] at heq
       exact ih base prefixRow a b hp ha hb heq.2
-    | abs _ | col _ | add _ _ | mul _ _ =>
+    | abs _ | col _ | add _ _ | mul _ _ | call _ _ _ =>
       intro prefixRow a b hp ha hb heq
       simp only [splitConstKeysAux, List.length_cons] at ha hb
       cases a with
@@ -248,7 +248,7 @@ private theorem splitConstKeysAux_nonempty (ks : List Expr) (base : Nat)
     | lit v =>
       simp only [List.any_cons, isLitExpr, Bool.not_true, Bool.false_or] at h
       exact ih base h
-    | abs _ | col _ | add _ _ | mul _ _ =>
+    | abs _ | col _ | add _ _ | mul _ _ | call _ _ _ =>
       simp [splitConstKeysAux]
 
 theorem Grouping.restoreKeys (spec : Grouping) (kept keyProj : List Expr) (t : Table)

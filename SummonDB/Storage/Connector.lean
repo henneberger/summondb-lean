@@ -1,3 +1,4 @@
+import SummonDB.Storage.Batches
 import SummonDB.Physical.Join.EquiIndex
 
 namespace SummonDB.Storage
@@ -11,6 +12,7 @@ structure SourceBlocks (rows : Table) where
   project : Bool := true
   join : Bool := false
   parallel : Bool := false
+  sizing : Option BatchSizing := none
   index : (cols : List Nat) → Option {idx : EquiIndex // idx.cols = cols ∧ idx.Matches rows} :=
     fun _ => none
 
@@ -27,13 +29,27 @@ theorem dispatch_eq (parallel : Bool) (op : Table → Table) (bs : List Table) :
     dispatch parallel op bs = bs.flatMap op := by
   cases parallel <;> simp [dispatch, Task.spawn, List.flatMap_map, Function.comp_def]
 
+def chunks (s : SourceBlocks rows) :=
+  match s.sizing with
+  | none => s.blocks
+  | some cfg => cfg.layout s.blocks
+
+theorem flatten_chunks (s : SourceBlocks rows) : s.chunks.flatten = rows := by
+  unfold chunks
+  split
+  · exact s.exactRows
+  · next cfg _ => exact (cfg.layout_eq _).trans s.exactRows
+
+def concurrent (s : SourceBlocks rows) :=
+  s.parallel && s.sizing.all (fun c => c.workers > 1 && rows.length > c.target)
+
 def run (s : SourceBlocks rows) (op : Table → Table) (empty : op [] = [])
     (append : ∀ a b, op (a ++ b) = op a ++ op b) :
     {out : Table // out = op rows} :=
-  ⟨dispatch s.parallel op s.blocks, by
+  ⟨dispatch s.concurrent op s.chunks, by
     rw [dispatch_eq]
-    refine Eq.trans ?_ (congrArg op s.exactRows)
-    generalize s.blocks = bs
+    refine Eq.trans ?_ (congrArg op s.flatten_chunks)
+    generalize s.chunks = bs
     induction bs with
     | nil => exact empty.symm
     | cons b bs ih => rw [List.flatMap_cons, List.flatten_cons, append, ih]⟩
@@ -73,16 +89,22 @@ theorem cachedProject_eq (es : List Expr) : cachedProject es = project es := by
     cases e <;> simp [Expr.eval, Row.atCol]
 
 structure Connector where
+  remote : (site : String) → (db : DB) → (get : Nat → Table) → (n : Node) →
+    Option {out : Table // out = n.exec db get} := fun _ _ _ _ => none
   source : (rows : Table) → Option (SourceBlocks rows)
   redirect : (db : DB) → (name : String) → Option {target : String // db target = db name} :=
     fun _ _ => none
 
-def Connector.offer (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :
+private def Connector.localOffer (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :
     Option {out : Table // out = n.exec db get} :=
   match n with
   | .scan name => do
     let target ← c.redirect db name
     return ⟨db target.val, target.property⟩
+  | .exchange _ i => do
+    let s ← c.source (get i)
+    guard s.sizing.isSome
+    return ⟨s.chunks.flatten, s.flatten_chunks⟩
   | .filter p i => do
     let s ← c.source (get i)
     guard s.filter
@@ -106,5 +128,25 @@ def Connector.offer (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :
       (by intros; simp [nestedLoopInnerJoin, List.flatMap_append])
     return ⟨out.val, out.property.trans (nestedLoopInnerJoin_eq_joinRows ..)⟩
   | _ => none
+
+def Connector.offload (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :
+    Option {out : Table // out = n.exec db get} := do
+  let first ← n.refs.head?
+  let source ← c.source (get first)
+  guard (!source.site.isEmpty)
+  match n with
+  | .filter .. => guard source.filter
+  | .project .. => guard source.project
+  | .calc .. => guard (source.filter && source.project)
+  | .join _ _ _ j =>
+    let other ← c.source (get j)
+    guard (source.join && other.join && source.site == other.site)
+  | .tableModify .. | .aggregate .. | .sort .. => pure ()
+  | _ => none
+  c.remote source.site db get n
+
+def Connector.offer (c : Connector) (db : DB) (get : Nat → Table) (n : Node) :
+    Option {out : Table // out = n.exec db get} :=
+  c.offload db get n <|> c.localOffer db get n
 
 end SummonDB.Storage

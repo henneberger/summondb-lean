@@ -17,6 +17,7 @@ namespace Scalar
 def walk (f : Scalar) : Expr → Expr
   | .abs x => f.expr (.abs (f.walk x))
   | .add x y => f.expr (.add (f.walk x) (f.walk y))
+  | .call builtin x y => f.expr (.call builtin (f.walk x) (f.walk y))
   | .mul x y => f.expr (.mul (f.walk x) (f.walk y))
   | e => f.expr e
 

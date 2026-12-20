@@ -1,3 +1,4 @@
+import SummonDB.Rules.Expression.Builtin
 import Mathlib.Algebra.Order.Field.Rat
 import SummonDB.Semantics.Values
 
@@ -8,6 +9,8 @@ def Expr.reduce : Expr → Expr
   | .abs (.abs e) => .abs e
   | .add (.lit x) (.lit y) => .lit (Cell.arith (· + ·) x y)
   | .mul (.lit x) (.lit y) => .lit (Cell.arith (· * ·) x y)
+  | .call op (.lit x) (.lit y) => .lit (op.eval x y)
+  | .call op a b => optimizeCall op a b
   | e => e
 
 theorem Cell.absolute_idem (x : Cell) : x.absolute.absolute = x.absolute := by
@@ -23,6 +26,6 @@ theorem Cell.absolute_idem (x : Cell) : x.absolute.absolute = x.absolute := by
 
 theorem Expr.reduce_eval (r : Row) (e : Expr) : e.reduce.eval r = e.eval r := by
   unfold reduce
-  split <;> simp [eval, Cell.absolute_idem]
+  split <;> simp [eval, Cell.absolute_idem, optimizeCall_eval]
 
 end SummonDB

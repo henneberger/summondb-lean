@@ -63,6 +63,7 @@ def keysStep (cs : TableConstraints)
     ((cs.keys name).filterMap fun ck =>
       if usableKey nn ck.cols ck.nullsNotDistinct then some ck.cols else none).eraseDups
   | .values _ rows => valuesKeys rows
+  | .tableFunctionScan (.search ..) => []
   | .tableFunctionScan (.series start stop step) =>
     if step > 0 then
       let rows := (TableFunction.series start stop step).run
@@ -319,6 +320,7 @@ theorem keysStep_sound (cs : TableConstraints) (db : DB) (hcs : cs.holds db)
         · nomatch hfull
   | tableFunctionScan fn =>
     cases fn with
+    | search q t => intro cols hcols; nomatch hcols
     | series start stop step =>
       intro cols hcols
       simp only [keysStep] at hcols

@@ -24,9 +24,24 @@ def audit (env : Environment) (entries : List Evidence) : Except String Unit := 
   for e in entries do
     if !topics.contains e.topic || e.scope.trim.isEmpty then throw s!"Invalid scope for {e.topic}"
     for n in [e.implementation, e.integration] do
-      if !env.contains n then throw s!"Missing declaration {n}"
+      unless (env.find? n).any (fun info => info matches .defnInfo _) do
+        throw s!"Expected a definition at {n} for {e.topic}"
+      if (`SummonDB.Tests).isPrefixOf n || (`SummonDB.Verification).isPrefixOf n then
+        throw s!"Non-production declaration {n} for {e.topic}"
+    if e.proof == e.regression then throw s!"Missing independent regression for {e.topic}"
     for n in [e.proof, e.regression] do
       unless (env.find? n).any (fun info => info matches .thmInfo _) do
         throw s!"Expected a theorem at {n}"
+
+structure CoverageReport where
+  entries : List Evidence
+
+def CoverageReport.checked (report : CoverageReport) := report.entries.map Evidence.topic
+
+def CoverageReport.remaining (report : CoverageReport) :=
+  topics.filter fun id => !report.checked.contains id
+
+def CoverageReport.audit (report : CoverageReport) (env : Environment) : Except String Unit :=
+  Verification.audit env report.entries
 
 end SummonDB.Verification

@@ -52,7 +52,7 @@ def initial (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sourc
   prepare o q (Alternative.identity p) (.build _ _ _ p.dag)
 
 def rewrite (x : Candidate o q input) (a : Alternative input) :=
-  if a.output.dag = x.logical.output.dag then x
+  if a.output.dag = x.logical.output.dag ∨ ¬q.requirements.allows a.output.dag then x
   else prepare o q a (x.estimates.refresh a.output.dag)
 
 def implement (x : Candidate o q input) (p : Physical.Policy) : Candidate o q input :=
@@ -79,6 +79,7 @@ private def restore (x : Candidate o q input) (entry : PreparedPlan) :
   if h : entry.input = input.dag then
     let a ← if he : entry.output = input.dag then some (Alternative.identity input)
       else Alternative.certify input entry.output (by rw [← h]; exact entry.sound)
+    guard (q.requirements.allows a.output.dag)
     let y := x.rewrite a
     let policy := entry.policy
     if policy = default then return y

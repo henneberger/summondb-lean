@@ -13,6 +13,12 @@ theorem Node.cardBound_sound (tb : TableBounds) (db : DB) (hdb : tb.holds db)
   | values _ rows => exact CardBound.holds_exact rows
   | tableFunctionScan fn =>
     cases fn with
+    | search q t =>
+      refine ⟨?_, fun u hu => ?_⟩
+      · simp [Node.cardBound, Node.exec, TableFunction.run, SearchQuery.asRows, SearchQuery.count_eq, TableFunction.size, CardBound.exact]
+      · simp only [Node.cardBound, CardBound.exact, Option.some.injEq] at hu
+        subst hu
+        simp [Node.exec, TableFunction.run, SearchQuery.asRows, SearchQuery.count_eq, TableFunction.size]
     | series x y d =>
       refine ⟨?_, fun u hu => ?_⟩
       · simp [Node.cardBound, Node.exec, TableFunction.run, CardBound.exact]

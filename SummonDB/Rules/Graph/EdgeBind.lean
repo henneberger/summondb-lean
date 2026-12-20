@@ -23,7 +23,7 @@ def exprColBound : Expr → Nat
   | .abs x => exprColBound x
   | .lit _ => 0
   | .col i => i + 1
-  | .add a b | .mul a b => max (exprColBound a) (exprColBound b)
+  | .add a b | .mul a b | .call _ a b => max (exprColBound a) (exprColBound b)
 
 /-- Minimum row prefix width needed to evaluate `p` (`0` if `p` references no columns). -/
 def predColBound : Pred → Nat

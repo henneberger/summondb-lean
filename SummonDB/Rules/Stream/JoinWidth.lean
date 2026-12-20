@@ -9,7 +9,7 @@ def exprWidthBound : Expr → Nat
   | .abs x => exprWidthBound x
   | .lit _ => 0
   | .col i => i + 1
-  | .add a b | .mul a b => max (exprWidthBound a) (exprWidthBound b)
+  | .add a b | .mul a b | .call _ a b => max (exprWidthBound a) (exprWidthBound b)
 
 /-- Strict upper bound on column indices referenced by a predicate (`0` if none). -/
 def predWidthBound : Pred → Nat
@@ -29,6 +29,10 @@ theorem exprColsBelow_of_widthBound_le (w : Nat) :
   | .lit _, _ => rfl
   | .col i, h => decide_eq_true (by simp [exprWidthBound] at h; omega)
   | .add a b, h => by
+    simp only [exprWidthBound, Nat.max_le] at h
+    simp [exprColsBelow, exprColsBelow_of_widthBound_le w a h.1,
+      exprColsBelow_of_widthBound_le w b h.2]
+  | .call builtin a b, h => by
     simp only [exprWidthBound, Nat.max_le] at h
     simp [exprColsBelow, exprColsBelow_of_widthBound_le w a h.1,
       exprColsBelow_of_widthBound_le w b h.2]
@@ -76,6 +80,10 @@ theorem expr_eval_append_prefixCols (a b : Row) (k : Nat) :
   | .lit _, _ => rfl
   | .col c, h => atCol_append_prefixCols a b k c (of_decide_eq_true h)
   | .add x y, h => by
+    simp only [exprColsBelow, Bool.and_eq_true] at h
+    simp [Expr.eval, expr_eval_append_prefixCols a b k x h.1,
+      expr_eval_append_prefixCols a b k y h.2]
+  | .call builtin x y, h => by
     simp only [exprColsBelow, Bool.and_eq_true] at h
     simp [Expr.eval, expr_eval_append_prefixCols a b k x h.1,
       expr_eval_append_prefixCols a b k y h.2]

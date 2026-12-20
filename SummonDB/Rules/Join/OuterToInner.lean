@@ -44,6 +44,7 @@ def exprIsNullInRange (lo hi : Nat) : Expr → Bool
   | .col c => decide (lo ≤ c ∧ c < hi)
   | .lit v => v == .null
   | .abs x => exprIsNullInRange lo hi x
+  | .call .. => false
   | .add a b | .mul a b => exprIsNullInRange lo hi a || exprIsNullInRange lo hi b
 
 theorem exprIsNullInRange_sound {lo hi : Nat} {r : Row} (hnull : NullRange lo hi r) :
@@ -61,6 +62,7 @@ theorem exprIsNullInRange_sound {lo hi : Nat} {r : Row} (hnull : NullRange lo hi
     rcases h with ha | hb
     · simp [Expr.eval, exprIsNullInRange_sound hnull a ha]
     · simp [Expr.eval, exprIsNullInRange_sound hnull b hb]
+  | .call _ _ _, h => by cases h
   | .mul a b, h => by
     simp only [exprIsNullInRange, Bool.or_eq_true] at h
     rcases h with ha | hb

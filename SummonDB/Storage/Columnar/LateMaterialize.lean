@@ -26,6 +26,7 @@ def exprCols : Expr → List Nat
   | .lit _ => []
   | .col i => [i]
   | .add a b => (exprCols a ++ exprCols b).eraseDups
+  | .call builtin a b => (exprCols a ++ exprCols b).eraseDups
   | .mul a b => (exprCols a ++ exprCols b).eraseDups
 
 /-- Extract distinct column indices referenced by a `Pred`. -/

@@ -289,9 +289,9 @@ private theorem staticStatusEq_sound (a b : Expr) :
           have hy' : y ≠ .null := (isNullCell_false_iff y).1 hy
           simp only [staticStatusEq, hx, hy, Bool.false_eq_true, ↓reduceIte]
           exact eq_lit_status_sound x y hx' hy'
-      | col _ | abs _ | add _ _ | mul _ _ =>
+      | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
         simp only [staticStatusEq, hx, Bool.false_eq_true, ↓reduceIte]; trivial
-  | col _ | abs _ | add _ _ | mul _ _ =>
+  | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
     cases b with
     | lit y =>
       cases hy : isNullCell y with
@@ -302,7 +302,7 @@ private theorem staticStatusEq_sound (a b : Expr) :
         simp only [Pred.eval, Expr.eval, Cell.sqlEq, hy', or_true, ↓reduceIte]
       | false =>
         simp only [staticStatusEq, hy, Bool.false_eq_true, ↓reduceIte]; trivial
-    | col _ | abs _ | add _ _ | mul _ _ =>
+    | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
       simp only [staticStatusEq]; trivial
 
 private theorem staticStatusGt_self_unsat (a b : Expr) (h : (a == b) = true) :
@@ -340,9 +340,9 @@ private theorem staticStatusGt_sound (a b : Expr) :
         | false =>
           simp only [staticStatusGt, hx, hy, Bool.false_eq_true, ↓reduceIte]
           exact gt_lit_status_sound x y
-      | col _ | abs _ | add _ _ | mul _ _ =>
+      | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
         simp only [staticStatusGt, hx, Bool.false_eq_true, ↓reduceIte]; trivial
-  | col _ | abs _ | add _ _ | mul _ _ =>
+  | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
     cases b with
     | lit y =>
       cases hy : isNullCell y with
@@ -353,7 +353,7 @@ private theorem staticStatusGt_sound (a b : Expr) :
         simp only [Pred.eval, Expr.eval, hy', Cell.null, Cell.sqlGt, cell_compare_null_right]; rfl
       | false =>
         simp only [staticStatusGt, hy, Bool.false_eq_true, ↓reduceIte]; trivial
-    | col _ | abs _ | add _ _ | mul _ _ =>
+    | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ =>
       dsimp only [staticStatusGt]
       split
       · rename_i heq; exact staticStatusGt_self_unsat _ _ heq
@@ -377,7 +377,7 @@ theorem Pred.staticStatus_sound (p : Pred) : p.staticStatus.holds p := by
         rw [show (Pred.isNull (.lit c)).staticStatus = .alwaysFalse by simp only [staticStatus, hc, Bool.false_eq_true, ↓reduceIte]]
         intro r
         simp only [Pred.eval, Expr.eval, hne, decide_false]
-    | col _ | abs _ | add _ _ | mul _ _ => trivial
+    | col _ | abs _ | add _ _ | mul _ _ | call _ _ _ => trivial
   | notDistinct a b =>
     by_cases hab : a == b
     · have h : a = b := eq_of_beq hab

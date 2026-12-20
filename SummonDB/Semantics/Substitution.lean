@@ -22,6 +22,7 @@ def Expr.substCols (es : List Expr) : Expr → Expr
   | .abs a => .abs (a.substCols es)
   | .col i => es[i]?.getD (.lit .null)
   | .add a b => .add (a.substCols es) (b.substCols es)
+  | .call builtin a b => .call builtin (a.substCols es) (b.substCols es)
   | .mul a b => .mul (a.substCols es) (b.substCols es)
   | .lit v => .lit v
 
