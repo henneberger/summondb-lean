@@ -13,8 +13,7 @@ def joinOperator (hashWidth : Option Nat) (kind : JoinKind) (p : Pred) : Operato
   match hashWidth, kind, p with
   | some _, _, _ => .HASH_JOIN
   | none, .inner, .const true => .CROSS_PRODUCT
-  | none, .anti, .or .. | none, .inner, .and .. | none, .inner, .or .. => .BLOCKWISE_NL_JOIN
-  | _, _, _ => .NESTED_LOOP_JOIN
+  | none, _, _ => .BLOCKWISE_NL_JOIN
 
 /-- Share SUM(x) with AVG(x) only for identical inputs, with the same
     NULL-elimination semantics and no filters, ordering or DISTINCT. -/

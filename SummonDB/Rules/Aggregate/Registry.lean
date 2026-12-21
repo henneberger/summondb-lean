@@ -1,3 +1,5 @@
+import SummonDB.Rules.Aggregate.ArgmaxJoin
+import SummonDB.Rules.Aggregate.Subsumption
 import SummonDB.Rules.Aggregate.GlobalRollup
 import SummonDB.Rules.Aggregate.KeyElim
 import SummonDB.Rules.Aggregate.FactorProduct
@@ -90,8 +92,12 @@ def aggregateFamily : List Rule :=
               !c.distinct && (match c.fn with | .countExpr (.col _) => true | _ => false)
             | _ => false⟩
         nonNullCountToStarRule
-    , .ofExpansion ⟨"agg.global-from-grouped", "aggregate", [.explore], 31,
+    , .ofExpansion ⟨"agg.global-from-grouped", "aggregate", [.normalize, .explore, .cleanup], 31,
         fun | .aggregate g _ => g.keys.isEmpty && g.sets.isNone | _ => false⟩
-        globalFromGroupedRule ]
+        globalFromGroupedRule
+    , .ofExpansion ⟨"agg.argmax-join", "aggregate", [.explore], 45,
+        fun | .join .inner .. => true | _ => false⟩
+        argmaxJoinExpansion
+    , coarseSubsumptionRule ]
 
 end SummonDB.DAG

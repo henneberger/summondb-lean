@@ -1,6 +1,7 @@
 import SummonDB.Rewrite.Expansion
 import SummonDB.Rules.Aggregate.Partial
 import SummonDB.Semantics.Refinement.Sets
+import SummonDB.Semantics.Substitution
 
 namespace SummonDB.DAG
 
@@ -415,62 +416,742 @@ private theorem globalRollup_sound (grp : Grouping) (c : AggCall) (pos : Nat) (t
   | count | countExpr _ | avg _ =>
     simp [isRollupable, hfn] at hroll
 
+/-- Bounded structural equivalence check between two DAG node references in `g`.
+Handles shared node indices, equal shifted `prior` nodes, transparent spool/exchange
+wrappers, and recursively identical sub-DAGs. -/
+private def sameSubdag : Nat → Graph → Nat → Nat → Bool
+  | 0, _, x, y => x == y
+  | fuel + 1, g, x, y =>
+    if x == y then true
+    else
+      let nx := prior g x
+      let ny := prior g y
+      if nx == ny then true
+      else match nx, ny with
+        | .tableSpool a1, _ => sameSubdag fuel g a1 y
+        | _, .tableSpool a2 => sameSubdag fuel g x a2
+        | .exchange _ a1, _ => sameSubdag fuel g a1 y
+        | _, .exchange _ a2 => sameSubdag fuel g x a2
+        | .filter p1 a1, .filter p2 a2 => p1 == p2 && sameSubdag fuel g a1 a2
+        | .project e1 a1, .project e2 a2 => e1 == e2 && sameSubdag fuel g a1 a2
+        | .calc p1 e1 a1, .calc p2 e2 a2 => p1 == p2 && e1 == e2 && sameSubdag fuel g a1 a2
+        | .aggregate s1 a1, .aggregate s2 a2 => s1 == s2 && sameSubdag fuel g a1 a2
+        | .sort k1 o1 f1 a1, .sort k2 o2 f2 a2 =>
+          k1 == k2 && o1 == o2 && f1 == f2 && sameSubdag fuel g a1 a2
+        | .window w1 a1, .window w2 a2 => w1 == w2 && sameSubdag fuel g a1 a2
+        | .join k1 p1 l1 r1, .join k2 p2 l2 r2 =>
+          k1 == k2 && p1 == p2 && sameSubdag fuel g l1 l2 && sameSubdag fuel g r1 r2
+        | .union u1 l1 r1, .union u2 l2 r2 =>
+          u1 == u2 && sameSubdag fuel g l1 l2 && sameSubdag fuel g r1 r2
+        | .intersect u1 l1 r1, .intersect u2 l2 r2 =>
+          u1 == u2 && sameSubdag fuel g l1 l2 && sameSubdag fuel g r1 r2
+        | .minus u1 l1 r1, .minus u2 l2 r2 =>
+          u1 == u2 && sameSubdag fuel g l1 l2 && sameSubdag fuel g r1 r2
+        | _, _ => false
+
+private theorem sameSubdag_sound (db : DB) (g : Graph) :
+    ∀ (fuel x y : Nat), sameSubdag fuel g x y = true →
+      read (tables db g) x = read (tables db g) y
+  | 0, x, y, h => by
+    simp only [sameSubdag, beq_iff_eq] at h
+    rw [h]
+  | fuel + 1, x, y, h => by
+    unfold sameSubdag at h
+    split at h
+    · next hxy => rw [beq_iff_eq.mp hxy]
+    · dsimp only at h
+      split at h
+      · next hpr =>
+        rw [← prior_exec db g x, ← prior_exec db g y, beq_iff_eq.mp hpr]
+      · split at h
+        · next a1 hnx =>
+          rw [← prior_exec db g x, hnx]
+          exact sameSubdag_sound db g fuel a1 y h
+        · next a2 hny _ =>
+          rw [← prior_exec db g y, hny]
+          exact sameSubdag_sound db g fuel x a2 h
+        · next _ a1 hnx _ =>
+          rw [← prior_exec db g x, hnx]
+          exact sameSubdag_sound db g fuel a1 y h
+        · next _ a2 hny _ _ =>
+          rw [← prior_exec db g y, hny]
+          exact sameSubdag_sound db g fuel x a2 h
+        · next p1 a1 p2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next e1 a1 e2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next p1 e1 a1 p2 e2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1, h.1.2, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next s1 a1 s2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next k1 o1 f1 a1 k2 o2 f2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1.1, h.1.1.2, h.1.2, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next w1 a1 w2 a2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1, sameSubdag_sound db g fuel a1 a2 h.2]
+        · next k1 p1 l1 r1 k2 p2 l2 r2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1.1, h.1.1.2,
+            sameSubdag_sound db g fuel l1 l2 h.1.2, sameSubdag_sound db g fuel r1 r2 h.2]
+        · next u1 l1 r1 u2 l2 r2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1,
+            sameSubdag_sound db g fuel l1 l2 h.1.2, sameSubdag_sound db g fuel r1 r2 h.2]
+        · next u1 l1 r1 u2 l2 r2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1,
+            sameSubdag_sound db g fuel l1 l2 h.1.2, sameSubdag_sound db g fuel r1 r2 h.2]
+        · next u1 l1 r1 u2 l2 r2 hnx hny =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [← prior_exec db g x, ← prior_exec db g y, hnx, hny]
+          simp only [Node.exec, h.1.1,
+            sameSubdag_sound db g fuel l1 l2 h.1.2, sameSubdag_sound db g fuel r1 r2 h.2]
+        · contradiction
+
+private inductive RollupKind
+  | sum | min | max
+  deriving DecidableEq
+
+private def aggKindExpr : Aggregate → Option (RollupKind × Expr)
+  | .sum e => some (.sum, e)
+  | .min e => some (.min, e)
+  | .max e => some (.max, e)
+  | _ => none
+
+private theorem aggKindExpr_props {f1 f2 : Aggregate} {k : RollupKind} {e1 e2 : Expr}
+    (h1 : aggKindExpr f1 = some (k, e1)) (h2 : aggKindExpr f2 = some (k, e2)) :
+    isRollupable f1 = true ∧
+    (∀ outCol, rollupCall f1 outCol = rollupCall f2 outCol) ∧
+    (∀ t1 t2, numbers e1 t1 = numbers e2 t2 → f1.eval t1 = f2.eval t2) := by
+  cases f1 <;> cases f2 <;> simp [aggKindExpr] at h1 h2
+  all_goals (rcases h1 with ⟨rfl, rfl⟩; rcases h2 with ⟨hk, rfl⟩; cases hk)
+  all_goals exact ⟨rfl, fun _ => rfl, fun t1 t2 h => by simp [Aggregate.eval, h]⟩
+
+private theorem numbers_map_project (es : List Expr) (e : Expr) (t : Table) :
+    numbers e (t.map (SummonDB.project es)) = numbers (e.substCols es) t := by
+  simp only [numbers, List.filterMap_map]
+  congr 1
+  funext r
+  simp [Expr.subst_eval]
+
+/-- Unwrap transparent spool/exchange and pure projection layers above an aggregate
+input, substituting column references through each projection list. -/
+private def unwrapProjExpr : Nat → Graph → Nat → Expr → Nat × Expr
+  | 0, _, idx, e => (idx, e)
+  | fuel + 1, g, idx, e =>
+    match prior g idx with
+    | .tableSpool sub | .exchange _ sub => unwrapProjExpr fuel g sub e
+    | .project es sub => unwrapProjExpr fuel g sub (e.substCols es)
+    | .calc p es sub =>
+      if p == .const true then unwrapProjExpr fuel g sub (e.substCols es)
+      else (idx, e)
+    | _ => (idx, e)
+
+private theorem unwrapProjExpr_numbers (db : DB) (g : Graph) :
+    ∀ (fuel idx : Nat) (e : Expr),
+      let (sub, e') := unwrapProjExpr fuel g idx e
+      numbers e (read (tables db g) idx) = numbers e' (read (tables db g) sub)
+  | 0, _, _ => rfl
+  | fuel + 1, idx, e => by
+    unfold unwrapProjExpr
+    cases hpr : prior g idx with
+    | tableSpool sub =>
+      rw [← prior_exec db g idx, hpr]
+      exact unwrapProjExpr_numbers db g fuel sub e
+    | exchange _ sub =>
+      rw [← prior_exec db g idx, hpr]
+      exact unwrapProjExpr_numbers db g fuel sub e
+    | project es sub =>
+      rw [← prior_exec db g idx, hpr]
+      dsimp only [Node.exec]
+      rw [numbers_map_project]
+      exact unwrapProjExpr_numbers db g fuel sub (e.substCols es)
+    | «calc» p es sub =>
+      dsimp only
+      split
+      · next hp =>
+        rw [← prior_exec db g idx, hpr]
+        have hfilt : (read (tables db g) sub).filter (test p) = read (tables db g) sub := by
+          simp [beq_iff_eq.mp hp, test, Pred.eval, Truth.accept]
+        dsimp only [Node.exec]
+        rw [hfilt, numbers_map_project]
+        exact unwrapProjExpr_numbers db g fuel sub (e.substCols es)
+      · rfl
+    | _ => rfl
+
+private theorem cell_arith_number? (f : ℚ → ℚ → ℚ) (x y : Cell) :
+    (Cell.arith f x y).number? =
+      match x.number?, y.number? with
+      | some a, some b => some (f a b)
+      | _, _ => none := by
+  unfold Cell.arith
+  cases x.number? <;> cases y.number? <;> rfl
+
+private theorem cell_absolute_number? (x : Cell) :
+    x.absolute.number? =
+      match x.number? with
+      | some a => some (if a < 0 then -a else a)
+      | none => none := by
+  unfold Cell.absolute
+  cases x.number? <;> rfl
+
+private theorem checked_number_number? (x : Cell) :
+    (DataType.number.checked x).number? = x.number? := by
+  cases x with
+  | scalar a => cases a <;> rfl
+  | _ => rfl
+
+/-- Strip redundant `.call (.cast .number)` wrappers inside numeric expressions. -/
+private def stripNumCast : Expr → Expr
+  | .call (.cast .number) a _ => stripNumCast a
+  | .mul a b => .mul (stripNumCast a) (stripNumCast b)
+  | .add a b => .add (stripNumCast a) (stripNumCast b)
+  | .abs a => .abs (stripNumCast a)
+  | e => e
+
+private theorem stripNumCast_number? (e : Expr) (r : Row) :
+    ((stripNumCast e).eval r).number? = (e.eval r).number? := by
+  induction e with
+  | col _ | lit _ => rfl
+  | abs a ih =>
+    simp only [stripNumCast, Expr.eval, cell_absolute_number?, ih]
+  | add a b iha ihb =>
+    simp only [stripNumCast, Expr.eval, cell_arith_number?, iha, ihb]
+  | mul a b iha ihb =>
+    simp only [stripNumCast, Expr.eval, cell_arith_number?, iha, ihb]
+  | call op a b iha _ =>
+    cases op with
+    | cast dt =>
+      cases dt with
+      | scalar k =>
+        cases k <;> try rfl
+        simp only [stripNumCast]
+        change ((stripNumCast a).eval r).number? =
+          (DataType.number.checked (a.eval r)).number?
+        rw [iha, checked_number_number?]
+      | _ => rfl
+    | _ => rfl
+
+/-- Structural equivalence of numeric expressions modulo commutativity of `+` and `*`. -/
+private def sameNumExprCore : Expr → Expr → Bool
+  | .mul a1 b1, .mul a2 b2 =>
+    (sameNumExprCore a1 a2 && sameNumExprCore b1 b2) ||
+    (sameNumExprCore a1 b2 && sameNumExprCore b1 a2)
+  | .add a1 b1, .add a2 b2 =>
+    (sameNumExprCore a1 a2 && sameNumExprCore b1 b2) ||
+    (sameNumExprCore a1 b2 && sameNumExprCore b1 a2)
+  | .abs a1, .abs a2 => sameNumExprCore a1 a2
+  | e1, e2 => e1 == e2
+
+private theorem sameNumExprCore_number? :
+    ∀ (e1 e2 : Expr), sameNumExprCore e1 e2 = true →
+      ∀ r, (e1.eval r).number? = (e2.eval r).number?
+  | .mul a1 b1, .mul a2 b2, h, r => by
+    simp only [sameNumExprCore, Bool.or_eq_true, Bool.and_eq_true] at h
+    simp only [Expr.eval, cell_arith_number?]
+    rcases h with ⟨ha, hb⟩ | ⟨hab, hba⟩
+    · rw [sameNumExprCore_number? a1 a2 ha r, sameNumExprCore_number? b1 b2 hb r]
+    · rw [sameNumExprCore_number? a1 b2 hab r, sameNumExprCore_number? b1 a2 hba r]
+      cases (b2.eval r).number? <;> cases (a2.eval r).number? <;> simp [Rat.mul_comm]
+  | .add a1 b1, .add a2 b2, h, r => by
+    simp only [sameNumExprCore, Bool.or_eq_true, Bool.and_eq_true] at h
+    simp only [Expr.eval, cell_arith_number?]
+    rcases h with ⟨ha, hb⟩ | ⟨hab, hba⟩
+    · rw [sameNumExprCore_number? a1 a2 ha r, sameNumExprCore_number? b1 b2 hb r]
+    · rw [sameNumExprCore_number? a1 b2 hab r, sameNumExprCore_number? b1 a2 hba r]
+      cases (b2.eval r).number? <;> cases (a2.eval r).number? <;> simp [Rat.add_comm]
+  | .abs a1, .abs a2, h, r => by
+    simp only [sameNumExprCore] at h
+    simp only [Expr.eval, cell_absolute_number?, sameNumExprCore_number? a1 a2 h r]
+  | .col _, e2, h, r
+  | .lit _, e2, h, r
+  | .call _ _ _, e2, h, r
+  | .mul _ _, .col _, h, r
+  | .mul _ _, .lit _, h, r
+  | .mul _ _, .add _ _, h, r
+  | .mul _ _, .abs _, h, r
+  | .mul _ _, .call _ _ _, h, r
+  | .add _ _, .col _, h, r
+  | .add _ _, .lit _, h, r
+  | .add _ _, .mul _ _, h, r
+  | .add _ _, .abs _, h, r
+  | .add _ _, .call _ _ _, h, r
+  | .abs _, .col _, h, r
+  | .abs _, .lit _, h, r
+  | .abs _, .mul _ _, h, r
+  | .abs _, .add _ _, h, r
+  | .abs _, .call _ _ _, h, r => by
+    simp only [sameNumExprCore, beq_iff_eq] at h
+    rw [h]
+
+private def sameNumExpr (e1 e2 : Expr) : Bool :=
+  sameNumExprCore (stripNumCast e1) (stripNumCast e2)
+
+private theorem sameNumExpr_numbers {e1 e2 : Expr} (h : sameNumExpr e1 e2 = true) (t : Table) :
+    numbers e1 t = numbers e2 t := by
+  simp only [numbers]
+  congr 1
+  funext r
+  rw [← stripNumCast_number? e1 r, ← stripNumCast_number? e2 r]
+  exact sameNumExprCore_number? (stripNumCast e1) (stripNumCast e2) h r
+
+/-- Check whether two already-unwrapped `(subdag, expr)` pairs yield the exact same
+numeric stream, including when both sit on matching `calc`/`filter` nodes over
+structurally identical sub-DAGs or differ only by numeric casts / `+`,`*` commutativity. -/
+private def sameUnwrappedInput (g : Graph) (s1 : Nat) (e1 : Expr) (s2 : Nat) (e2 : Expr) : Bool :=
+  if sameNumExpr e1 e2 && sameSubdag 16 g s1 s2 then true
+  else
+    match prior g s1, prior g s2 with
+    | .calc p1 es1 b1, .calc p2 es2 b2 =>
+      p1 == p2 && sameNumExpr (e1.substCols es1) (e2.substCols es2) && sameSubdag 16 g b1 b2
+    | .calc p1 es1 b1, .filter p2 b2 =>
+      p1 == p2 && sameNumExpr (e1.substCols es1) e2 && sameSubdag 16 g b1 b2
+    | .filter p1 b1, .calc p2 es2 b2 =>
+      p1 == p2 && sameNumExpr e1 (e2.substCols es2) && sameSubdag 16 g b1 b2
+    | _, _ => false
+
+private theorem sameUnwrappedInput_sound (db : DB) (g : Graph)
+    (s1 : Nat) (e1 : Expr) (s2 : Nat) (e2 : Expr)
+    (h : sameUnwrappedInput g s1 e1 s2 e2 = true) :
+    numbers e1 (read (tables db g) s1) = numbers e2 (read (tables db g) s2) := by
+  unfold sameUnwrappedInput at h
+  split at h
+  · next heq =>
+    simp only [Bool.and_eq_true] at heq
+    rw [sameSubdag_sound db g 16 s1 s2 heq.2]
+    exact sameNumExpr_numbers heq.1 _
+  · split at h
+    · next p1 es1 b1 p2 es2 b2 hs1 hs2 =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rw [← prior_exec db g s1, ← prior_exec db g s2, hs1, hs2]
+      simp only [Node.exec, numbers_map_project, h.1.1,
+        sameSubdag_sound db g 16 b1 b2 h.2]
+      exact sameNumExpr_numbers h.1.2 _
+    · next p1 es1 b1 p2 b2 hs1 hs2 =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rw [← prior_exec db g s1, ← prior_exec db g s2, hs1, hs2]
+      simp only [Node.exec, numbers_map_project, h.1.1,
+        sameSubdag_sound db g 16 b1 b2 h.2]
+      exact sameNumExpr_numbers h.1.2 _
+    · next p1 b1 p2 es2 b2 hs1 hs2 =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rw [← prior_exec db g s1, ← prior_exec db g s2, hs1, hs2]
+      simp only [Node.exec, numbers_map_project, h.1.1,
+        sameSubdag_sound db g 16 b1 b2 h.2]
+      exact sameNumExpr_numbers h.1.2 _
+    · contradiction
+
+private def projectedCallMatch (g : Graph) (grpIn globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) (c : AggCall) : Bool :=
+  if !c.distinct && c.filter == .const true then
+    match aggKindExpr c.fn with
+    | some (k', eGrp) =>
+      if k' == k then
+        let (grpSub, eGrp') := unwrapProjExpr 8 g grpIn eGrp
+        sameUnwrappedInput g grpSub eGrp' globSub eGlob
+      else false
+    | none => false
+  else false
+
+private theorem projectedCallMatch_spec (g : Graph) (grpIn globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) (c : AggCall)
+    (h : projectedCallMatch g grpIn globSub k eGlob c = true) :
+    c.distinct = false ∧
+    c.filter = .const true ∧
+    ∃ eGrp, aggKindExpr c.fn = some (k, eGrp) ∧
+      let (grpSub, eGrp') := unwrapProjExpr 8 g grpIn eGrp
+      sameUnwrappedInput g grpSub eGrp' globSub eGlob = true := by
+  unfold projectedCallMatch at h
+  split at h
+  · next hcf =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hcf
+    cases hke : aggKindExpr c.fn with
+    | none => simp [hke] at h
+    | some ke =>
+      rcases ke with ⟨k', eGrp⟩
+      simp only [hke] at h
+      split at h
+      · next hkk =>
+        have hk : k' = k := beq_iff_eq.mp hkk
+        subst hk
+        exact ⟨hcf.1, hcf.2, eGrp, rfl, h⟩
+      · contradiction
+  · contradiction
+
+private def findProjectedCallPos (g : Graph) (grpIn globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) : List AggCall → Option (Nat × AggCall)
+  | [] => none
+  | c :: rest =>
+    if projectedCallMatch g grpIn globSub k eGlob c then some (0, c)
+    else (findProjectedCallPos g grpIn globSub k eGlob rest).map fun (p, c') => (p + 1, c')
+
+private theorem findProjectedCallPos_spec (g : Graph) (grpIn globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) :
+    ∀ (calls : List AggCall) (pos : Nat) (cGrp : AggCall),
+      findProjectedCallPos g grpIn globSub k eGlob calls = some (pos, cGrp) →
+      calls[pos]? = some cGrp ∧
+      cGrp.distinct = false ∧
+      cGrp.filter = .const true ∧
+      ∃ eGrp, aggKindExpr cGrp.fn = some (k, eGrp) ∧
+        let (grpSub, eGrp') := unwrapProjExpr 8 g grpIn eGrp
+        sameUnwrappedInput g grpSub eGrp' globSub eGlob = true
+  | [], _, _, h => by simp [findProjectedCallPos] at h
+  | c :: rest, pos, cGrp, h => by
+    simp only [findProjectedCallPos] at h
+    split at h
+    · next hmatch =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      rcases projectedCallMatch_spec g grpIn globSub k eGlob c hmatch with
+        ⟨hdist, hfilt, hex⟩
+      exact ⟨by simp, hdist, hfilt, hex⟩
+    · simp only [Option.map_eq_some_iff] at h
+      rcases h with ⟨⟨p, c'⟩, hp, hpair⟩
+      simp only [Prod.mk.injEq] at hpair
+      rcases hpair with ⟨rfl, rfl⟩
+      rcases findProjectedCallPos_spec g grpIn globSub k eGlob rest p c' hp with
+        ⟨hget, hdist, hfilt, hex⟩
+      exact ⟨by simpa using hget, hdist, hfilt, hex⟩
+
+private def findProjectedGroupedSource (g : Graph) (globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) :
+    Graph → Nat → Option (Nat × Grouping × Nat × Nat × AggCall)
+  | [], _ => none
+  | n :: rest, idx =>
+    match n with
+    | .aggregate grp j =>
+      if grp.sets.isNone && !grp.keys.isEmpty then
+        match findProjectedCallPos g (idx + 1 + j) globSub k eGlob grp.calls with
+        | some (pos, cGrp) => some (idx, grp, j, pos, cGrp)
+        | none => findProjectedGroupedSource g globSub k eGlob rest (idx + 1)
+      else
+        findProjectedGroupedSource g globSub k eGlob rest (idx + 1)
+    | _ => findProjectedGroupedSource g globSub k eGlob rest (idx + 1)
+
+private theorem findProjectedGroupedSource_spec (g : Graph) (globSub : Nat)
+    (k : RollupKind) (eGlob : Expr) :
+    ∀ (rest : Graph) (offset hIdx : Nat) (grp : Grouping) (j pos : Nat) (cGrp : AggCall),
+      findProjectedGroupedSource g globSub k eGlob rest offset = some (hIdx, grp, j, pos, cGrp) →
+      offset ≤ hIdx ∧
+      rest[hIdx - offset]? = some (.aggregate grp j) ∧
+      grp.sets = none ∧
+      grp.keys ≠ [] ∧
+      grp.calls[pos]? = some cGrp ∧
+      cGrp.distinct = false ∧
+      cGrp.filter = .const true ∧
+      ∃ eGrp, aggKindExpr cGrp.fn = some (k, eGrp) ∧
+        let (grpSub, eGrp') := unwrapProjExpr 8 g (hIdx + 1 + j) eGrp
+        sameUnwrappedInput g grpSub eGrp' globSub eGlob = true
+  | [], _, _, _, _, _, _, h => by simp [findProjectedGroupedSource] at h
+  | n :: rest, offset, hIdx, grp, j, pos, cGrp, h => by
+    have step_rest
+        (hrec : findProjectedGroupedSource g globSub k eGlob rest (offset + 1) =
+          some (hIdx, grp, j, pos, cGrp)) :
+        offset ≤ hIdx ∧
+        (n :: rest)[hIdx - offset]? = some (.aggregate grp j) ∧
+        grp.sets = none ∧
+        grp.keys ≠ [] ∧
+        grp.calls[pos]? = some cGrp ∧
+        cGrp.distinct = false ∧
+        cGrp.filter = .const true ∧
+        ∃ eGrp, aggKindExpr cGrp.fn = some (k, eGrp) ∧
+          let (grpSub, eGrp') := unwrapProjExpr 8 g (hIdx + 1 + j) eGrp
+          sameUnwrappedInput g grpSub eGrp' globSub eGlob = true := by
+      rcases findProjectedGroupedSource_spec g globSub k eGlob rest (offset + 1)
+          hIdx grp j pos cGrp hrec with
+        ⟨hle, hget, hsets, hne, hpos, hdist, hfilt, hex⟩
+      refine ⟨by omega, ?_, hsets, hne, hpos, hdist, hfilt, hex⟩
+      have hsub : hIdx - offset = (hIdx - (offset + 1)) + 1 := by omega
+      rw [hsub, List.getElem?_cons_succ]
+      exact hget
+    cases n with
+    | aggregate grp0 j0 =>
+      simp only [findProjectedGroupedSource] at h
+      split at h
+      · next hcond =>
+        cases hfind : findProjectedCallPos g (offset + 1 + j0) globSub k eGlob grp0.calls with
+        | none =>
+          simp only [hfind] at h
+          exact step_rest h
+        | some res =>
+          rcases res with ⟨pos0, cGrp0⟩
+          simp only [hfind, Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          simp only [Bool.and_eq_true, Option.isNone_iff_eq_none,
+            Bool.not_eq_true', List.isEmpty_eq_false_iff] at hcond
+          rcases findProjectedCallPos_spec g (offset + 1 + j0) globSub k eGlob
+              grp0.calls pos0 cGrp0 hfind with
+            ⟨hpos, hdist, hfilt, hex⟩
+          exact ⟨Nat.le_refl _, by simp, hcond.1, hcond.2, hpos, hdist, hfilt, hex⟩
+      · exact step_rest h
+    | _ =>
+      simp only [findProjectedGroupedSource] at h
+      exact step_rest h
+
+private theorem globalRollup_projected_sound (grp : Grouping) (cGrp cGlob : AggCall)
+    (pos : Nat) (t1 t2 : Table) (k : RollupKind) (eGrp eGlob : Expr)
+    (hsets : grp.sets = none) (hne : grp.keys ≠ [])
+    (hpos : grp.calls[pos]? = some cGrp)
+    (hdist1 : cGrp.distinct = false) (hfilt1 : cGrp.filter = .const true)
+    (hdist2 : cGlob.distinct = false) (hfilt2 : cGlob.filter = .const true)
+    (hk1 : aggKindExpr cGrp.fn = some (k, eGrp))
+    (hk2 : aggKindExpr cGlob.fn = some (k, eGlob))
+    (hnums : numbers eGrp t1 = numbers eGlob t2) :
+    Grouping.run { keys := [], calls := [rollupCall cGlob.fn (grp.keys.length + pos)] }
+        (grp.run t1) =
+      Grouping.run { keys := [], sets := none, calls := [cGlob] } t2 := by
+  rcases aggKindExpr_props hk1 hk2 with ⟨hroll1, hrcall, heval⟩
+  rw [← hrcall (grp.keys.length + pos)]
+  rw [globalRollup_sound grp cGrp pos t1 hsets hne hpos hdist1 hfilt1 hroll1]
+  have h1 : Grouping.run { keys := [], sets := none, calls := [cGrp] } t1 = [[cGrp.run t1]] := by
+    simp [Grouping.run, project]
+  have h2 : Grouping.run { keys := [], sets := none, calls := [cGlob] } t2 = [[cGlob.run t2]] := by
+    simp [Grouping.run, project]
+  rw [h1, h2]
+  rw [aggCall_run_simple cGrp hdist1 hfilt1 t1, aggCall_run_simple cGlob hdist2 hfilt2 t2,
+    heval t1 t2 hnums]
+
+/-- Attempt to roll up a single-call global aggregate `(glob, i)` from an existing
+grouped aggregate in `g`. -/
+private def tryRollupGlobal (g : Graph) (glob : Grouping) (i : Nat) : Option Node :=
+  if glob.keys.isEmpty && glob.sets.isNone then
+    match glob.calls with
+    | [c] =>
+      if !c.distinct && c.filter == .const true && isRollupable c.fn then
+        match findGroupedSource c i g 0 with
+        | some (hIdx, grp, _, pos) =>
+          let outCol := grp.keys.length + pos
+          some (.aggregate { keys := [], calls := [rollupCall c.fn outCol] } hIdx)
+        | none =>
+          match aggKindExpr c.fn with
+          | some (k, eGlob) =>
+            let (globSub, eGlob') := unwrapProjExpr 8 g i eGlob
+            match findProjectedGroupedSource g globSub k eGlob' g 0 with
+            | some (hIdx, grp, _, pos, _) =>
+              let outCol := grp.keys.length + pos
+              some (.aggregate { keys := [], calls := [rollupCall c.fn outCol] } hIdx)
+            | none => none
+          | none => none
+      else none
+    | _ => none
+  else none
+
+private theorem tryRollupGlobal_sound (db : DB) (g : Graph) (glob : Grouping) (i : Nat)
+    (out : Node) (h : tryRollupGlobal g glob i = some out) :
+    out.exec db (read (tables db g)) = glob.run (read (tables db g) i) := by
+  unfold tryRollupGlobal at h
+  split at h
+  · next hglob =>
+    cases hcalls : glob.calls with
+    | nil => simp [hcalls] at h
+    | cons c rest =>
+      cases rest with
+      | cons _ _ => simp [hcalls] at h
+      | nil =>
+        simp only [hcalls] at h
+        split at h
+        · next hc =>
+          simp only [Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hglob
+          simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
+          have hglob_eq : glob = { keys := [], sets := none, calls := [c] } := by
+            cases glob
+            simp only at hglob hcalls
+            simp [hglob.1, hglob.2, hcalls]
+          cases hfind : findGroupedSource c i g 0 with
+          | some res =>
+            rcases res with ⟨hIdx, grp, j, pos⟩
+            simp only [hfind, Option.some.injEq] at h
+            subst h
+            rcases findGroupedSource_spec c i g 0 hIdx grp j pos hfind with
+              ⟨_, hget, hij, hgrp_sets, hgrp_ne, hpos⟩
+            simp only [Nat.sub_zero] at hget
+            have hread : read (tables db g) hIdx = grp.run (read (tables db g) i) := by
+              have hr := read_tables_at db g hIdx (.aggregate grp j) hget
+              simpa [Node.exec, hij] using hr
+            change Grouping.run { keys := [], calls := [rollupCall c.fn (grp.keys.length + pos)] }
+                (read (tables db g) hIdx) = glob.run (read (tables db g) i)
+            rw [hread, hglob_eq]
+            exact globalRollup_sound grp c pos (read (tables db g) i)
+              hgrp_sets hgrp_ne hpos hc.1.1 hc.1.2 hc.2
+          | none =>
+            simp only [hfind] at h
+            cases hke : aggKindExpr c.fn with
+            | none => simp [hke] at h
+            | some ke =>
+              rcases ke with ⟨k, eGlob⟩
+              simp only [hke] at h
+              cases hfind2 : findProjectedGroupedSource g
+                  (unwrapProjExpr 8 g i eGlob).1 k (unwrapProjExpr 8 g i eGlob).2 g 0 with
+              | none => simp [hfind2] at h
+              | some res =>
+                rcases res with ⟨hIdx, grp, j, pos, cGrp⟩
+                simp only [hfind2, Option.some.injEq] at h
+                subst h
+                rcases findProjectedGroupedSource_spec g
+                    (unwrapProjExpr 8 g i eGlob).1 k (unwrapProjExpr 8 g i eGlob).2
+                    g 0 hIdx grp j pos cGrp hfind2 with
+                  ⟨_, hget, hgrp_sets, hgrp_ne, hpos, hdist1, hfilt1, eGrp, hk1, hsame⟩
+                simp only [Nat.sub_zero] at hget
+                have hread : read (tables db g) hIdx =
+                    grp.run (read (tables db g) (hIdx + 1 + j)) := by
+                  have hr := read_tables_at db g hIdx (.aggregate grp j) hget
+                  simpa [Node.exec] using hr
+                have hnums1 := unwrapProjExpr_numbers db g 8 (hIdx + 1 + j) eGrp
+                have hnums2 := unwrapProjExpr_numbers db g 8 i eGlob
+                have hnums_mid := sameUnwrappedInput_sound db g
+                  (unwrapProjExpr 8 g (hIdx + 1 + j) eGrp).1
+                  (unwrapProjExpr 8 g (hIdx + 1 + j) eGrp).2
+                  (unwrapProjExpr 8 g i eGlob).1
+                  (unwrapProjExpr 8 g i eGlob).2 hsame
+                have hnums : numbers eGrp (read (tables db g) (hIdx + 1 + j)) =
+                    numbers eGlob (read (tables db g) i) :=
+                  hnums1.trans (hnums_mid.trans hnums2.symm)
+                change Grouping.run
+                    { keys := [], calls := [rollupCall c.fn (grp.keys.length + pos)] }
+                    (read (tables db g) hIdx) = glob.run (read (tables db g) i)
+                rw [hread, hglob_eq]
+                exact globalRollup_projected_sound grp cGrp c pos
+                  (read (tables db g) (hIdx + 1 + j)) (read (tables db g) i)
+                  k eGrp eGlob hgrp_sets hgrp_ne hpos hdist1 hfilt1 hc.1.1 hc.1.2
+                  hk1 hke hnums
+        · cases h
+  · cases h
+
+/-- Rewrite a unary wrapper chain (`.project` / `.filter` / `.calc` / `.tableSpool` / `.exchange`)
+leading to a global aggregate in `g`, so rollups fire regardless of whether the grouped
+or global branch appears earlier in the DAG topological order (as in Q11's join). -/
+private def rewriteGlobalBranch : Nat → Graph → Nat → Option Graph
+  | 0, _, _ => none
+  | fuel + 1, g, idx =>
+    match prior g idx with
+    | .aggregate glob i =>
+      match tryRollupGlobal g glob i with
+      | some rolled => some [rolled]
+      | none => none
+    | .project es sub =>
+      (rewriteGlobalBranch fuel g sub).map fun nodes => .project es 0 :: nodes
+    | .filter p sub =>
+      (rewriteGlobalBranch fuel g sub).map fun nodes => .filter p 0 :: nodes
+    | .calc p es sub =>
+      (rewriteGlobalBranch fuel g sub).map fun nodes => .calc p es 0 :: nodes
+    | .tableSpool sub | .exchange _ sub =>
+      rewriteGlobalBranch fuel g sub
+    | _ => none
+
+private theorem rewriteGlobalBranch_sound (db : DB) (g : Graph) :
+    ∀ (fuel idx : Nat) (nodes : Graph),
+      rewriteGlobalBranch fuel g idx = some nodes →
+      read (tables db (nodes ++ g)) 0 = read (tables db g) idx
+  | 0, _, _, h => by cases h
+  | fuel + 1, idx, nodes, h => by
+    unfold rewriteGlobalBranch at h
+    have hpr := (prior_exec db g idx).symm
+    cases hp : prior g idx with
+    | aggregate glob i =>
+      rw [hp] at h hpr
+      dsimp only at h
+      cases htry : tryRollupGlobal g glob i with
+      | none => simp [htry] at h
+      | some rolled =>
+        simp only [htry, Option.some.injEq] at h
+        subst h
+        rw [hpr]
+        simp only [List.cons_append, List.nil_append, tables_cons, read]
+        exact tryRollupGlobal_sound db g glob i rolled htry
+    | project es sub =>
+      rw [hp] at h hpr
+      simp only [Option.map_eq_some_iff] at h
+      rcases h with ⟨subNodes, hsub, rfl⟩
+      have ih := rewriteGlobalBranch_sound db g fuel sub subNodes hsub
+      rw [hpr]
+      change (read (tables db (subNodes ++ g)) 0).map (project es) =
+        (read (tables db g) sub).map (project es)
+      rw [ih]
+    | filter p sub =>
+      rw [hp] at h hpr
+      simp only [Option.map_eq_some_iff] at h
+      rcases h with ⟨subNodes, hsub, rfl⟩
+      have ih := rewriteGlobalBranch_sound db g fuel sub subNodes hsub
+      rw [hpr]
+      change (read (tables db (subNodes ++ g)) 0).filter (test p) =
+        (read (tables db g) sub).filter (test p)
+      rw [ih]
+    | «calc» p es sub =>
+      rw [hp] at h hpr
+      simp only [Option.map_eq_some_iff] at h
+      rcases h with ⟨subNodes, hsub, rfl⟩
+      have ih := rewriteGlobalBranch_sound db g fuel sub subNodes hsub
+      rw [hpr]
+      change ((read (tables db (subNodes ++ g)) 0).filter (test p)).map (project es) =
+        ((read (tables db g) sub).filter (test p)).map (project es)
+      rw [ih]
+    | tableSpool sub =>
+      rw [hp] at h hpr
+      rw [hpr]
+      exact rewriteGlobalBranch_sound db g fuel sub nodes h
+    | exchange _ sub =>
+      rw [hp] at h hpr
+      rw [hpr]
+      exact rewriteGlobalBranch_sound db g fuel sub nodes h
+    | _ => simp [hp] at h
+
 /-- Derive a single-call global aggregate (`SUM`, `MIN`, `MAX`) directly from an
-existing grouped aggregate over the same input table. -/
+existing grouped aggregate over the same input table, or over a structurally
+equivalent sub-DAG reached through distinct projection chains (as in TPC-H Q11). -/
 def globalFromGroupedRule : Expansion where
   apply g n := match n with
     | .aggregate glob i =>
-      if glob.keys.isEmpty && glob.sets.isNone then
-        match glob.calls with
-        | [c] =>
-          if !c.distinct && c.filter == .const true && isRollupable c.fn then
-            match findGroupedSource c i g 0 with
-            | some (hIdx, grp, _, pos) =>
-              let outCol := grp.keys.length + pos
-              ⟨[.aggregate { keys := [], calls := [rollupCall c.fn outCol] } hIdx], 0⟩
-            | none => .keep n
-          else .keep n
-        | _ => .keep n
-      else .keep n
+      match tryRollupGlobal g glob i with
+      | some rolled => ⟨[rolled], 0⟩
+      | none => .keep n
+    | .join kind pred l r =>
+      match rewriteGlobalBranch 8 g r with
+      | some rNodes => ⟨.join kind pred (l + rNodes.length) 0 :: rNodes, 0⟩
+      | none =>
+        match rewriteGlobalBranch 8 g l with
+        | some lNodes => ⟨.join kind pred 0 (r + lNodes.length) :: lNodes, 0⟩
+        | none => .keep n
     | _ => .keep n
   sound db g n := by
     cases n with
     | aggregate glob i =>
       dsimp only
-      split
-      · next hglob =>
-        cases hcalls : glob.calls with
-        | nil => rfl
-        | cons c rest =>
-          cases rest with
-          | cons _ _ => rfl
-          | nil =>
-            dsimp only
-            split
-            · next hc =>
-              cases hfind : findGroupedSource c i g 0 with
-              | none => rfl
-              | some res =>
-                rcases res with ⟨hIdx, grp, j, pos⟩
-                rcases findGroupedSource_spec c i g 0 hIdx grp j pos hfind with
-                  ⟨_, hget, hij, hgrp_sets, hgrp_ne, hpos⟩
-                simp only [Nat.sub_zero] at hget
-                simp only [Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hglob
-                simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
-                have hread : read (tables db g) hIdx = grp.run (read (tables db g) i) := by
-                  have h := read_tables_at db g hIdx (.aggregate grp j) hget
-                  simpa [Node.exec, hij] using h
-                have hglob_eq : glob = { keys := [], sets := none, calls := [c] } := by
-                  cases glob
-                  simp only at hglob hcalls
-                  simp [hglob.1, hglob.2, hcalls]
-                change Grouping.run { keys := [], calls := [rollupCall c.fn (grp.keys.length + pos)] }
-                    (read (tables db g) hIdx) = glob.run (read (tables db g) i)
-                rw [hread, hglob_eq]
-                exact globalRollup_sound grp c pos (read (tables db g) i)
-                  hgrp_sets hgrp_ne hpos hc.1.1 hc.1.2 hc.2
-            · rfl
-      · rfl
+      cases htry : tryRollupGlobal g glob i with
+      | none => rfl
+      | some rolled =>
+        change rolled.exec db (read (tables db g)) = glob.run (read (tables db g) i)
+        exact tryRollupGlobal_sound db g glob i rolled htry
+    | join kind pred l r =>
+      dsimp only
+      cases hr : rewriteGlobalBranch 8 g r with
+      | some rNodes =>
+        change (Node.join kind pred (l + rNodes.length) 0).exec db (read (tables db (rNodes ++ g))) =
+          (Node.join kind pred l r).exec db (read (tables db g))
+        simp only [Node.exec, read_append db rNodes g l,
+          rewriteGlobalBranch_sound db g 8 r rNodes hr]
+      | none =>
+        dsimp only
+        cases hl : rewriteGlobalBranch 8 g l with
+        | some lNodes =>
+          change (Node.join kind pred 0 (r + lNodes.length)).exec db (read (tables db (lNodes ++ g))) =
+            (Node.join kind pred l r).exec db (read (tables db g))
+          simp only [Node.exec, read_append db lNodes g r,
+            rewriteGlobalBranch_sound db g 8 l lNodes hl]
+        | none => rfl
     | _ => rfl
 
 end SummonDB.DAG

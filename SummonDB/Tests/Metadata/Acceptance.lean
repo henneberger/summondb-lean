@@ -1,6 +1,11 @@
 import SummonDB.Tests.Metadata.Cache
 import SummonDB.Tests.Metadata.Relational
 import SummonDB.Metadata.Cardinality
+import SummonDB.Metadata.Cardinality.Deductions
+import SummonDB.Metadata.Cardinality.ReverseTransfer
+import SummonDB.Metadata.Cardinality.MatchDeductions
+import SummonDB.Optimizer.Evidence
+import SummonDB.Optimizer.Result.Conditional
 import SummonDB.Statistics.Cardinality
 import SummonDB.DAG.Validation
 
@@ -345,5 +350,111 @@ theorem estimated_stats_cannot_certify_lower_bound :
   refine ⟨sampleDB, { rows := fun _ => 100, selectivity := fun _ => 5000 },
           [.filter gt1 0, .scan "empty"], ?_⟩
   decide
+
+/-! ## Intermediate Proofs, Reverse Propagation & Counterexamples -/
+
+-- Counts-plus-containment: `bagEq_of_count_le_and_length_eq`.
+example : BagEq ([[.num 1], [.num 2], [.num 1]] : Table) [[.num 2], [.num 1], [.num 1]] :=
+  bagEq_of_count_le_and_length_eq (by
+    intro r
+    by_cases h1 : r = [.num 1]
+    · subst h1; decide
+    · by_cases h2 : r = [.num 2]
+      · subst h2; decide
+      · have h0 : ([[.num 1], [.num 2], [.num 1]] : Table).count r = 0 :=
+          List.count_eq_zero.mpr (by simp [h1, h2])
+        omega) rfl
+
+-- Filter identity from equal row counts: `filter_eq_self_of_length_eq`.
+example :
+    (([[.num 2], [.num 3]] : Table).filter (test gt1)) = [[.num 2], [.num 3]] :=
+  filter_eq_self_of_length_eq (by decide)
+
+-- Bounded forward + reverse worklist propagation:
+-- filter `[100, ∞)` on output intersected with `[0, 100]` on input yields `exact 100` on input.
+private def propFilterGraph : Graph := [.filter gt1 0, .scan "items"]
+
+#guard propagateBoundsWorklist 4 propFilterGraph
+    [(0, CardBound.atLeast 100), (1, CardBound.atMost 100)] ==
+  some [CardBound.exact 100, CardBound.exact 100]
+
+-- Contradiction in worklist propagation returns `none` (never certifies emptiness).
+#guard propagateBoundsWorklist 4 propFilterGraph
+    [(0, CardBound.atLeast 10), (1, CardBound.atMost 5)] == none
+
+example (db : DB) :
+    ¬ (∀ p b, (p, b) ∈ [(0, CardBound.atLeast 10), (1, CardBound.atMost 5)] →
+      b.holds (read (tables db propFilterGraph) p)) :=
+  not_init_holds_of_propagateBoundsWorklist_none 4 propFilterGraph _ (by decide) db
+
+-- Contradictory certified meet returns `none`.
+#guard CardBound.meetChecked (CardBound.atLeast 10) (CardBound.atMost 5) == none
+
+-- Match-count structural consequences & counterexample.
+example :
+    UniqueKeyMatch eq01 ([[.num 1], [.num 2]] : Table) [[.num 2], [.num 3]] :=
+  uniqueKeyMatch_of_inner_eq_semi (by decide)
+
+example :
+    ExactOneMatch eq01 ([[.num 1], [.num 2]] : Table) [[.num 1], [.num 2], [.num 3]] :=
+  exactOneMatch_of_semi_eq_left_and_inner_eq_semi ⟨by decide, by decide⟩
+
+example :
+    ∃ (q : Pred) (L R : Table),
+      L.length = 2 ∧
+      (joinRows .inner q L R none).length = L.length ∧
+      L.map (matchCount q R) = [0, 2] ∧
+      ¬ (∀ l ∈ L, matchCount q R l ≤ 1) :=
+  inner_eq_left_not_unique
+
+-- Functional dependency from NULL-aware grouped distinct counts & counterexample.
+example :
+    (FunctionalDep.mk [0] 1).holds
+      ([ [.num 1, .num 10], [.num 1, .num 10], [.num 2, .num 20] ] : Table) :=
+  functionalDep_holds_of_groupedDistinct_eq [0] 1 _ (by decide)
+
+example :
+    ∀ r₁ ∈ ([ [.num 1, .num 10], [.num 2, .num 20] ] : Table),
+    ∀ r₂ ∈ ([ [.num 1, .num 10], [.num 2, .num 20] ] : Table),
+      [0].map (Row.atCol r₁) = [0].map (Row.atCol r₂) →
+      [1].map (Row.atCol r₁) = [1].map (Row.atCol r₂) :=
+  functionalDep_of_groupedDistinct_eq [0] [1] _ (by decide)
+
+example :
+    let t : Table := [[.num 1, .null], [.num 1, .num 7]]
+    Statistics.compositeNDV t [0, 1] = 1 ∧
+    Statistics.nonNullNDV t 0 = 1 ∧
+    groupedDistinct [0, 1] t = 2 ∧
+    groupedDistinct [0] t = 1 ∧
+    ¬ (FunctionalDep.mk [0] 1).holds t :=
+  nonNullCompositeNdv_not_fd
+
+-- Q11 group-size bounds: `N = 31680, G = 29818 → max ≤ 1863, singletons ≥ 27956`.
+example {gs : List Nat}
+    (hpos : ∀ g ∈ gs, g ≥ 1) (hlen : gs.length = 29818) (hsum : gs.sum = 31680) :
+    (∀ g ∈ gs, g ≤ 1863) ∧ 27956 ≤ gs.countP (· == 1) := by
+  have h := groupSize_bounds hpos hlen hsum
+  exact ⟨fun g hg => by have := h.1 g hg; omega, by have := h.2; omega⟩
+
+-- Dense integral key certificate: `|S| = hi - lo + 1` covers all of `[lo, hi]`.
+example : ∀ x : Int, 1 ≤ x ∧ x ≤ 4 → x ∈ ([4, 2, 1, 3] : List Int) :=
+  denseIntegralKey_of_count_eq_span (by decide) (by decide) rfl
+
+-- Unique-key join cardinality upper bounds: `|L ⋈ R| ≤ |L|` and `|L ⋈ R| ≤ |R|`.
+example {L R : Table} (hkR : StrictKey R [0]) (hw : ∀ l ∈ L, l.length = 1) :
+    (joinRows .inner eq01 L R none).length ≤ L.length :=
+  innerJoin_length_le_left_of_strictKey (kL := 0) (kR := 0) hkR fun l hl r _ ht =>
+    equijoin_conjunct_implies_keyEq (wL := 1) (hw l hl) (by omega)
+      (Or.inl (by simp [eq01, splitConjuncts])) ht
+
+example {L R : Table} (hkL : StrictKey L [0]) (hw : ∀ l ∈ L, l.length = 1) :
+    (joinRows .inner eq01 L R none).length ≤ R.length :=
+  innerJoin_length_le_right_of_strictKey (kL := 0) (kR := 0) hkL fun l hl r _ ht =>
+    equijoin_conjunct_implies_keyEq (wL := 1) (hw l hl) (by omega)
+      (Or.inl (by simp [eq01, splitConjuncts])) ht
+
+example {q : Pred} {L R : Table} (huniq : UniqueKeyMatch q L R) :
+    (joinRows .inner q L R none).length ≤ L.length :=
+  innerJoin_length_le_left_of_uniqueKeyMatch huniq
 
 end SummonDB.Tests.Metadata.Acceptance

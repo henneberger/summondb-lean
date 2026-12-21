@@ -1,5 +1,9 @@
 # Optimizer improvements
 
+## Use exact Iceberg counts when available
+
+The [DuckDB and Iceberg gap assessment](iceberg-cardinality.md) traces the existing proofs and planning paths, then outlines how to use snapshot-specific counts even when only some scans have them.
+
 ## Plan multi-engine DAGs and minimize data transfer
 
 The execution layer can offload individual operators to a connector, including joins when both inputs share a site. The cost model already estimates broadcast and shuffle bytes. The optimizer still needs to choose where each DAG fragment runs and which intermediate results cross the network.

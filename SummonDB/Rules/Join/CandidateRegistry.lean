@@ -15,9 +15,9 @@ namespace SummonDB.DAG
 /-- Candidate wave-09 join transformation rules for Coordinator 00 to enable together with
 their positive changed-DAG witnesses. Leaves `joinRules` unchanged until that gate. -/
 def joinCandidateRules : List Rule :=
-  [.ofExpansion ⟨"join.left-to-inner", "join", cleanupPhases, 18,
+  [.ofExpansion ⟨"join.left-to-inner", "join", [.normalize, .explore, .cleanup], 10,
       fun | .filter .. | .calc .. => true | _ => false⟩ leftToInnerExpansion,
-   .ofExpansion ⟨"pred.push-left-join", "join", cleanupPhases, 19,
+   .ofExpansion ⟨"pred.push-left-join", "join", [.normalize, .explore, .cleanup], 11,
       fun | .filter .. => true | _ => false⟩ pushFilterLeftJoinExpansion,
    .ofExpansion ⟨"join.outer-to-inner", "join", cleanupPhases, 25,
       fun | .filter .. => true | _ => false⟩ outerToInnerExpansion,

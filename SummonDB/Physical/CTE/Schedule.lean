@@ -2,19 +2,37 @@ import SummonDB.DAG.References
 
 namespace SummonDB.Physical
 
+/-- Whether an expression is a pure column reference (no computation). -/
+def isPureColExpr : Expr → Bool
+  | .col _ => true
+  | _ => false
+
 /-- Leaf nodes that are cheap to re-scan inline rather than materializing as a CTE. -/
 def isCheapLeaf : DAG.Node → Bool
   | .scan _ => true
   | .values _ _ => true
   | _ => false
 
+/-- Whether node `n` at offset `i` in `g` is cheap to re-scan inline rather than materializing
+as a CTE: either a cheap leaf (`.scan`, `.values`), or a pure column `.project` directly over
+a cheap leaf (which would otherwise block per-consumer scan pushdown without avoiding work). -/
+def isCheapCteCandidate (g : DAG.Graph) (i : Nat) (n : DAG.Node) : Bool :=
+  isCheapLeaf n ||
+  match n with
+  | .project es child =>
+    es.all isPureColExpr &&
+      match g[i + 1 + child]? with
+      | some c => isCheapLeaf c
+      | none => false
+  | _ => false
+
 /-- Whether offset `i` in a compacted single-root graph `g` (with root `0`) should be
-materialized as a CTE producer: it must be an in-bounds non-root, non-cheap-leaf node
+materialized as a CTE producer: it must be an in-bounds non-root, non-cheap node
 with structural reference count strictly greater than `1`. -/
 def isCteProducer (g : DAG.Graph) (i : Nat) : Bool :=
   match g[i]? with
   | none => false
-  | some n => decide (0 < i) && !isCheapLeaf n && decide (DAG.refCount g [0] i > 1)
+  | some n => decide (0 < i) && !isCheapCteCandidate g i n && decide (DAG.refCount g [0] i > 1)
 
 /-- Ordered list of CTE producer offsets for a compacted single-root graph `g` (with root `0`),
 in bottom-up topological order (largest offset first, strictly descending).
@@ -48,11 +66,32 @@ theorem isCteProducer_refCount_gt_one (g : DAG.Graph) {i : Nat}
     simp only [hget, Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.2
 
-theorem isCteProducer_not_cheapLeaf (g : DAG.Graph) {i : Nat} {n : DAG.Node}
-    (hget : g[i]? = some n) (h : isCteProducer g i = true) : isCheapLeaf n = false := by
+theorem isCteProducer_not_cheapCteCandidate (g : DAG.Graph) {i : Nat} {n : DAG.Node}
+    (hget : g[i]? = some n) (h : isCteProducer g i = true) :
+    isCheapCteCandidate g i n = false := by
   unfold isCteProducer at h
   simp only [hget, Bool.and_eq_true, Bool.not_eq_true'] at h
   exact h.1.2
+
+theorem isCteProducer_not_cheapLeaf (g : DAG.Graph) {i : Nat} {n : DAG.Node}
+    (hget : g[i]? = some n) (h : isCteProducer g i = true) : isCheapLeaf n = false := by
+  have hc := isCteProducer_not_cheapCteCandidate g hget h
+  unfold isCheapCteCandidate at hc
+  exact (Bool.or_eq_false_iff.mp hc).1
+
+theorem isCteProducer_not_scan (g : DAG.Graph) {i : Nat} {name : String}
+    (hget : g[i]? = some (.scan name)) : isCteProducer g i = false := by
+  unfold isCteProducer
+  simp [hget, isCheapCteCandidate, isCheapLeaf]
+
+theorem isCteProducer_not_simple_project_scan (g : DAG.Graph) {i : Nat} {es : List Expr}
+    {child : Nat} {name : String}
+    (hget : g[i]? = some (.project es child))
+    (hpure : es.all isPureColExpr = true)
+    (hchild : g[i + 1 + child]? = some (.scan name)) :
+    isCteProducer g i = false := by
+  unfold isCteProducer
+  simp [hget, isCheapCteCandidate, isCheapLeaf, hpure, hchild]
 
 theorem mem_cteProducers_iff (g : DAG.Graph) (i : Nat) :
     i ∈ cteProducers g ↔ isCteProducer g i = true := by

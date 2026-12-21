@@ -13,7 +13,11 @@ namespace Statistics
 
 private def filterColumns : Pred → Option (List Nat)
   | .eq (.col i) (.lit _) | .eq (.lit _) (.col i) | .gt (.col i) (.lit _)
-  | .gt (.lit _) (.col i) | .isNull (.col i) => some [i]
+  | .gt (.lit _) (.col i) | .isNull (.col i)
+  | .eq (.call .like (.col i) (.lit _)) (.lit _)
+  | .eq (.lit _) (.call .like (.col i) (.lit _))
+  | .eq (.call .startsWith (.col i) (.lit _)) (.lit _)
+  | .eq (.lit _) (.call .startsWith (.col i) (.lit _)) => some [i]
   | .neg p => filterColumns p
   | .and p q | .or p q => return (← filterColumns p) ++ (← filterColumns q)
   | _ => none
@@ -71,6 +75,10 @@ def columnFraction (cols : Nat → ColumnStats) : Pred → Option ℚ
     return 1 / (max 1 (← c.distinct) : Nat)
   | .gt (.col i) (.lit v) => rangeFraction (cols i) v false
   | .gt (.lit v) (.col i) => rangeFraction (cols i) v true
+  | .eq (.call .like _ (.lit _)) (.lit (.scalar (.bool true)))
+  | .eq (.lit (.scalar (.bool true))) (.call .like _ (.lit _))
+  | .eq (.call .startsWith _ (.lit _)) (.lit (.scalar (.bool true)))
+  | .eq (.lit (.scalar (.bool true))) (.call .startsWith _ (.lit _)) => some (1 / 10)
   | .neg p => return 1 - (← columnFraction cols p)
   | .and p q => do
     let a ← columnFraction cols p
@@ -108,11 +116,18 @@ def columnRows (cols : Nat → ColumnStats) (p : Pred) (rows : Nat) : Option Nat
 
 def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
     (fallback : Nat) : Nat := Id.run do
-  let some (name, q) := sourcePredicate input p | return fallback
-  if let some bp := sp.support.selectivityBp? q then return input.rows * bp / 10000
+  if input.rows == 0 then return 0
+  let nonEmptyFallback :=
+    match p with
+    | .const true => input.rows
+    | .const false | .unknown => 0
+    | _ => min input.rows (max 1 fallback)
+  let some (name, q) := sourcePredicate input p | return nonEmptyFallback
+  if let some bp := sp.support.selectivityBp? q then
+    return if bp == 0 then 0 else min input.rows (max 1 (input.rows * bp / 10000))
   let fallback := match columnRows (sp.base.columns name) q input.rows with
     | some rows => rows
-    | none => sp.base.kept q input.rows
+    | none => nonEmptyFallback
   let total := sp.rows name
   if total == 0 then return fallback
   let parts := sp.fragments name
@@ -120,7 +135,8 @@ def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
   let epoch := (profile.map (·.provenance.epoch)).getD 0
   let feedback := (sp.feedback.lookup? name q).isSome
   if !feedback && complete parts total epoch then
-    return (parts.map (localRows sp q)).sum * input.rows / total
+    let s := (parts.map (localRows sp q)).sum
+    return if s == 0 then 0 else min input.rows (max 1 (s * input.rows / total))
   let some t := profile | return sp.feedback.estimateRows name q fallback input.rows
   if t.provenance.stale then return fallback
   let cols := (filterColumns q).getD []
@@ -134,10 +150,11 @@ def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
     | .eq (.col i) (.lit v) | .eq (.lit v) (.col i) =>
       let d := t.columns i
       if !d.provenance.isExactFresh && !d.mcvs.isEmpty && (current.indexes name i).isNone then
-        return mcvEqEstimate d v * input.rows / max 1 d.rowCount
+        let m := mcvEqEstimate d v
+        return if m == 0 then 0 else min input.rows (max 1 (m * input.rows / max 1 d.rowCount))
     | _ => pure ()
   let iv := current.filterInterval name q
-  return iv.estimate * input.rows / total
+  return if iv.estimate == 0 then 0 else min input.rows (max 1 (iv.estimate * input.rows / total))
 
 def StatsProvider.filterRows (sp : StatsProvider) (input : PlanStats) (p : Pred)
     (fallback : Nat) : Nat :=

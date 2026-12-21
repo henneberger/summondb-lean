@@ -887,6 +887,239 @@ theorem LeftJoinHistogramConfig.certifiedExactCount_sound {cfg : LeftJoinHistogr
         omega
       · cases h
 
+private theorem row_atCol_project_col {es : List Expr} {i c : Nat}
+    (h : es[i]? = some (.col c)) (r : Row) :
+    Row.atCol (project es r) i = Row.atCol r c := by
+  simp [Row.atCol, project, List.getElem?_map, h, Expr.eval]
+
+/-- Resolve a left-join base scan node, unwrapping arbitrary chains of column-selecting
+`.project`, trivial `.calc (.const true)`, `.tableSpool`, and `.exchange` nodes above
+`.scan leftName`. Returns `(leftName, lw, kLBase)` where `lw` is the row width at `lIdx`
+and `kLBase` is the corresponding column index in `db leftName`. -/
+def resolveLeftScan (sources : Schemas) (g : Graph) (lIdx kL : Nat) :
+    Nat → Option (String × Nat × Nat)
+  | 0 => none
+  | fuel + 1 =>
+    match prior g lIdx with
+    | .scan leftName =>
+      match sources leftName with
+      | some sL => some (leftName, sL.length, kL)
+      | none => none
+    | .tableSpool next | .exchange _ next =>
+      resolveLeftScan sources g next kL fuel
+    | .project es next =>
+      match es[kL]? with
+      | some (.col kL') =>
+        (resolveLeftScan sources g next kL' fuel).map fun (name, _, kBase) =>
+          (name, es.length, kBase)
+      | _ => none
+    | .calc p es next =>
+      if p == .const true then
+        match es[kL]? with
+        | some (.col kL') =>
+          (resolveLeftScan sources g next kL' fuel).map fun (name, _, kBase) =>
+            (name, es.length, kBase)
+        | _ => none
+      else none
+    | _ => none
+
+theorem resolveLeftScan_sound {sources : Schemas} {db : DB} (hdb : db.Conforms sources)
+    (g : Graph) :
+    ∀ (fuel lIdx kL : Nat) (leftName : String) (lw kLBase : Nat),
+      resolveLeftScan sources g lIdx kL fuel = some (leftName, lw, kLBase) →
+      let L := DAG.read (tables db g) lIdx
+      L.length = (db leftName).length ∧
+      (∀ l ∈ L, l.length = lw) ∧
+      L.map (fun l => [Row.atCol l kL]) = (db leftName).map (fun l => [Row.atCol l kLBase]) ∧
+      (∀ l₀ ∈ db leftName, ∃ l ∈ L, Row.atCol l kL = Row.atCol l₀ kLBase)
+  | 0, _, _, _, _, _, h => by cases h
+  | fuel + 1, lIdx, kL, leftName, lw, kLBase, h => by
+    unfold resolveLeftScan at h
+    have hpr := (prior_exec db g lIdx).symm
+    cases hp : prior g lIdx with
+    | scan name =>
+      rw [hp] at h hpr
+      dsimp only at h
+      cases hs : sources name with
+      | none => simp [hs] at h
+      | some sL =>
+        simp only [hs, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        rw [hpr]
+        have hconf := hdb name sL hs
+        refine ⟨rfl, ?_, rfl, fun l₀ hl₀ => ⟨l₀, hl₀, rfl⟩⟩
+        intro l hl
+        have hacc := List.all_eq_true.mp hconf l hl
+        simp only [Schema.accepts, Bool.and_eq_true, beq_iff_eq] at hacc
+        exact hacc.1.symm
+    | tableSpool next =>
+      rw [hp] at h hpr
+      rw [hpr]
+      exact resolveLeftScan_sound hdb g fuel next kL leftName lw kLBase h
+    | exchange _ next =>
+      rw [hp] at h hpr
+      rw [hpr]
+      exact resolveLeftScan_sound hdb g fuel next kL leftName lw kLBase h
+    | project es next =>
+      rw [hp] at h hpr
+      dsimp only at h
+      cases hk : es[kL]? with
+      | none => simp [hk] at h
+      | some ek =>
+        cases ek with
+        | col kL' =>
+          simp only [hk, Option.map_eq_some_iff] at h
+          rcases h with ⟨⟨n0, lw0, kb0⟩, hrec, hpair⟩
+          simp only [Prod.mk.injEq] at hpair
+          rcases hpair with ⟨rfl, rfl, rfl⟩
+          obtain ⟨hlen, _, hmap, hex⟩ :=
+            resolveLeftScan_sound hdb g fuel next kL' n0 lw0 kb0 hrec
+          rw [hpr]
+          dsimp only [Node.exec]
+          refine ⟨by rw [List.length_map, hlen], ?_, ?_, ?_⟩
+          · intro l hl
+            rcases List.mem_map.mp hl with ⟨l', _, rfl⟩
+            simp [project]
+          · rw [List.map_map, ← hmap]
+            apply List.map_congr_left
+            intro l' _
+            simp [Function.comp_def, row_atCol_project_col hk l']
+          · intro l₀ hl₀
+            obtain ⟨l', hl', heq⟩ := hex l₀ hl₀
+            exact ⟨project es l', List.mem_map_of_mem hl', by rw [row_atCol_project_col hk l', heq]⟩
+        | _ => simp [hk] at h
+    | «calc» p es next =>
+      rw [hp] at h hpr
+      dsimp only at h
+      split at h
+      · next hpTrue =>
+        have hfilt : (DAG.read (tables db g) next).filter (test p) = DAG.read (tables db g) next := by
+          simp [beq_iff_eq.mp hpTrue, test, Pred.eval, Truth.accept]
+        cases hk : es[kL]? with
+        | none => simp [hk] at h
+        | some ek =>
+          cases ek with
+          | col kL' =>
+            simp only [hk, Option.map_eq_some_iff] at h
+            rcases h with ⟨⟨n0, lw0, kb0⟩, hrec, hpair⟩
+            simp only [Prod.mk.injEq] at hpair
+            rcases hpair with ⟨rfl, rfl, rfl⟩
+            obtain ⟨hlen, _, hmap, hex⟩ :=
+              resolveLeftScan_sound hdb g fuel next kL' n0 lw0 kb0 hrec
+            rw [hpr]
+            dsimp only [Node.exec]
+            rw [hfilt]
+            refine ⟨by rw [List.length_map, hlen], ?_, ?_, ?_⟩
+            · intro l hl
+              rcases List.mem_map.mp hl with ⟨l', _, rfl⟩
+              simp [project]
+            · rw [List.map_map, ← hmap]
+              apply List.map_congr_left
+              intro l' _
+              simp [Function.comp_def, row_atCol_project_col hk l']
+            · intro l₀ hl₀
+              obtain ⟨l', hl', heq⟩ := hex l₀ hl₀
+              exact ⟨project es l', List.mem_map_of_mem hl', by rw [row_atCol_project_col hk l', heq]⟩
+          | _ => simp [hk] at h
+      · cases h
+    | _ => simp [hp] at h
+
+/-- Unwrap arbitrary chains of `.filter`, column-selecting `.project`, `.calc`,
+`.tableSpool`, and `.exchange` nodes above `.scan rightName`, remapping `(kR, rCol)`
+through every projection back to the underlying base table columns `(kRBase, rColBase)`. -/
+def resolveRightScan (g : Graph) (idx kR rCol : Nat) : Nat → Option (String × Nat × Nat)
+  | 0 => none
+  | fuel + 1 =>
+    match prior g idx with
+    | .scan name => some (name, kR, rCol)
+    | .filter _ next | .tableSpool next | .exchange _ next =>
+      resolveRightScan g next kR rCol fuel
+    | .project es next | .calc _ es next =>
+      match es[kR]?, es[rCol]? with
+      | some (.col kR'), some (.col rCol') => resolveRightScan g next kR' rCol' fuel
+      | _, _ => none
+    | _ => none
+
+theorem resolveRightScan_sound (db : DB) (g : Graph) :
+    ∀ (fuel idx kR rCol : Nat) (name : String) (kRBase rColBase : Nat),
+      resolveRightScan g idx kR rCol fuel = some (name, kRBase, rColBase) →
+      ∀ r ∈ DAG.read (tables db g) idx,
+        ∃ r₀ ∈ db name,
+          Row.atCol r kR = Row.atCol r₀ kRBase ∧
+          Row.atCol r rCol = Row.atCol r₀ rColBase
+  | 0, _, _, _, _, _, _, h => by cases h
+  | fuel + 1, idx, kR, rCol, name, kRBase, rColBase, h => by
+    unfold resolveRightScan at h
+    have hpr := (prior_exec db g idx).symm
+    cases hp : prior g idx with
+    | scan s =>
+      simp only [hp, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl⟩
+      rw [hp] at hpr; rw [hpr]
+      intro r hr; exact ⟨r, hr, rfl, rfl⟩
+    | filter p next =>
+      simp only [hp] at h
+      rw [hp] at hpr; rw [hpr]
+      intro r hr
+      exact resolveRightScan_sound db g fuel next kR rCol name kRBase rColBase h r
+        (List.mem_filter.mp hr).1
+    | tableSpool next =>
+      simp only [hp] at h
+      rw [hp] at hpr; rw [hpr]
+      exact resolveRightScan_sound db g fuel next kR rCol name kRBase rColBase h
+    | exchange _ next =>
+      simp only [hp] at h
+      rw [hp] at hpr; rw [hpr]
+      exact resolveRightScan_sound db g fuel next kR rCol name kRBase rColBase h
+    | project es next =>
+      rw [hp] at h hpr
+      dsimp only at h
+      cases hk : es[kR]? with
+      | none => simp [hk] at h
+      | some ek =>
+        cases ek with
+        | col kR' =>
+          cases hc : es[rCol]? with
+          | none => simp [hk, hc] at h
+          | some ec =>
+            cases ec with
+            | col rCol' =>
+              simp only [hk, hc] at h
+              rw [hpr]
+              intro r hr
+              rcases List.mem_map.mp hr with ⟨r', hr', rfl⟩
+              obtain ⟨r₀, hr₀, heqK, heqC⟩ :=
+                resolveRightScan_sound db g fuel next kR' rCol' name kRBase rColBase h r' hr'
+              exact ⟨r₀, hr₀, by rw [row_atCol_project_col hk r', heqK],
+                by rw [row_atCol_project_col hc r', heqC]⟩
+            | _ => simp [hk, hc] at h
+        | _ => simp [hk] at h
+    | «calc» p es next =>
+      rw [hp] at h hpr
+      dsimp only at h
+      cases hk : es[kR]? with
+      | none => simp [hk] at h
+      | some ek =>
+        cases ek with
+        | col kR' =>
+          cases hc : es[rCol]? with
+          | none => simp [hk, hc] at h
+          | some ec =>
+            cases ec with
+            | col rCol' =>
+              simp only [hk, hc] at h
+              rw [hpr]
+              intro r hr
+              rcases List.mem_map.mp hr with ⟨r', hr', rfl⟩
+              obtain ⟨r₀, hr₀, heqK, heqC⟩ :=
+                resolveRightScan_sound db g fuel next kR' rCol' name kRBase rColBase h r'
+                  (List.mem_filter.mp hr').1
+              exact ⟨r₀, hr₀, by rw [row_atCol_project_col hk r', heqK],
+                by rw [row_atCol_project_col hc r', heqC]⟩
+            | _ => simp [hk, hc] at h
+        | _ => simp [hk] at h
+    | _ => simp [hp] at h
+
 /-- Unwrap zero or more `.filter` nodes to recover the underlying base `.scan` table name. -/
 def underlyingScan (g : Graph) (idx : Nat) : Nat → Option String
   | 0 => none
@@ -915,6 +1148,296 @@ theorem underlyingScan_sound (db : DB) (g : Graph) (idx fuel : Nat) (name : Stri
       intro r hr
       exact ih next h r (List.mem_filter.mp hr).1
     | _ => simp [hp] at h
+
+/-- Match `{ keys := [.col keyCol], sets := none, calls := [{ fn := .count }] }`. -/
+def matchOuterHistogramGrouping : Grouping → Option Nat
+  | { keys := [.col keyCol], sets := none,
+      calls := [{ fn := .count, distinct := false, filter := .const true, order := [] }] } =>
+    some keyCol
+  | _ => none
+
+theorem matchOuterHistogramGrouping_sound {spec : Grouping} {keyCol : Nat}
+    (h : matchOuterHistogramGrouping spec = some keyCol) :
+    spec = { keys := [.col keyCol], calls := [{ fn := .count }] } := by
+  rcases spec with ⟨keys, sets, calls⟩
+  cases keys with
+  | nil => simp [matchOuterHistogramGrouping] at h
+  | cons ke kt =>
+    cases ke <;> try (simp [matchOuterHistogramGrouping] at h)
+    cases kt with
+    | cons _ _ => simp [matchOuterHistogramGrouping] at h
+    | nil =>
+      cases sets with
+      | some _ => simp [matchOuterHistogramGrouping] at h
+      | none =>
+        cases calls with
+        | nil => simp [matchOuterHistogramGrouping] at h
+        | cons c ct =>
+          cases ct with
+          | cons _ _ => simp [matchOuterHistogramGrouping] at h
+          | nil =>
+            rcases c with ⟨fn, dist, flt, ord⟩
+            cases fn <;> try (simp [matchOuterHistogramGrouping] at h)
+            cases dist <;> try (simp [matchOuterHistogramGrouping] at h)
+            cases flt <;> try (simp [matchOuterHistogramGrouping] at h)
+            rename_i b
+            cases b <;> try (simp [matchOuterHistogramGrouping] at h)
+            cases ord with
+            | cons _ _ => simp [matchOuterHistogramGrouping] at h
+            | nil =>
+              simp only [matchOuterHistogramGrouping, Option.some.injEq] at h
+              subst h
+              rfl
+
+private theorem outerHistogram_project_col_eq {es : List Expr} {outKey k' : Nat}
+    (h : es[outKey]? = some (.col k')) (t : Table) :
+    ({ keys := [.col outKey], calls := [{ fn := .count }] } : Grouping).run (t.map (project es)) =
+      ({ keys := [.col k'], calls := [{ fn := .count }] } : Grouping).run t := by
+  rw [singleKey_grouping_run, singleKey_grouping_run]
+  have hkeys : (t.map (project es)).map (fun r => [Row.atCol r outKey]) =
+      t.map (fun r => [Row.atCol r k']) := by
+    rw [List.map_map]
+    apply List.map_congr_left
+    intro r _
+    simp [Function.comp_def, row_atCol_project_col h r]
+  rw [hkeys]
+  apply List.map_congr_left
+  intro k _
+  rw [count_agg_run, count_agg_run, List.filter_map, List.length_map]
+  have hfilt : t.filter ((fun r => [Row.atCol r outKey] == k) ∘ project es) =
+      t.filter (fun r => [Row.atCol r k'] == k) := by
+    apply List.filter_congr
+    intro r _
+    simp [Function.comp_def, row_atCol_project_col h r]
+  rw [hfilt]
+
+private theorem innerCountGrouping_project_eq {es : List Expr} {kIdx cIdx kL rColShifted : Nat}
+    (hk : es[kIdx]? = some (.col kL)) (hc : es[cIdx]? = some (.col rColShifted)) (t : Table) :
+    (innerCountGrouping kIdx cIdx).run (t.map (project es)) =
+      (innerCountGrouping kL rColShifted).run t := by
+  rw [innerCountGrouping, singleKey_grouping_run, innerCountGrouping, singleKey_grouping_run]
+  have hkeys : (t.map (project es)).map (fun r => [Row.atCol r kIdx]) =
+      t.map (fun r => [Row.atCol r kL]) := by
+    rw [List.map_map]
+    apply List.map_congr_left
+    intro r _
+    simp [Function.comp_def, row_atCol_project_col hk r]
+  rw [hkeys]
+  apply List.map_congr_left
+  intro k _
+  rw [countExpr_agg_run, countExpr_agg_run, List.filter_map, List.filter_map, List.length_map]
+  have hfilt : (t.filter ((fun r => [Row.atCol r kIdx] == k) ∘ project es)).filter
+      ((fun r => (Expr.col cIdx).eval r != .null) ∘ project es) =
+      (t.filter (fun r => [Row.atCol r kL] == k)).filter
+        (fun r => (Expr.col rColShifted).eval r != .null) := by
+    have h1 : t.filter ((fun r => [Row.atCol r kIdx] == k) ∘ project es) =
+        t.filter (fun r => [Row.atCol r kL] == k) := by
+      apply List.filter_congr
+      intro r _
+      simp [Function.comp_def, row_atCol_project_col hk r]
+    rw [h1]
+    apply List.filter_congr
+    intro r _
+    simp [Function.comp_def, Expr.eval, row_atCol_project_col hc r]
+  rw [hfilt]
+
+/-- Resolve a chain of column-selecting `.project` / trivial `.calc` / `.tableSpool` / `.exchange`
+nodes between the outer histogram aggregate and the inner aggregate, composing column indices. -/
+private def resolveOuterInput (g : Graph) (outKey midIdx : Nat) : Nat → Option Nat
+  | 0 => if outKey == 1 then some midIdx else none
+  | fuel + 1 =>
+    match prior g midIdx with
+    | .project es next =>
+      match es[outKey]? with
+      | some (.col k') => resolveOuterInput g k' next fuel
+      | _ => none
+    | .calc p es next =>
+      if p == .const true then
+        match es[outKey]? with
+        | some (.col k') => resolveOuterInput g k' next fuel
+        | _ => none
+      else if outKey == 1 then some midIdx else none
+    | .tableSpool next | .exchange _ next =>
+      resolveOuterInput g outKey next fuel
+    | _ => if outKey == 1 then some midIdx else none
+
+private theorem resolveOuterInput_sound (db : DB) (g : Graph) :
+    ∀ (fuel outKey midIdx innerIdx : Nat),
+      resolveOuterInput g outKey midIdx fuel = some innerIdx →
+      ({ keys := [.col outKey], calls := [{ fn := .count }] } : Grouping).run
+        (DAG.read (tables db g) midIdx) =
+      outerHistogramGrouping.run (DAG.read (tables db g) innerIdx)
+  | 0, outKey, midIdx, innerIdx, hres => by
+    unfold resolveOuterInput at hres
+    split at hres
+    · next h1 =>
+      have hk1 : outKey = 1 := beq_iff_eq.mp h1
+      subst hk1
+      simp only [Option.some.injEq] at hres
+      subst hres
+      rfl
+    · cases hres
+  | fuel + 1, outKey, midIdx, innerIdx, hres => by
+    unfold resolveOuterInput at hres
+    have hpriorMid : DAG.read (tables db g) midIdx =
+        (prior g midIdx).exec db (DAG.read (tables db g)) := (prior_exec db g midIdx).symm
+    cases hp : prior g midIdx with
+    | project es next =>
+      rw [hp] at hres hpriorMid
+      dsimp only at hres
+      cases he : es[outKey]? with
+      | none => simp [he] at hres
+      | some e =>
+        cases e with
+        | col k' =>
+          simp only [he] at hres
+          rw [hpriorMid]
+          exact (outerHistogram_project_col_eq he (DAG.read (tables db g) next)).trans
+            (resolveOuterInput_sound db g fuel k' next innerIdx hres)
+        | _ => simp [he] at hres
+    | «calc» p es next =>
+      rw [hp] at hres hpriorMid
+      dsimp only at hres
+      split at hres
+      · next hpTrue =>
+        have hfilt : (DAG.read (tables db g) next).filter (test p) = DAG.read (tables db g) next := by
+          simp [beq_iff_eq.mp hpTrue, test, Pred.eval, Truth.accept]
+        cases he : es[outKey]? with
+        | none => simp [he] at hres
+        | some e =>
+          cases e with
+          | col k' =>
+            simp only [he] at hres
+            rw [hpriorMid]
+            dsimp only [Node.exec]
+            rw [hfilt]
+            exact (outerHistogram_project_col_eq he (DAG.read (tables db g) next)).trans
+              (resolveOuterInput_sound db g fuel k' next innerIdx hres)
+          | _ => simp [he] at hres
+      · split at hres
+        · next h1 =>
+          have hk1 : outKey = 1 := beq_iff_eq.mp h1
+          subst hk1
+          simp only [Option.some.injEq] at hres
+          subst hres
+          rfl
+        · cases hres
+    | tableSpool next =>
+      rw [hp] at hres hpriorMid
+      rw [hpriorMid]
+      exact resolveOuterInput_sound db g fuel outKey next innerIdx hres
+    | exchange _ next =>
+      rw [hp] at hres hpriorMid
+      rw [hpriorMid]
+      exact resolveOuterInput_sound db g fuel outKey next innerIdx hres
+    | _ =>
+      rw [hp] at hres
+      dsimp only at hres
+      split at hres
+      · next h1 =>
+        have hk1 : outKey = 1 := beq_iff_eq.mp h1
+        subst hk1
+        simp only [Option.some.injEq] at hres
+        subst hres
+        rfl
+      · cases hres
+
+/-- Resolve a chain of column-selecting `.project` / trivial `.calc` / `.tableSpool` / `.exchange`
+nodes between the inner count aggregate and the left join, composing column indices. -/
+private def resolveInnerInput (g : Graph) (kIdx cIdx innerChildIdx : Nat) :
+    Nat → Option (Nat × Nat × Nat)
+  | 0 => some (kIdx, cIdx, innerChildIdx)
+  | fuel + 1 =>
+    match prior g innerChildIdx with
+    | .project es next =>
+      match es[kIdx]?, es[cIdx]? with
+      | some (.col kL), some (.col rColShifted) => resolveInnerInput g kL rColShifted next fuel
+      | _, _ => none
+    | .calc p es next =>
+      if p == .const true then
+        match es[kIdx]?, es[cIdx]? with
+        | some (.col kL), some (.col rColShifted) => resolveInnerInput g kL rColShifted next fuel
+        | _, _ => none
+      else some (kIdx, cIdx, innerChildIdx)
+    | .tableSpool next | .exchange _ next =>
+      resolveInnerInput g kIdx cIdx next fuel
+    | _ => some (kIdx, cIdx, innerChildIdx)
+
+private theorem resolveInnerInput_sound (db : DB) (g : Graph) :
+    ∀ (fuel kIdx cIdx innerChildIdx kL rColShifted joinIdx : Nat),
+      resolveInnerInput g kIdx cIdx innerChildIdx fuel = some (kL, rColShifted, joinIdx) →
+      (innerCountGrouping kIdx cIdx).run (DAG.read (tables db g) innerChildIdx) =
+        (innerCountGrouping kL rColShifted).run (DAG.read (tables db g) joinIdx)
+  | 0, kIdx, cIdx, innerChildIdx, kL, rColShifted, joinIdx, hres => by
+    simp only [resolveInnerInput, Option.some.injEq, Prod.mk.injEq] at hres
+    rcases hres with ⟨rfl, rfl, rfl⟩
+    rfl
+  | fuel + 1, kIdx, cIdx, innerChildIdx, kL, rColShifted, joinIdx, hres => by
+    unfold resolveInnerInput at hres
+    have hprior : DAG.read (tables db g) innerChildIdx =
+        (prior g innerChildIdx).exec db (DAG.read (tables db g)) :=
+      (prior_exec db g innerChildIdx).symm
+    cases hp : prior g innerChildIdx with
+    | project es next =>
+      rw [hp] at hres hprior
+      dsimp only at hres
+      cases hk : es[kIdx]? with
+      | none => simp [hk] at hres
+      | some ek =>
+        cases ek with
+        | col a =>
+          cases hc : es[cIdx]? with
+          | none => simp [hk, hc] at hres
+          | some ec =>
+            cases ec with
+            | col b =>
+              simp only [hk, hc] at hres
+              rw [hprior]
+              exact (innerCountGrouping_project_eq hk hc (DAG.read (tables db g) next)).trans
+                (resolveInnerInput_sound db g fuel a b next kL rColShifted joinIdx hres)
+            | _ => simp [hk, hc] at hres
+        | _ => simp [hk] at hres
+    | «calc» p es next =>
+      rw [hp] at hres hprior
+      dsimp only at hres
+      split at hres
+      · next hpTrue =>
+        have hfilt : (DAG.read (tables db g) next).filter (test p) = DAG.read (tables db g) next := by
+          simp [beq_iff_eq.mp hpTrue, test, Pred.eval, Truth.accept]
+        cases hk : es[kIdx]? with
+        | none => simp [hk] at hres
+        | some ek =>
+          cases ek with
+          | col a =>
+            cases hc : es[cIdx]? with
+            | none => simp [hk, hc] at hres
+            | some ec =>
+              cases ec with
+              | col b =>
+                simp only [hk, hc] at hres
+                rw [hprior]
+                dsimp only [Node.exec]
+                rw [hfilt]
+                exact (innerCountGrouping_project_eq hk hc (DAG.read (tables db g) next)).trans
+                  (resolveInnerInput_sound db g fuel a b next kL rColShifted joinIdx hres)
+              | _ => simp [hk, hc] at hres
+          | _ => simp [hk] at hres
+      · simp only [Option.some.injEq, Prod.mk.injEq] at hres
+        rcases hres with ⟨rfl, rfl, rfl⟩
+        rfl
+    | tableSpool next =>
+      rw [hp] at hres hprior
+      rw [hprior]
+      exact resolveInnerInput_sound db g fuel kIdx cIdx next kL rColShifted joinIdx hres
+    | exchange _ next =>
+      rw [hp] at hres hprior
+      rw [hprior]
+      exact resolveInnerInput_sound db g fuel kIdx cIdx next kL rColShifted joinIdx hres
+    | _ =>
+      rw [hp] at hres
+      simp only [Option.some.injEq, Prod.mk.injEq] at hres
+      rcases hres with ⟨rfl, rfl, rfl⟩
+      rfl
 
 /-- Match `{ keys := [.col kL], sets := none, calls := [{ fn := .countExpr (.col rColShifted) }] }`. -/
 def matchInnerCountGrouping : Grouping → Option (Nat × Nat)
@@ -1209,47 +1732,59 @@ private theorem buildHistogramNodes_eval (db : DB) (g : Graph)
   | true => simp
   | false => simp
 
-/-- Node-level pattern matcher and rewriter for `factorLeftJoinHistogram`. -/
+/-- Node-level pattern matcher and rewriter for `factorLeftJoinHistogram`.
+Supports chains of column-selecting `.project` (and transparent `.tableSpool`/`.exchange`/
+trivial `.calc`) nodes between the outer/inner aggregates, between the inner aggregate and
+the left join, above the left scan, and above the right scan/filter chain. -/
 def matchAndRewrite (cfg : LeftJoinHistogramConfig) (g : Graph) (n : Node) : Replacement :=
   if !cfg.useExactCounts then .keep n
   else
+    let fuel := g.length + 1
     match n with
-    | .aggregate outerSpec innerIdx =>
-      if outerSpec == outerHistogramGrouping then
-        match prior g innerIdx with
-        | .aggregate innerSpec joinIdx =>
-          match matchInnerCountGrouping innerSpec with
-          | some (kL, rColShifted) =>
-            match prior g joinIdx with
-            | .join (.left _) pred lIdx rIdx =>
-              match prior g lIdx with
-              | .scan leftName =>
-                match cfg.sources leftName, underlyingScan g rIdx (g.length + 1) with
-                | some sL, some rightName =>
-                  let lw := sL.length
-                  match matchLeftJoinEq lw kL pred with
-                  | some (kR, _) =>
-                    if decide (lw ≤ rColShifted) &&
-                       hasStrictPK cfg.constraints leftName kL &&
-                       cfg.foreignKeys.hasFK rightName kR leftName kL &&
-                       (cfg.constraints.nonNull rightName).contains (rColShifted - lw) then
-                      let rCol := rColShifted - lw
-                      let needNotNullFilter := !(cfg.constraints.nonNull rightName).contains kR
-                      match cfg.certifiedExactCount leftName with
-                      | some cnt =>
-                        ⟨buildHistogramNodes kR rCol lIdx rIdx needNotNullFilter (some cnt), 0⟩
-                      | none =>
-                        if cfg.allowDynamicLeftCount then
-                          ⟨buildHistogramNodes kR rCol lIdx rIdx needNotNullFilter none, 0⟩
-                        else .keep n
-                    else .keep n
+    | .aggregate outerSpec midIdx =>
+      match matchOuterHistogramGrouping outerSpec with
+      | some outKey =>
+        match resolveOuterInput g outKey midIdx fuel with
+        | some innerIdx =>
+          match prior g innerIdx with
+          | .aggregate innerSpec innerChildIdx =>
+            match matchInnerCountGrouping innerSpec with
+            | some (kIdx, cIdx) =>
+              match resolveInnerInput g kIdx cIdx innerChildIdx fuel with
+              | some (kL, rColShifted, joinIdx) =>
+                match prior g joinIdx with
+                | .join (.left _) pred lIdx rIdx =>
+                  match resolveLeftScan cfg.sources g lIdx kL fuel with
+                  | some (leftName, lw, kLBase) =>
+                    match matchLeftJoinEq lw kL pred with
+                    | some (kR, _) =>
+                      if decide (lw ≤ rColShifted) then
+                        let rCol := rColShifted - lw
+                        match resolveRightScan g rIdx kR rCol fuel with
+                        | some (rightName, kRBase, rColBase) =>
+                          if hasStrictPK cfg.constraints leftName kLBase &&
+                             cfg.foreignKeys.hasFK rightName kRBase leftName kLBase &&
+                             (cfg.constraints.nonNull rightName).contains rColBase then
+                            let needNotNullFilter :=
+                              !(cfg.constraints.nonNull rightName).contains kRBase
+                            match cfg.certifiedExactCount leftName with
+                            | some cnt =>
+                              ⟨buildHistogramNodes kR rCol lIdx rIdx needNotNullFilter (some cnt), 0⟩
+                            | none =>
+                              if cfg.allowDynamicLeftCount then
+                                ⟨buildHistogramNodes kR rCol lIdx rIdx needNotNullFilter none, 0⟩
+                              else .keep n
+                          else .keep n
+                        | none => .keep n
+                      else .keep n
+                    | none => .keep n
                   | none => .keep n
-                | _, _ => .keep n
-              | _ => .keep n
-            | _ => .keep n
-          | none => .keep n
-        | _ => .keep n
-      else .keep n
+                | _ => .keep n
+              | none => .keep n
+            | none => .keep n
+          | _ => .keep n
+        | none => .keep n
+      | none => .keep n
     | _ => .keep n
 
 private theorem keep_result_bagEq (db : DB) (g : Graph) (n : Node) :
@@ -1269,145 +1804,176 @@ def leftJoinHistogramExpansion (cfg : LeftJoinHistogramConfig) :
     · have huse' : cfg.useExactCounts = true := by cases h : cfg.useExactCounts <;> simp_all
       simp only [huse', Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       cases n with
-      | aggregate outerSpec innerIdx =>
+      | aggregate outerSpec midIdx =>
         dsimp only
-        split
-        · next houter =>
-          have houterEq : outerSpec = outerHistogramGrouping := beq_iff_eq.mp houter
-          subst houterEq
-          have hpriorInner : DAG.read (tables db g) innerIdx =
-              (prior g innerIdx).exec db (DAG.read (tables db g)) := (prior_exec db g innerIdx).symm
-          cases hpInner : prior g innerIdx with
-          | aggregate innerSpec joinIdx =>
-            rw [hpInner] at hpriorInner
+        cases hmOuter : matchOuterHistogramGrouping outerSpec with
+        | none => exact keep_result_bagEq db g _
+        | some outKey =>
+          dsimp only
+          have houterEq := matchOuterHistogramGrouping_sound hmOuter
+          cases hresOuter : resolveOuterInput g outKey midIdx (g.length + 1) with
+          | none => exact keep_result_bagEq db g _
+          | some innerIdx =>
             dsimp only
-            cases hmInner : matchInnerCountGrouping innerSpec with
-            | none => exact keep_result_bagEq db g _
-            | some klrc =>
-              rcases klrc with ⟨kL, rColShifted⟩
-              have hinnerEq : innerSpec = innerCountGrouping kL rColShifted :=
-                matchInnerCountGrouping_sound hmInner
+            have houterRun :
+                outerSpec.run (DAG.read (tables db g) midIdx) =
+                  outerHistogramGrouping.run (DAG.read (tables db g) innerIdx) := by
+              rw [houterEq]
+              exact resolveOuterInput_sound db g (g.length + 1) outKey midIdx innerIdx hresOuter
+            have hpriorInner : DAG.read (tables db g) innerIdx =
+                (prior g innerIdx).exec db (DAG.read (tables db g)) := (prior_exec db g innerIdx).symm
+            cases hpInner : prior g innerIdx with
+            | aggregate innerSpec innerChildIdx =>
+              rw [hpInner] at hpriorInner
               dsimp only
-              have hpriorJoin : DAG.read (tables db g) joinIdx =
-                  (prior g joinIdx).exec db (DAG.read (tables db g)) := (prior_exec db g joinIdx).symm
-              cases hpJoin : prior g joinIdx with
-              | join kind pred lIdx rIdx =>
-                rw [hpJoin] at hpriorJoin
-                cases kind with
-                | left rw =>
+              cases hmInner : matchInnerCountGrouping innerSpec with
+              | none => exact keep_result_bagEq db g _
+              | some kc =>
+                rcases kc with ⟨kIdx, cIdx⟩
+                have hinnerEq : innerSpec = innerCountGrouping kIdx cIdx :=
+                  matchInnerCountGrouping_sound hmInner
+                dsimp only
+                cases hresInner : resolveInnerInput g kIdx cIdx innerChildIdx (g.length + 1) with
+                | none => exact keep_result_bagEq db g _
+                | some resolved =>
+                  rcases resolved with ⟨kL, rColShifted, joinIdx⟩
+                  have hinnerRun :
+                      (innerCountGrouping kIdx cIdx).run (DAG.read (tables db g) innerChildIdx) =
+                        (innerCountGrouping kL rColShifted).run (DAG.read (tables db g) joinIdx) :=
+                    resolveInnerInput_sound db g (g.length + 1) kIdx cIdx innerChildIdx
+                      kL rColShifted joinIdx hresInner
                   dsimp only
-                  have hpriorL : DAG.read (tables db g) lIdx =
-                      (prior g lIdx).exec db (DAG.read (tables db g)) := (prior_exec db g lIdx).symm
-                  cases hpL : prior g lIdx with
-                  | scan leftName =>
-                    rw [hpL] at hpriorL
-                    dsimp only
-                    cases hsL : cfg.sources leftName with
-                    | none => exact keep_result_bagEq db g _
-                    | some sL =>
-                      cases hrScan : underlyingScan g rIdx (g.length + 1) with
+                  have hpriorJoin : DAG.read (tables db g) joinIdx =
+                      (prior g joinIdx).exec db (DAG.read (tables db g)) := (prior_exec db g joinIdx).symm
+                  cases hpJoin : prior g joinIdx with
+                  | join kind pred lIdx rIdx =>
+                    rw [hpJoin] at hpriorJoin
+                    cases kind with
+                    | left rw =>
+                      dsimp only
+                      cases hlScan : resolveLeftScan cfg.sources g lIdx kL (g.length + 1) with
                       | none => exact keep_result_bagEq db g _
-                      | some rightName =>
+                      | some lInfo =>
+                        rcases lInfo with ⟨leftName, lw, kLBase⟩
                         dsimp only
-                        set lw := sL.length
+                        obtain ⟨hL_len_eq, hLlen, hL_kmap, hL_surj⟩ :=
+                          resolveLeftScan_sound hcfg.1 g (g.length + 1) lIdx kL
+                            leftName lw kLBase hlScan
                         cases hmEq : matchLeftJoinEq lw kL pred with
                         | none => exact keep_result_bagEq db g _
                         | some krPair =>
                           rcases krPair with ⟨kR, swapped⟩
                           dsimp only
                           split
-                          · next hcond =>
-                            simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-                            rcases hcond with ⟨⟨⟨hrShift, hpkB⟩, hfkB⟩, hrColB⟩
+                          · next hrShiftB =>
+                            have hrShift : lw ≤ rColShifted := decide_eq_true_eq.mp hrShiftB
                             set rCol := rColShifted - lw
                             have hrCol_eq : lw + rCol = rColShifted := Nat.add_sub_of_le hrShift
-                            obtain ⟨hkL, hpred_eq⟩ := matchLeftJoinEq_sound hmEq
-                            set L := DAG.read (tables db g) lIdx
-                            set R := DAG.read (tables db g) rIdx
-                            have hL_eq : L = db leftName := hpriorL
-                            have hL_conf : L.Conforms sL := by
-                              rw [hL_eq]; exact hcfg.1 leftName sL hsL
-                            have hLlen : ∀ l ∈ L, l.length = lw := by
-                              intro l hl
-                              have hacc := List.all_eq_true.mp hL_conf l hl
-                              simp only [Schema.accepts, Bool.and_eq_true, beq_iff_eq] at hacc
-                              exact hacc.1.symm
-                            have hPK : StrictKey L [kL] := by
-                              rw [hL_eq]; exact hasStrictPK_sound hcfg.2.1 hpkB
-                            have hR_sub : ∀ r ∈ R, r ∈ db rightName :=
-                              underlyingScan_sound db g rIdx (g.length + 1) rightName hrScan
-                            have hFK : ForeignKeyOn R kR L kL := by
-                              rw [hL_eq]
-                              exact ForeignKeyOn.of_subset hR_sub
-                                (ForeignKeys.hasFK_sound hcfg.2.2.1 hfkB)
-                            have hRCol : NonNullOn R rCol := fun r hr =>
-                              hcfg.2.1.2.1 rightName rCol
-                                (List.contains_iff_mem.mp hrColB) r (hR_sub r hr)
-                            have hjoin_norm :
-                                joinRows (.left rw) pred L R =
-                                joinRows (.left rw) (.eq (.col kL) (.col (lw + kR))) L R := by
-                              rcases hpred_eq with rfl | rfl
-                              · rfl
-                              · exact joinRows_left_eq_comm rw _ _ L R
-                            have htarget_eq :
-                                (Node.aggregate outerHistogramGrouping innerIdx).exec db (DAG.read (tables db g)) =
-                                outerHistogramGrouping.run
-                                  ((innerCountGrouping kL (lw + rCol)).run
-                                    (joinRows (.left rw) (.eq (.col kL) (.col (lw + kR))) L R)) := by
-                              simp only [Node.exec, hpriorInner, hpriorJoin, hinnerEq, hrCol_eq]
-                              exact congrArg (fun t => outerHistogramGrouping.run
-                                ((innerCountGrouping kL rColShifted).run t)) hjoin_norm
-                            set needNotNullFilter :=
-                              !(cfg.constraints.nonNull rightName).contains kR
-                            have hReff_eq :
-                                (if needNotNullFilter then R.filter fun r => Row.atCol r kR != .null else R) =
-                                R.filter fun r => Row.atCol r kR != .null := by
-                              cases hnn : needNotNullFilter with
-                              | true => rfl
-                              | false =>
-                                have hKR : NonNullOn R kR := fun r hr =>
-                                  hcfg.2.1.2.1 rightName kR
-                                    (by simpa [needNotNullFilter] using hnn) r (hR_sub r hr)
-                                exact (List.filter_eq_self.mpr fun r hr =>
-                                  by simp [bne_iff_ne, hKR r hr]).symm
-                            have hle :
-                                ((matchedCountGrouping kR rCol).run
-                                  (if needNotNullFilter then R.filter fun r => Row.atCol r kR != .null else R)).length ≤
-                                L.length := by
-                              rw [hReff_eq]
-                              exact matchedGroups_nullableFK_length_le hLlen hkL hPK hFK hRCol
-                            have hmain := leftJoinHistogram_nullableFK_bagEq
-                              (rw := rw) hLlen hkL hPK hFK hRCol
-                            dsimp only at hmain
-                            cases hcnt : cfg.certifiedExactCount leftName with
-                            | some cnt =>
-                              dsimp only
-                              have hstat : ∀ m, some cnt = some m → m = L.length := by
-                                intro m hm; injection hm with hcm; subst hcm
-                                rw [hL_eq]
-                                exact (LeftJoinHistogramConfig.certifiedExactCount_sound hcfg hcnt).symm
-                              have heval := buildHistogramNodes_eval db g kR rCol lIdx rIdx
-                                needNotNullFilter (some cnt) hstat hle
-                              dsimp only at heval
-                              rw [hReff_eq] at heval
-                              rw [heval, htarget_eq]
-                              exact hmain.symm
-                            | none =>
+                            cases hrScan : resolveRightScan g rIdx kR rCol (g.length + 1) with
+                            | none => exact keep_result_bagEq db g _
+                            | some rInfo =>
+                              rcases rInfo with ⟨rightName, kRBase, rColBase⟩
                               dsimp only
                               split
-                              · have heval := buildHistogramNodes_eval db g kR rCol lIdx rIdx
-                                  needNotNullFilter none (fun _ h => by cases h) hle
-                                dsimp only at heval
-                                rw [hReff_eq] at heval
-                                rw [heval, htarget_eq]
-                                exact hmain.symm
+                              · next hcond =>
+                                simp only [Bool.and_eq_true] at hcond
+                                rcases hcond with ⟨⟨hpkB, hfkB⟩, hrColB⟩
+                                obtain ⟨hkL, hpred_eq⟩ := matchLeftJoinEq_sound hmEq
+                                set L := DAG.read (tables db g) lIdx
+                                set R := DAG.read (tables db g) rIdx
+                                have hPK_base : StrictKey (db leftName) [kLBase] :=
+                                  hasStrictPK_sound hcfg.2.1 hpkB
+                                have hPK : StrictKey L [kL] := by
+                                  unfold StrictKey
+                                  simpa [L, hL_kmap] using hPK_base
+                                have hR_rel := resolveRightScan_sound db g (g.length + 1)
+                                  rIdx kR rCol rightName kRBase rColBase hrScan
+                                have hFK_base : ForeignKeyOn (db rightName) kRBase (db leftName) kLBase :=
+                                  ForeignKeys.hasFK_sound hcfg.2.2.1 hfkB
+                                have hFK : ForeignKeyOn R kR L kL := by
+                                  intro r hr hrnn
+                                  obtain ⟨r₀, hr₀, heqK, _⟩ := hR_rel r hr
+                                  have hr₀nn : Row.atCol r₀ kRBase ≠ .null := heqK ▸ hrnn
+                                  obtain ⟨l₀, hl₀, hl₀eq⟩ := hFK_base r₀ hr₀ hr₀nn
+                                  obtain ⟨l, hl, hleq⟩ := hL_surj l₀ hl₀
+                                  exact ⟨l, hl, by rw [hleq, hl₀eq, ← heqK]⟩
+                                have hRCol : NonNullOn R rCol := by
+                                  intro r hr
+                                  obtain ⟨r₀, hr₀, _, heqC⟩ := hR_rel r hr
+                                  rw [heqC]
+                                  exact hcfg.2.1.2.1 rightName rColBase
+                                    (List.contains_iff_mem.mp hrColB) r₀ hr₀
+                                have hjoin_norm :
+                                    joinRows (.left rw) pred L R =
+                                    joinRows (.left rw) (.eq (.col kL) (.col (lw + kR))) L R := by
+                                  rcases hpred_eq with rfl | rfl
+                                  · rfl
+                                  · exact joinRows_left_eq_comm rw _ _ L R
+                                have htarget_eq :
+                                    (Node.aggregate outerSpec midIdx).exec db (DAG.read (tables db g)) =
+                                    outerHistogramGrouping.run
+                                      ((innerCountGrouping kL (lw + rCol)).run
+                                        (joinRows (.left rw) (.eq (.col kL) (.col (lw + kR))) L R)) := by
+                                  change outerSpec.run (DAG.read (tables db g) midIdx) = _
+                                  rw [houterRun, hpriorInner]
+                                  change outerHistogramGrouping.run
+                                    (innerSpec.run (DAG.read (tables db g) innerChildIdx)) = _
+                                  rw [hinnerEq, hinnerRun, hpriorJoin, hrCol_eq]
+                                  exact congrArg (fun t => outerHistogramGrouping.run
+                                    ((innerCountGrouping kL rColShifted).run t)) hjoin_norm
+                                set needNotNullFilter :=
+                                  !(cfg.constraints.nonNull rightName).contains kRBase
+                                have hReff_eq :
+                                    (if needNotNullFilter then R.filter fun r => Row.atCol r kR != .null else R) =
+                                    R.filter fun r => Row.atCol r kR != .null := by
+                                  cases hnn : needNotNullFilter with
+                                  | true => rfl
+                                  | false =>
+                                    have hKR : NonNullOn R kR := by
+                                      intro r hr
+                                      obtain ⟨r₀, hr₀, heqK, _⟩ := hR_rel r hr
+                                      rw [heqK]
+                                      exact hcfg.2.1.2.1 rightName kRBase
+                                        (by simpa [needNotNullFilter] using hnn) r₀ hr₀
+                                    exact (List.filter_eq_self.mpr fun r hr =>
+                                      by simp [bne_iff_ne, hKR r hr]).symm
+                                have hle :
+                                    ((matchedCountGrouping kR rCol).run
+                                      (if needNotNullFilter then R.filter fun r => Row.atCol r kR != .null else R)).length ≤
+                                    L.length := by
+                                  rw [hReff_eq]
+                                  exact matchedGroups_nullableFK_length_le hLlen hkL hPK hFK hRCol
+                                have hmain := leftJoinHistogram_nullableFK_bagEq
+                                  (rw := rw) hLlen hkL hPK hFK hRCol
+                                dsimp only at hmain
+                                cases hcnt : cfg.certifiedExactCount leftName with
+                                | some cnt =>
+                                  dsimp only
+                                  have hstat : ∀ m, some cnt = some m → m = L.length := by
+                                    intro m hm; injection hm with hcm; subst hcm
+                                    rw [hL_len_eq]
+                                    exact (LeftJoinHistogramConfig.certifiedExactCount_sound hcfg hcnt).symm
+                                  have heval := buildHistogramNodes_eval db g kR rCol lIdx rIdx
+                                    needNotNullFilter (some cnt) hstat hle
+                                  dsimp only at heval
+                                  rw [hReff_eq] at heval
+                                  rw [heval, htarget_eq]
+                                  exact hmain.symm
+                                | none =>
+                                  dsimp only
+                                  split
+                                  · have heval := buildHistogramNodes_eval db g kR rCol lIdx rIdx
+                                      needNotNullFilter none (fun _ h => by cases h) hle
+                                    dsimp only at heval
+                                    rw [hReff_eq] at heval
+                                    rw [heval, htarget_eq]
+                                    exact hmain.symm
+                                  · exact keep_result_bagEq db g _
                               · exact keep_result_bagEq db g _
                           · exact keep_result_bagEq db g _
+                    | _ => exact keep_result_bagEq db g _
                   | _ => exact keep_result_bagEq db g _
-                | _ => exact keep_result_bagEq db g _
-              | _ => exact keep_result_bagEq db g _
-          | _ => exact keep_result_bagEq db g _
-        · exact keep_result_bagEq db g _
+            | _ => exact keep_result_bagEq db g _
       | _ => exact keep_result_bagEq db g _
 
 /-- Multi-root conditional bag pass wrapping `leftJoinHistogramExpansion`. -/

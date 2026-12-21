@@ -111,18 +111,29 @@ def StatsProvider.predicted (sp : StatsProvider) (s : Stats) (get : Nat → Plan
     | .filter p i | .calc p _ i => sp.filterRows (get i) p fallback
     | .aggregate spec i => sp.groupRows s (get i) spec
     | .join k p i j | .correlate k p none i j =>
+      let lRows := (get i).rows
+      let rRows := (get j).rows
+      let nonEmptyFloor := fun est =>
+        if lRows > 0 && rRows > 0 && p != .const false && p != .unknown then
+          match k with
+          | .inner | .semi => max 1 est
+          | .left _ => max lRows est
+          | .right _ => max rRows est
+          | .full .. => max (max lRows rRows) est
+          | .anti => est
+        else est
       match sp.joinRows? s (get i) (get j) k p with
       | some est =>
         match k with
-        | .semi => min (get i).rows est
+        | .semi => min lRows est
         | _ => est
       | none =>
         match k with
-        | .semi => min (get i).rows fallback
+        | .semi => min lRows (nonEmptyFloor fallback)
         | .anti =>
           if p == .const true then fallback
-          else antiFloor (get i).rows (get j).rows fallback
-        | _ => fallback
+          else antiFloor lRows rRows fallback
+        | _ => nonEmptyFloor fallback
     | _ => fallback
 
 private def mergeChanges (obs : ObservedCost) (chg? : Option Changes) : ObservedCost :=
@@ -137,7 +148,14 @@ def StatsProvider.planStep (sp : StatsProvider) (s : Stats) (get : Nat → PlanS
     | some b => some b
     | none => sp.bytes? e
   let rows := sp.predicted s get n fallback
-  let ndvs := clampColNdvs s e rows
+  let ndvs :=
+    let baseNdvs := clampColNdvs s e rows
+    match n with
+    | .aggregate spec _ =>
+      if spec.sets.isNone && spec.keys.length == 1 then
+        (0, rows) :: baseNdvs.filter (·.1 != 0)
+      else baseNdvs
+    | _ => baseNdvs
   let base : PlanStats := { e with rows := rows, rowBytes := bytes, colNdvs := ndvs }
   let chg? := sp.changes n []
   match n with

@@ -3,11 +3,15 @@ import SummonDB.Rules.Stream.JoinWidth
 import SummonDB.Statistics.Provider
 import SummonDB.Optimizer.Pipeline.Optimize
 import SummonDB.Optimizer.Standard
+import SummonDB.Optimizer.Evidence
+import SummonDB.Optimizer.Result.Conditional
 import SummonDB.DAG.Compaction.Dense
 import SummonDB.Physical.Access.ScanFilter
+import SummonDB.Physical.Access.ScanColumns
 import SummonDB.Physical.Join.DynamicFilter
 import SummonDB.Physical.Join.RightBuild
 import SummonDB.Physical.Join.OrientInner
+import SummonDB.Physical.CTE.Schedule
 import SummonDB.Physical.Aggregate.PerfectHash
 import DuckDBTest.Inventory
 
@@ -266,6 +270,14 @@ private def node : Parser DAG.Node := do
   | 9 =>
     let i ← word
     return .window { partitionBy := ← many word, order := ← sortKeys, functions := ← many ranking } i
+  | 10 =>
+    let ts ← many word
+    let some schema := ts.mapM parseType | failure
+    let rows ← many (schema.mapM fun _ => do
+      match ← expr with
+      | .lit v | .call (.parameter _ v) .. => return v
+      | _ => failure)
+    return .values schema rows
   | _ => failure
 
 private def parseNode (c : Code) : Option DAG.Node := do
@@ -535,10 +547,21 @@ private def emit (input : List Code) : DAG.Node → Option Code
       return [5,i] ++ (← emitExprs g.keys) ++ [g.calls.length] ++
         (← g.calls.mapM emitAggCall).flatten
   | .window w i => do
-    let code ← input.find? fun c => match parseNode c with
+    match input.find? fun c => match parseNode c with
       | some (.window w' _) => w == w'
-      | _ => false
-    return [9,i] ++ code.drop 2
+      | _ => false with
+    | some code => return [9,i] ++ code.drop 2
+    | none =>
+      let fns ← w.functions.mapM fun
+        | .aggregate call (.rows none none) => do
+          guard call.order.isEmpty
+          match call.fn with
+          | .avg _ => none
+          | _ => return 3 :: (← emitAggCall call)
+        | _ => none
+      let ordCode := w.order.flatMap fun k => [k.col, k.descending.toNat, k.nullsFirst.toNat]
+      return [9, i, w.partitionBy.length] ++ w.partitionBy ++
+        [w.order.length] ++ ordCode ++ [fns.length] ++ fns.flatten
   | .union all i j => some [6,i,j,all.toNat,0]
   | .intersect all i j => some [6,i,j,all.toNat,1]
   | .minus all i j => some [6,i,j,all.toNat,2]
@@ -551,6 +574,18 @@ private def emit (input : List Code) : DAG.Node → Option Code
       | .scalar .date => some 3
       | _ => none
     return [8,ts.length] ++ ts
+  | .values s rows => do
+    let ts ← s.mapM fun
+      | .scalar .number => some 0
+      | .scalar .text => some 1
+      | .scalar .boolean => some 2
+      | .scalar .date => some 3
+      | _ => none
+    let encodedRows ← rows.mapM fun row => do
+      guard (row.length == s.length)
+      let cells ← row.mapM fun cell => emitExpr (.lit cell)
+      return cells.flatten
+    return [10, ts.length] ++ ts ++ [rows.length] ++ encodedRows.flatten
   | _ => none
 
 private def decode (codes : List Code) : DAG.MultiRoot :=
@@ -641,44 +676,31 @@ theorem bindColumns_row (r : Row) (schema : Schema) (width : r.length = schema.l
     project (DAG.identityExprs schema.length) r = r := by
   rw [← width, DAG.project_identityExprs]
 
-private def optimizeWith (disabled : List String) (wire : List Code) : Option (List Code) := do
-  let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
-  let (integers,wire) := wire.partition (fun c => c.head? == some 92)
-  let (decimals,rest) := wire.partition (fun c => c.head? == some 91)
-  let (metadata,input) := rest.partition (fun c => c.head? == some 90)
-  let graph ← bindTree input
-  let scans := input.filterMap fun
-    | 0 :: id :: meta => some (toString id, meta)
-    | _ => none
-  let sources : Schemas := fun name => do
-    let _ :: ts ← scans.lookup name | none
-    ts.mapM parseType
-  let projects := fun (name : String) => pushable.any fun record => record[1]? == name.toNat?
-  let graph := bindColumns graph sources projects
-  let (stats, storage) ← statistics scans metadata
-  let o : Optimizer := {
-    stats
-    registry := (Catalog.standard stats).filter fun r =>
-      r.family != "graph" && r.family != "recursion" && r.family != "storage" &&
-      (r.family != "stream" || r.id == "stream.join-state-prune") &&
-      r.id != "order.genetic" && r.id != "order.greedy" && r.id != "order.graph-simplify" &&
-      r.id != "order.inner-comm"
-  }
-  let disabled := if countProductSupported then disabled else "agg.factor-product" :: disabled
-  -- No native dependent-apply operator. Keep the executable semi join
-  -- instead of requesting the inverse transformation to lateral APPLY.
-  -- The native executor consumes operator trees. Never alias physical
-  -- operators across consumers or reuse intermediate query results.
-  let disabled := ["subq.in-to-exists","materialize.share","materialize.equiv-share",
-    "factor.equijoin-count-rollup"] ++ disabled
-  let q : OptimizationRequest := {
-    plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 4,
-    streamAggregates := false }
-  let r ← Optimizer.optimize o q
+private def parseEvidenceRecord : Code → Option BaseScanEvidence
+  | [96, id, hasExact, totalRecords, snapId, fmtVer, delFiles, eqDel, posDel] =>
+    let deletedPos := if delFiles == 0 && eqDel == 0 && posDel == 0 then some 0 else none
+    some {
+      source := toString id
+      binding := {
+        tableUuid := toString id
+        snapshotId := snapId
+        formatVersion := fmtVer
+        deleteFiles := delFiles
+        equalityDeletes := eqDel
+        positionDeletes := posDel
+      }
+      bound := resolveVisibleBound totalRecords deletedPos (eqDel > 0)
+      exactCount := if hasExact == 1 then some totalRecords else none
+    }
+  | _ => none
+
+private def finishExport (input decimals integers : List Code) (sources : Schemas)
+    (projects : String → Bool) (storage : Stats)
+    {o : Optimizer} {q : OptimizationRequest} (r : OptimizationResult o q) :
+    Option (List Code) := do
+  let stats := o.stats
   let ⟨compact, hc⟩ ← r.plan.compactChecked.attach
-  guard ((List.range compact.plan.graph.length).all fun i =>
-    DAG.refCount compact.plan.graph compact.plan.roots i == 1)
-  let code ← checkedExport r compact hc (fun m => m.graph.mapM (emit input)) decode
+  let _ ← checkedExport r compact hc (fun m => m.graph.mapM (emit input)) decode
   guard (r.policy.decisions.all fun (pos,d) =>
     match d with
     | .hashJoin _ => (compact.mapOffset pos).isSome
@@ -689,13 +711,23 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
   }
   let (orientedGraph, orientedPolicy) :=
     Physical.orientInnerGraph stats compact.plan.graph compactPolicy
+  let (orientedGraph, orientedPolicy) :=
+    Physical.pruneJoinColumns orientedGraph orientedPolicy
   let orientedPlan : DAG.MultiRoot := ⟨orientedGraph, [0]⟩
   let orientedCode ← orientedGraph.mapM (emit input)
   let orientedStats := DAG.tabulate (DAG.Node.planStats stats) orientedGraph
   let orientedWidths := DAG.tabulate DAG.rowWidthProperty.derive orientedGraph
   let prefixes := DAG.scanPrefixes orientedPlan sources projects
+  let scanCols := Physical.planScanColumns orientedPlan sources projects
   let scanFilts := Physical.scanFilters orientedPlan
   let calcFilts := Physical.calcScanFilters orientedPlan
+  let remapDynTargets := fun (targets : List Physical.DynamicFilterTarget) =>
+    targets.filterMap fun t =>
+      match scanCols.find? (·.scanOffset == t.scanNode) with
+      | some scp =>
+        if t.scanCol ∈ scp.cols then some { t with scanCol := scp.cols.idxOf t.scanCol }
+        else none
+      | none => some t
   let emitScanFilter := fun (sf : Physical.ScanFilterSpec) => do
     match sf.op, sf.val with
     | .eq, some v => do return [sf.col, 0] ++ (← emitExpr (.lit v))
@@ -710,12 +742,33 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
     let rows := min (2^63-1) (DAG.read orientedStats i).rows
     let hash := orientedPolicy.widthAt i
     if let [0,id] := c then
-      let width := (prefixes.find? (·.2.1 == i)).map (·.2.2)
-      return [0,rows,0,0,id,width.getD 0]
+      match scanCols.find? (·.scanOffset == i) with
+      | some scp => return [0, rows, 0, 0, id, scp.cols.length] ++ scp.cols
+      | none => return [0, rows, 0, 0, id, 0]
+    if let some (.project es child) := orientedGraph[i]? then
+      if let some scp := scanCols.find? (fun p => p.consumerOffset == i && p.outerProjectOffset.isNone) then
+        let es' := es.map (Physical.remapExpr scp.cols)
+        if es' == DAG.prefixCols scp.cols.length then
+          return [0, rows, 0, 12, child, scp.cols.length]
+        else
+          return [0, rows, 0, 1, child] ++ (← emitExprs es')
+      if let some scp := scanCols.find? (fun p => p.outerProjectOffset == some i) then
+        let es' := es.map (Physical.remapExpr scp.cols)
+        return [0, rows, 0, 1, child] ++ (← emitExprs es')
     if let some (_,width) := prefixes.lookup i then
       let 1 :: child :: _ := c | none
       return [0,rows,0,12,child,width]
-    if let some (.filter _ child) := orientedGraph[i]? then
+    if let some (.filter p child) := orientedGraph[i]? then
+      if let some scp := scanCols.find? (·.consumerOffset == i) then
+        let p' := Physical.remapPred scp.cols p
+        let (pushed, residual) := Physical.splitScanFilter p'
+        if !pushed.isEmpty then
+          if let some encodedSpecs := pushed.mapM emitScanFilter then
+            let residualCode ←
+              if residual == .const true then some [] else emitPred residual
+            return [0, rows, 0, 13, child, pushed.length] ++
+              encodedSpecs.flatten ++ residualCode
+        return [0, rows, 0, 2, child] ++ (← emitPred p')
       if let some sfAssign := scanFilts.find? (·.filterOffset == i) then
         if !sfAssign.pushed.isEmpty then
           if let some encodedSpecs := sfAssign.pushed.mapM emitScanFilter then
@@ -723,7 +776,32 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
               if sfAssign.residual == .const true then some [] else emitPred sfAssign.residual
             return [0, rows, 0, 13, child, sfAssign.pushed.length] ++
               encodedSpecs.flatten ++ residualCode
-    if let some (.calc _ es child) := orientedGraph[i]? then
+    if let some (.calc p es child) := orientedGraph[i]? then
+      if let some scp := scanCols.find? (·.consumerOffset == i) then
+        let p' := Physical.remapPred scp.cols p
+        let es' :=
+          if scp.outerProjectOffset.isSome || scp.outerAggregateOffset.isSome then
+            DAG.prefixCols scp.cols.length
+          else
+            es.map (Physical.remapExpr scp.cols)
+        let (pushed, residual) := Physical.splitScanFilter p'
+        if !pushed.isEmpty then
+          if let some encodedSpecs := pushed.mapM emitScanFilter then
+            if es' == DAG.prefixCols scp.cols.length then
+              let residualCode ←
+                if residual == .const true then some [] else emitPred residual
+              return [0, rows, 0, 13, child, pushed.length] ++
+                encodedSpecs.flatten ++ residualCode
+            if let some encodedExprs := es'.mapM emitExpr then
+              let hasRes := if residual == .const true then 0 else 1
+              let residualCode ←
+                if hasRes == 0 then some [] else emitPred residual
+              return [0, rows, 0, 14, child, pushed.length] ++
+                encodedSpecs.flatten ++ [hasRes] ++ residualCode ++
+                [es'.length] ++ encodedExprs.flatten
+        if es' == DAG.prefixCols scp.cols.length then
+          return [0, rows, 0, 2, child] ++ (← emitPred p')
+        return [0, rows, 0, 7, child] ++ (← emitPred p') ++ (← emitExprs es')
       if let some (sfAssign, _) := calcFilts.find? (·.1.filterOffset == i) then
         if !sfAssign.pushed.isEmpty then
           if let some encodedSpecs := sfAssign.pushed.mapM emitScanFilter then
@@ -735,6 +813,12 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
                 encodedSpecs.flatten ++ [hasRes] ++ residualCode ++
                 [es.length] ++ encodedExprs.flatten
     if let some (.aggregate g child) := orientedGraph[i]? then
+      if let some scp := scanCols.find? (fun p =>
+          (p.consumerOffset == i && p.outerProjectOffset.isNone && p.outerAggregateOffset.isNone) ||
+          p.outerAggregateOffset == some i) then
+        let g' := Physical.remapGrouping scp.cols g
+        return [0, rows, 0, 5, child] ++ (← emitExprs g'.keys) ++ [g'.calls.length] ++
+          (← g'.calls.mapM emitAggCall).flatten
       let eligible := decimals.filterMap fun record => do
         let 91 :: id :: indices := record | none
         let raw ← input[id]?
@@ -764,7 +848,7 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
         let rkindCode := match kind with | .semi => 9 | .anti => 10 | _ => 3
         let keysCode ← emitPred spec.keysPred
         let residual ← if spec.residual == .const true then some [] else emitPred spec.residual
-        let targets := Physical.planDynamicJoinFiltersRight orientedGraph orientedPolicy i
+        let targets := remapDynTargets (Physical.planDynamicJoinFiltersRight orientedGraph orientedPolicy i)
         let dynCode := targets.length :: targets.flatMap fun t => [t.condIdx, t.scanNode, t.scanCol]
         return [rw + 1, rows, 0, 3, r, l, op.code] ++ dynCode ++ [rkindCode] ++ keysCode ++ residual
       else
@@ -778,7 +862,7 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
         let 3 :: left :: right :: args := body | none
         let dynCode :=
           if hash.isSome then
-            let targets := Physical.planDynamicJoinFilters orientedGraph orientedPolicy i
+            let targets := remapDynTargets (Physical.planDynamicJoinFilters orientedGraph orientedPolicy i)
             targets.length :: targets.flatMap fun t => [t.condIdx, t.scanNode, t.scanCol]
           else []
         return [hash.map Nat.succ |>.getD 0, rows, 0, 3, left, right, op.code] ++ dynCode ++ args
@@ -792,8 +876,85 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
   let orders := (schedule.zip cert.steps).foldl (fun n (rule,step) =>
     if rule.id == "order.dp" then n + step.generatedCandidates else n) 0
   let physical := ((cert.steps.drop schedule.length).map (·.generatedCandidates)).sum
-  return [o.registry.rules.length, schedule.length, r.cost, r.selected.eligible.length,
-    r.policy.decisions.length, cert.stepsExecuted, orders, physical, cert.complete.toNat] :: out
+  let cteProds := Physical.cteProducers orientedGraph
+  return ([o.registry.rules.length, schedule.length, r.cost, r.selected.eligible.length,
+    r.policy.decisions.length, cert.stepsExecuted, orders, physical, cert.complete.toNat,
+    cteProds.length] ++ cteProds) :: out
+
+private def optimizeWith (disabled : List String) (wire : List Code)
+    (useExactCounts : Bool := false) : Option (List Code) := do
+  let (fkRecs,wire) := wire.partition (fun c => c.head? == some 99)
+  let (pkRecs,wire) := wire.partition (fun c => c.head? == some 98)
+  let (nnRecs,wire) := wire.partition (fun c => c.head? == some 97)
+  let (evidenceRecs,wire) := wire.partition (fun c => c.head? == some 96)
+  let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
+  let (integers,wire) := wire.partition (fun c => c.head? == some 92)
+  let (decimals,rest) := wire.partition (fun c => c.head? == some 91)
+  let (metadata,input) := rest.partition (fun c => c.head? == some 90)
+  let graph ← bindTree input
+  let scans := input.filterMap fun
+    | 0 :: id :: meta => some (toString id, meta)
+    | _ => none
+  let sources : Schemas := fun name => do
+    let _ :: ts ← scans.lookup name | none
+    ts.mapM parseType
+  let projects := fun (name : String) => pushable.any fun record => record[1]? == name.toNat?
+  let graph := bindColumns graph sources projects
+  let (stats, storage) ← statistics scans metadata
+  let o : Optimizer := {
+    stats
+    registry := (Catalog.standard stats).filter fun r =>
+      r.family != "graph" && r.family != "recursion" && r.family != "storage" &&
+      (r.family != "stream" || r.id == "stream.join-state-prune") &&
+      r.id != "order.genetic" && r.id != "order.greedy" && r.id != "order.graph-simplify" &&
+      r.id != "order.inner-comm"
+  }
+  let disabled := if countProductSupported then disabled else "agg.factor-product" :: disabled
+  -- No native dependent-apply operator. Keep the executable semi join
+  -- instead of requesting the inverse transformation to lateral APPLY.
+  -- The native executor consumes operator trees. Never alias physical
+  -- operators across consumers or reuse intermediate query results.
+  let disabled := ["subq.in-to-exists","factor.equijoin-count-rollup"] ++ disabled
+  let q : OptimizationRequest := {
+    plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 4,
+    streamAggregates := false }
+  let baseEvidence := evidenceRecs.filterMap parseEvidenceRecord
+  if baseEvidence.isEmpty then
+    let r ← Optimizer.optimize o q
+    finishExport input decimals integers sources projects storage r
+  else
+    let nonNullList : List (String × List Nat) := nnRecs.filterMap fun
+      | 97 :: id :: cols => some (toString id, cols)
+      | _ => none
+    let pkPairs : List (String × DAG.CandidateKeySpec) := pkRecs.filterMap fun
+      | 98 :: id :: cols =>
+        if cols.isEmpty then none
+        else some (toString id, { cols, nullsNotDistinct := true })
+      | _ => none
+    let pkNames := (pkPairs.map Prod.fst).eraseDups
+    let keyList : List (String × List DAG.CandidateKeySpec) :=
+      pkNames.map fun name =>
+        (name, pkPairs.filterMap fun (n, k) => if n == name then some k else none)
+    let constraints : DAG.TableConstraints :=
+      DAG.TableConstraints.ofLists (nonNull := nonNullList) (keys := keyList)
+    let fkSpecs : List Factorization.LeftJoinHistogram.ForeignKeySpec := fkRecs.filterMap fun
+      | [99, childId, childCol, parentId, parentCol] =>
+        some {
+          childTable := toString childId
+          childCol := childCol
+          parentTable := toString parentId
+          parentCol := parentCol
+        }
+      | _ => none
+    let fks : Factorization.LeftJoinHistogram.ForeignKeys := { specs := fkSpecs }
+    let ev : EvidenceBundle := {
+      base := baseEvidence
+      constraints
+      fks
+      useExactCounts
+    }
+    let cr ← o.optimizeWithEvidence q ev
+    finishExport input decimals integers sources projects storage cr.result
 
 -- With composition disabled both projections must survive export.
 private def pair : List Code := [[1,0,2,0,0,0,1], [1,0,2,0,1,0,0], [0,2,100,0,0]]
@@ -809,9 +970,22 @@ private def correlated : List Code := [
 #guard (optimizeWith [] (correlated ++ [[93,4],[93,7]])).isSome
 #guard (optimizeWith ["decorrelate.unnest"] (correlated ++ [[93,4],[93,7]])).isNone
 
+-- Equality delete upper-bound: COUNT(*) is NOT short-circuited when equality_deletes > 0,
+-- while OFFSET > N still eliminates to empty (tag 8).
+private def eqDelCountWire : List Code :=
+  [[5, 0, 0, 1, 0, 0, 1], [0, 1, 25, 0], [96, 1, 0, 25, 1, 3, 1, 1, 0]]
+private def eqDelOffsetWire : List Code :=
+  [[4, 0, 100, 0, 0], [0, 1, 25, 0], [96, 1, 0, 25, 1, 3, 1, 1, 0]]
+#guard ((optimizeWith [] eqDelCountWire).map fun out =>
+  out.drop 1 |>.any fun r => r[3]? == some 0) == some true
+#guard ((optimizeWith [] eqDelOffsetWire).map fun out =>
+  out.drop 1 |>.any fun r => r[3]? == some 8) == some true
+
 end DuckDBTest
 
 @[extern "l_runDuckDB"]
 opaque runDuckDB (rewrite : List (List Nat) → Option (List (List Nat))) : IO Unit
 
-def main : IO Unit := runDuckDB (DuckDBTest.optimizeWith [])
+def main : IO Unit := do
+  let useExact := (← IO.getEnv "SUMMON_USE_EXACT_COUNTS") == some "1"
+  runDuckDB (fun wire => DuckDBTest.optimizeWith [] wire useExact)

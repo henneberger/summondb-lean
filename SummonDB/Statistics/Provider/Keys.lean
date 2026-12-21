@@ -184,6 +184,56 @@ private def StatsProvider.keyHits (sp : StatsProvider) (input : PlanStats) (i : 
   | some bound => if v == bound then input.rows else 0
   | none => sp.filterRows input (.eq (.col i) (.lit v)) (input.rows / 2)
 
+/-- Clamp an inner-join row estimate using the proven unique-key upper bounds:
+    - If either input is empty, the join is empty (`0`).
+    - If the right key is unique (`rRows ≤ 1` or `rightNdv ≥ rRows`), `|L ⋈ R| ≤ lRows`.
+    - If the left key is unique (`lRows ≤ 1` or `leftNdv ≥ lRows`), `|L ⋈ R| ≤ rRows`. -/
+def uniqueKeyClamp (lRows rRows : Nat) (leftNdv? rightNdv? : Option Nat) (est : Nat) : Nat :=
+  if lRows == 0 || rRows == 0 then 0
+  else
+    let rightUnique := rRows ≤ 1 || rightNdv?.any (· ≥ rRows)
+    let leftUnique := lRows ≤ 1 || leftNdv?.any (· ≥ lRows)
+    let est := if rightUnique then min est lRows else est
+    if leftUnique then min est rRows else est
+
+theorem uniqueKeyClamp_le (lRows rRows : Nat) (leftNdv? rightNdv? : Option Nat) (est : Nat) :
+    uniqueKeyClamp lRows rRows leftNdv? rightNdv? est ≤ est := by
+  unfold uniqueKeyClamp
+  split
+  · exact Nat.zero_le _
+  · dsimp only
+    split <;> split <;> omega
+
+theorem uniqueKeyClamp_le_left {lRows rRows : Nat} {leftNdv? rightNdv? : Option Nat} {est : Nat}
+    (h : rRows ≤ 1 ∨ ∃ n, rightNdv? = some n ∧ n ≥ rRows) :
+    uniqueKeyClamp lRows rRows leftNdv? rightNdv? est ≤ lRows := by
+  unfold uniqueKeyClamp
+  split
+  · exact Nat.zero_le _
+  · dsimp only
+    have hru : (rRows ≤ 1 || rightNdv?.any (· ≥ rRows)) = true := by
+      rcases h with hr1 | ⟨n, rfl, hn⟩
+      · simp [hr1]
+      · simp [hn]
+    rw [hru]
+    simp only [↓reduceIte]
+    split <;> omega
+
+theorem uniqueKeyClamp_le_right {lRows rRows : Nat} {leftNdv? rightNdv? : Option Nat} {est : Nat}
+    (h : lRows ≤ 1 ∨ ∃ n, leftNdv? = some n ∧ n ≥ lRows) :
+    uniqueKeyClamp lRows rRows leftNdv? rightNdv? est ≤ rRows := by
+  unfold uniqueKeyClamp
+  split
+  · exact Nat.zero_le _
+  · dsimp only
+    have hlu : (lRows ≤ 1 || leftNdv?.any (· ≥ lRows)) = true := by
+      rcases h with hl1 | ⟨n, rfl, hn⟩
+      · simp [hl1]
+      · simp [hn]
+    rw [hlu]
+    simp only [↓reduceIte]
+    split <;> omega
+
 /-- Exact key frequencies account for duplicate fanout and unmatched keys separately.
     After a restriction the scaled inner product is only a cost estimate. -/
 private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanStats)
@@ -191,10 +241,15 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
   let lc := keys.map Prod.fst
   let rc := keys.map Prod.snd
   let pairs := l.rows * r.rows
+  let left? := lc.mapM fun i => sp.ndv s l i false
+  let right? := rc.mapM fun i => sp.ndv s r i false
+  let leftNdv? := left?.map List.prod
+  let rightNdv? := right?.map List.prod
   if let [(i,j)] := keys then
     if let some v := l.bindings.lookup i then
       let hits := sp.keyHits r j v
-      let est := joinOutput k l.rows r.rows (l.rows * hits) l.rows hits
+      let n := uniqueKeyClamp l.rows r.rows leftNdv? rightNdv? (l.rows * hits)
+      let est := joinOutput k l.rows r.rows n l.rows hits
       let provenCover :=
         match r.bindings.lookup j with
         | some bound => v == bound && v != .null && r.rows > 0
@@ -204,7 +259,8 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
         | _ => est
     if let some v := r.bindings.lookup j then
       let hits := sp.keyHits l i v
-      let est := joinOutput k l.rows r.rows (hits * r.rows) hits r.rows
+      let n := uniqueKeyClamp l.rows r.rows leftNdv? rightNdv? (hits * r.rows)
+      let est := joinOutput k l.rows r.rows n hits r.rows
       let provenCover :=
         match l.bindings.lookup i with
         | some bound => v == bound && v != .null && r.rows > 0
@@ -216,7 +272,13 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
     if let some b := sp.keyStats r rc then
       let base := a.rowCount * b.rowCount
       if base > 0 then
-        let n := min pairs ((a.equiJoinInterval b).estimate * pairs / base)
+        let effLeftNdv? := leftNdv?.orElse fun () => some a.ndv
+        let effRightNdv? := rightNdv?.orElse fun () => some b.ndv
+        let est0 := (a.equiJoinInterval b).estimate
+        let rawN :=
+          if est0 == 0 || pairs == 0 then 0
+          else min pairs (max 1 (est0 * pairs / base))
+        let n := uniqueKeyClamp l.rows r.rows effLeftNdv? effRightNdv? rawN
         if a.provenance.isExactFresh && b.provenance.isExactFresh &&
             a.rowCount == l.rows && b.rowCount == r.rows then
           return joinOutput k l.rows r.rows n (freqSemiCount a.frequencies b.frequencies)
@@ -226,13 +288,18 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
           | .semi => min est (semiUpperBound l.rows r.rows a.ndv)
           | .anti => antiFloor l.rows r.rows est
           | _ => est
-  let left? := lc.mapM fun i => sp.ndv s l i false
-  let right? := rc.mapM fun i => sp.ndv s r i false
   match left?, right? with
   | some left, some right =>
     let leftNdv := left.prod
-    let denom := max (min l.rows leftNdv) (min r.rows right.prod)
-    let n := if denom == 0 then 0 else pairs / denom
+    let rightNdv := right.prod
+    let denom :=
+      if keys.length ≥ 2 && l.rows ≤ leftNdv && r.rows ≤ rightNdv then
+        let maxSingle := max (left.foldl max 1) (right.foldl max 1)
+        max maxSingle (min l.rows r.rows)
+      else
+        max (min l.rows leftNdv) (min r.rows rightNdv)
+    let rawN := if pairs == 0 || denom == 0 then 0 else max 1 (pairs / denom)
+    let n := uniqueKeyClamp l.rows r.rows (some leftNdv) (some rightNdv) rawN
     let hitL := min n (semiUpperBound l.rows r.rows leftNdv)
     let est := joinOutput k l.rows r.rows n hitL n
     return match k with
@@ -240,13 +307,46 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
       | .anti => antiFloor l.rows r.rows est
       | _ => est
   | some left, none =>
+    let leftNdv := left.prod
     match k with
-    | .semi => return semiUpperBound l.rows r.rows left.prod
+    | .semi => return semiUpperBound l.rows r.rows leftNdv
     | .anti =>
-      let hitL := semiUpperBound l.rows r.rows left.prod
+      let hitL := semiUpperBound l.rows r.rows leftNdv
       return antiFloor l.rows r.rows (l.rows - min l.rows hitL)
-    | _ => none
-  | none, _ => none
+    | _ =>
+      if l.rows == 0 || r.rows == 0 then
+        return joinOutput k l.rows r.rows 0 0 0
+      else if r.rows ≤ 1 || l.rows ≤ 1 || leftNdv ≥ l.rows then
+        let denom := min l.rows leftNdv
+        let rawN := if denom == 0 then 0 else max 1 (pairs / denom)
+        let n := uniqueKeyClamp l.rows r.rows (some leftNdv) none rawN
+        let hitL := min n (semiUpperBound l.rows r.rows leftNdv)
+        return joinOutput k l.rows r.rows n hitL n
+      else none
+  | none, some right =>
+    let rightNdv := right.prod
+    if l.rows == 0 || r.rows == 0 then
+      return joinOutput k l.rows r.rows 0 0 0
+    else if l.rows ≤ 1 || r.rows ≤ 1 || rightNdv ≥ r.rows then
+      let denom := min r.rows rightNdv
+      let rawN := if denom == 0 then 0 else max 1 (pairs / denom)
+      let n := uniqueKeyClamp l.rows r.rows none (some rightNdv) rawN
+      let est := joinOutput k l.rows r.rows n n n
+      return match k with
+        | .anti => antiFloor l.rows r.rows est
+        | _ => est
+    else none
+  | none, none =>
+    if l.rows == 0 || r.rows == 0 then
+      return joinOutput k l.rows r.rows 0 0 0
+    else if r.rows ≤ 1 || l.rows ≤ 1 then
+      let rawN := min pairs (max 1 (s.kept (.eq (.col 0) (.col 1)) pairs))
+      let n := uniqueKeyClamp l.rows r.rows none none rawN
+      let est := joinOutput k l.rows r.rows n n n
+      return match k with
+        | .anti => antiFloor l.rows r.rows est
+        | _ => est
+    else none
 
 private def equiPair (width : Nat) (q : Pred) : Option (Nat × Nat) := do
   let .eq (.col a) (.col b) := q | none
@@ -268,7 +368,15 @@ def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
   let n := residual.foldr Pred.and (.const true)
   -- Scale matched rows separately from pair multiplicity. A duplicate-rich
   -- build input does not imply that every probe row has a match.
-  let restrict := fun rows => (columnRows cols n rows).getD (s.kept n rows)
+  let restrict := fun rows =>
+    if rows == 0 then 0
+    else match columnRows cols n rows with
+      | some c => c
+      | none =>
+        match n with
+        | .const true => rows
+        | .const false | .unknown => 0
+        | _ => min rows (max 1 (s.kept n rows))
   let est := joinOutput k l.rows r.rows (restrict pairs)
     (restrict (min pairs l.rows)) (restrict (min pairs r.rows))
   return match k with

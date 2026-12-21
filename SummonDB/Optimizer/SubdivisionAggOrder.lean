@@ -30,6 +30,11 @@ Certified transformations and soundness proofs for partitioned/subdivided storag
 - **#32** Ordering-aware aggregate simplification (`orderedMinHead`, `orderedMinHead_sound`,
   `orderedMaxHead`, `orderedMaxHead_sound`, `orderedMinPartitions`, `orderedMinPartitions_sound`,
   `orderedMaxPartitions`, `orderedMaxPartitions_sound`, `simplifyOrderedAggCall_sound`)
+- **#33** Per-group aggregate upper-bound pruning (`GroupScoreBound`, `kthLowerBound`,
+  `pruneAggCandidates`, `pruneAggCandidates_cannot_enter_topK`, `pruneAggCandidates_topK_eq`,
+  `pruneAggCandidates_retains_topK`, `canSkipDeltaFile`, `canSkipDeltaFile_sound`,
+  `canSkipDeltaFileForGroup`, `canSkipDeltaFileForGroup_sound`,
+  `skipGroupWithRemainingDeltas_topK_eq`, `skipUnaffectedDeltaFile_topK_eq`)
 -/
 
 namespace SummonDB.Storage
@@ -1280,5 +1285,498 @@ redundant intra-aggregate `ORDER BY` (and `DISTINCT` on `MIN`/`MAX`) over partit
 theorem simplifyOrderedAggCall_sound (c : AggCall) (ps : List Table) :
     c.simplify.run ps.flatten = c.run ps.flatten :=
   c.simplify_sound ps.flatten
+
+/-! ## #33 Per-group aggregate upper-bound pruning -/
+
+/-- Partial aggregate state carrying a group key and certified lower/upper bounds
+`[lower, upper]` on its true final aggregate score `final(groupKey)`. -/
+structure GroupScoreBound where
+  groupKey : Row
+  lower : ℚ
+  upper : ℚ
+  deriving Repr, DecidableEq
+
+/-- Validity of a group's certified score interval with respect to `final`. -/
+def GroupScoreBound.Valid (final : Row → ℚ) (g : GroupScoreBound) : Prop :=
+  g.lower ≤ final g.groupKey ∧ final g.groupKey ≤ g.upper
+
+/-- Descending comparator on rational scores (`b ≤ a`). -/
+def ratDescLe (a b : ℚ) : Bool := decide (b ≤ a)
+
+/-- Descending comparator on `GroupScoreBound` induced by an actual score function `final`. -/
+def scoreDescLe (final : Row → ℚ) (a b : GroupScoreBound) : Bool :=
+  decide (final b.groupKey ≤ final a.groupKey)
+
+private theorem ratDescLe_trans (a b c : ℚ)
+    (hab : ratDescLe a b = true) (hbc : ratDescLe b c = true) :
+    ratDescLe a c = true := by
+  simp only [ratDescLe, decide_eq_true_eq] at hab hbc ⊢
+  exact le_trans hbc hab
+
+private theorem ratDescLe_total (a b : ℚ) :
+    (ratDescLe a b || ratDescLe b a) = true := by
+  simp only [ratDescLe, Bool.or_eq_true, decide_eq_true_eq]
+  exact le_total b a
+
+private theorem scoreDescLe_trans (final : Row → ℚ) (a b c : GroupScoreBound)
+    (hab : scoreDescLe final a b = true) (hbc : scoreDescLe final b c = true) :
+    scoreDescLe final a c = true := by
+  simp only [scoreDescLe, decide_eq_true_eq] at hab hbc ⊢
+  exact le_trans hbc hab
+
+private theorem scoreDescLe_total (final : Row → ℚ) (a b : GroupScoreBound) :
+    (scoreDescLe final a b || scoreDescLe final b a) = true := by
+  simp only [scoreDescLe, Bool.or_eq_true, decide_eq_true_eq]
+  exact le_total (final b.groupKey) (final a.groupKey)
+
+/-- Compute the `k`-th highest certified lower bound `L_k` among `gs`
+(1-indexed: returns `none` when `k = 0` or `k > gs.length`). -/
+def kthLowerBound (k : Nat) (gs : List GroupScoreBound) : Option ℚ :=
+  if k == 0 then none
+  else (gs.map (·.lower) |>.mergeSort ratDescLe)[k - 1]?
+
+/-- Filter out any candidate group `g` whose certified upper bound is strictly below
+the `k`-th highest certified lower bound `L_k` (`g.upper < L_k`). When `L_k` is `none`,
+all candidates are retained. -/
+def pruneAggCandidates (k : Nat) (gs : List GroupScoreBound) : List GroupScoreBound :=
+  match kthLowerBound k gs with
+  | none => gs
+  | some lk => gs.filter (fun g => decide (lk ≤ g.upper))
+
+/-- Key specification lemma for `kthLowerBound`: if `L_k = some lk`, then `0 < k ≤ gs.length`
+and at least `k` groups in `gs` have certified lower bound `≥ lk`. -/
+theorem kthLowerBound_spec {k : Nat} {gs : List GroupScoreBound} {lk : ℚ}
+    (hk : kthLowerBound k gs = some lk) :
+    0 < k ∧ k ≤ gs.length ∧
+      k ≤ (gs.filter (fun g => decide (lk ≤ g.lower))).length := by
+  unfold kthLowerBound at hk
+  by_cases h0 : k == 0
+  · simp [h0] at hk
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hk
+    have hkpos : 0 < k := by
+      have hne : k ≠ 0 := by simpa using h0
+      omega
+    set sorted := (gs.map (·.lower)).mergeSort ratDescLe
+    have hperm : sorted.Perm (gs.map (·.lower)) :=
+      List.mergeSort_perm (gs.map (·.lower)) ratDescLe
+    have hpw : sorted.Pairwise (fun a b => ratDescLe a b = true) :=
+      List.sorted_mergeSort ratDescLe_trans ratDescLe_total (gs.map (·.lower))
+    have hlen_sorted : sorted.length = gs.length := by
+      simpa using hperm.length_eq
+    rcases List.getElem?_eq_some_iff.mp hk with ⟨hlt, hget⟩
+    have hkle : k ≤ gs.length := by omega
+    have htake_len : (sorted.take k).length = k := by
+      rw [List.length_take]; omega
+    have htake_all : ∀ x ∈ sorted.take k, decide (lk ≤ x) = true := by
+      intro x hx
+      rcases List.mem_iff_getElem.mp hx with ⟨i, hi, rfl⟩
+      rw [List.getElem_take]
+      have hi_lt : i < k := by omega
+      have hidx_le : i ≤ k - 1 := by omega
+      simp only [decide_eq_true_eq]
+      rcases Nat.eq_or_lt_of_le hidx_le with rfl | hlt_idx
+      · rw [hget]
+      · have hrel := List.pairwise_iff_getElem.mp hpw i (k - 1) (by omega) hlt hlt_idx
+        simp only [ratDescLe, decide_eq_true_eq, hget] at hrel
+        exact hrel
+    have htake_filt : (sorted.take k).filter (fun x => decide (lk ≤ x)) = sorted.take k :=
+      List.filter_eq_self.mpr htake_all
+    have hsub : List.Sublist (sorted.take k) sorted := List.take_sublist k sorted
+    have hcount_sorted : k ≤ (sorted.filter (fun x => decide (lk ≤ x))).length := by
+      calc k = (sorted.take k).length := htake_len.symm
+        _ = ((sorted.take k).filter (fun x => decide (lk ≤ x))).length := by rw [htake_filt]
+        _ ≤ (sorted.filter (fun x => decide (lk ≤ x))).length := (hsub.filter _).length_le
+    have hcount_map :
+        (sorted.filter (fun x => decide (lk ≤ x))).length =
+          ((gs.map (·.lower)).filter (fun x => decide (lk ≤ x))).length :=
+      (hperm.filter (fun x => decide (lk ≤ x))).length_eq
+    have hfilt_map :
+        ((gs.map (·.lower)).filter (fun x => decide (lk ≤ x))).length =
+          (gs.filter (fun g => decide (lk ≤ g.lower))).length := by
+      rw [List.filter_map, List.length_map]; rfl
+    exact ⟨hkpos, hkle, by rw [← hfilt_map, ← hcount_map]; exact hcount_sorted⟩
+
+private theorem mergeSort_filter_eq_filter_mergeSort {α : Type} {le : α → α → Bool}
+    (htrans : ∀ a b c, le a b = true → le b c = true → le a c = true)
+    (htotal : ∀ a b, (le a b || le b a) = true)
+    (Q : α → Bool)
+    (xs : List α) :
+    (xs.mergeSort le).filter Q = (xs.filter Q).mergeSort le := by
+  apply eq_of_sorted_perm_filter_eqv_sub htotal
+  · exact (List.sorted_mergeSort htrans htotal xs).filter Q
+  · exact List.sorted_mergeSort htrans htotal (xs.filter Q)
+  · exact ((List.mergeSort_perm xs le).filter Q).trans
+      (List.mergeSort_perm (xs.filter Q) le).symm
+  · intro p
+    rw [List.filter_filter]
+    have hcomm : ∀ l : List α,
+        l.filter (fun a => TopFetch.eqv le p a && Q a) =
+          (l.filter (TopFetch.eqv le p)).filter Q := by
+      intro l; simp [List.filter_filter, Bool.and_comm]
+    rw [hcomm, mergeSort_filter_eqv_sub htrans htotal p xs, ← hcomm]
+    rw [mergeSort_filter_eqv_sub htrans htotal p (xs.filter Q), List.filter_filter]
+
+private theorem pairwise_filter_append_of_threshold {final : Row → ℚ} {lk : ℚ}
+    {l : List GroupScoreBound}
+    (hpw : l.Pairwise (fun a b => scoreDescLe final a b = true)) :
+    l = l.filter (fun g => decide (lk ≤ final g.groupKey)) ++
+        l.filter (fun g => !decide (lk ≤ final g.groupKey)) := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    rcases List.pairwise_cons.mp hpw with ⟨hx_all, hxs_pw⟩
+    have ih' := ih hxs_pw
+    by_cases hge : lk ≤ final x.groupKey
+    · simp only [List.filter_cons, decide_eq_true hge, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, List.cons_append]
+      congr 1
+    · have hlt : final x.groupKey < lk := lt_of_not_ge hge
+      have hnil : xs.filter (fun g => decide (lk ≤ final g.groupKey)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro y hy
+        simp only [decide_eq_true_eq]
+        have hxy := hx_all y hy
+        simp only [scoreDescLe, decide_eq_true_eq] at hxy
+        exact not_le_of_gt (lt_of_le_of_lt hxy hlt)
+      simp only [List.filter_cons, decide_eq_false hge, Bool.false_eq_true, Bool.not_false,
+        ↓reduceIte, hnil, List.nil_append]
+      congr 1
+      rw [hnil] at ih'
+      simpa [List.nil_append] using ih'
+
+private theorem take_eq_filter_take_of_threshold {final : Row → ℚ} {lk : ℚ} {k : Nat}
+    {l : List GroupScoreBound}
+    (hpw : l.Pairwise (fun a b => scoreDescLe final a b = true))
+    (hcount : k ≤ (l.filter (fun g => decide (lk ≤ final g.groupKey))).length) :
+    l.take k = (l.filter (fun g => decide (lk ≤ final g.groupKey))).take k := by
+  conv_lhs => rw [pairwise_filter_append_of_threshold (lk := lk) hpw]
+  rw [List.take_append_eq_append_take, Nat.sub_eq_zero_of_le hcount, List.take_zero,
+    List.append_nil]
+
+private theorem filter_length_mono {α : Type} {p q : α → Bool} {l : List α}
+    (himp : ∀ a ∈ l, p a = true → q a = true) :
+    (l.filter p).length ≤ (l.filter q).length := by
+  induction l with
+  | nil => exact Nat.le_refl 0
+  | cons x xs ih =>
+    have hxs := ih (fun a ha => himp a (List.mem_cons_of_mem x ha))
+    simp only [List.filter_cons]
+    cases hp : p x with
+    | false =>
+      cases hq : q x <;> simp <;> omega
+    | true =>
+      have hq : q x = true := himp x List.mem_cons_self hp
+      simp [hq]; omega
+
+private theorem mem_topK_ge_of_kthLowerBound {k : Nat} {gs : List GroupScoreBound}
+    {final : Row → ℚ} {lk : ℚ}
+    (hk : kthLowerBound k gs = some lk)
+    (hlow : ∀ g ∈ gs, g.lower ≤ final g.groupKey) :
+    ∀ g ∈ (gs.mergeSort (scoreDescLe final)).take k, lk ≤ final g.groupKey := by
+  have ⟨_, _, hcnt_low⟩ := kthLowerBound_spec hk
+  have hcnt_final_gs : k ≤ (gs.filter (fun g => decide (lk ≤ final g.groupKey))).length :=
+    le_trans hcnt_low (filter_length_mono fun g hg hge => by
+      simp only [decide_eq_true_eq] at hge ⊢
+      exact le_trans hge (hlow g hg))
+  have hpw := List.sorted_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) gs
+  have hperm := List.mergeSort_perm gs (scoreDescLe final)
+  have hcnt_sorted :
+      k ≤ ((gs.mergeSort (scoreDescLe final)).filter (fun g => decide (lk ≤ final g.groupKey))).length := by
+    rwa [(hperm.filter _).length_eq]
+  rw [take_eq_filter_take_of_threshold hpw hcnt_sorted]
+  intro g hg
+  have hf := List.mem_of_mem_take hg
+  exact of_decide_eq_true (List.mem_filter.mp hf).2
+
+private theorem pruneByUpper_topK_eq {k : Nat} {gs : List GroupScoreBound}
+    {final : Row → ℚ} {lk : ℚ} (upperBound : GroupScoreBound → ℚ)
+    (hk : kthLowerBound k gs = some lk)
+    (hlow : ∀ g ∈ gs, g.lower ≤ final g.groupKey)
+    (hup : ∀ g ∈ gs, final g.groupKey ≤ upperBound g) :
+    ((gs.filter (fun g => decide (lk ≤ upperBound g))).mergeSort (scoreDescLe final)).take k =
+      (gs.mergeSort (scoreDescLe final)).take k := by
+  let Q : GroupScoreBound → Bool := fun g => decide (lk ≤ final g.groupKey)
+  let keep : GroupScoreBound → Bool := fun g => decide (lk ≤ upperBound g)
+  have ⟨_, _, hcnt_low⟩ := kthLowerBound_spec hk
+  have hcnt_Q : k ≤ (gs.filter Q).length :=
+    le_trans hcnt_low (filter_length_mono fun h hh hge => by
+      simp only [Q, decide_eq_true_eq] at hge ⊢
+      exact le_trans hge (hlow h hh))
+  have hkeep_filter : (gs.filter keep).filter Q = gs.filter Q := by
+    rw [List.filter_filter]
+    apply List.filter_congr
+    intro h hh
+    simp only [Q, keep]
+    by_cases hge : lk ≤ final h.groupKey
+    · simp [decide_eq_true hge, decide_eq_true (le_trans hge (hup h hh))]
+    · simp [decide_eq_false hge]
+  have hperm_orig := List.mergeSort_perm gs (scoreDescLe final)
+  have hperm_pruned := List.mergeSort_perm (gs.filter keep) (scoreDescLe final)
+  have hpw_orig := List.sorted_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) gs
+  have hpw_pruned := List.sorted_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) (gs.filter keep)
+  have hcnt_orig : k ≤ ((gs.mergeSort (scoreDescLe final)).filter Q).length := by
+    rwa [(hperm_orig.filter Q).length_eq]
+  have hcnt_pruned : k ≤ (((gs.filter keep).mergeSort (scoreDescLe final)).filter Q).length := by
+    rw [(hperm_pruned.filter Q).length_eq, hkeep_filter]
+    exact hcnt_Q
+  rw [take_eq_filter_take_of_threshold hpw_pruned hcnt_pruned,
+      take_eq_filter_take_of_threshold hpw_orig hcnt_orig,
+      mergeSort_filter_eq_filter_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) Q,
+      mergeSort_filter_eq_filter_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) Q,
+      hkeep_filter]
+
+/-- **#33 Cannot-Enter-Top-K Lemma**: Every group pruned by `g.upper < L_k` has at least
+`k` groups in `gs` with strictly higher final score, and cannot appear in the true Top-K. -/
+theorem pruneAggCandidates_cannot_enter_topK {k : Nat} {gs : List GroupScoreBound}
+    {final : Row → ℚ} {lk : ℚ} {g : GroupScoreBound}
+    (hk : kthLowerBound k gs = some lk)
+    (hvalid : ∀ h ∈ gs, h.Valid final)
+    (hg : g ∈ gs) (hprune : g.upper < lk) :
+    k ≤ (gs.filter (fun h => decide (final g.groupKey < final h.groupKey))).length ∧
+      g ∉ (gs.mergeSort (scoreDescLe final)).take k := by
+  have ⟨_, _, hcnt_low⟩ := kthLowerBound_spec hk
+  have hg_lt : final g.groupKey < lk := lt_of_le_of_lt (hvalid g hg).2 hprune
+  constructor
+  · refine le_trans hcnt_low (filter_length_mono ?_)
+    intro h hh hge
+    simp only [decide_eq_true_eq] at hge ⊢
+    exact lt_of_lt_of_le hg_lt (le_trans hge (hvalid h hh).1)
+  · intro hmem
+    have hge : lk ≤ final g.groupKey :=
+      mem_topK_ge_of_kthLowerBound hk (fun h hh => (hvalid h hh).1) g hmem
+    exact not_lt_of_ge hge hg_lt
+
+/-- **#33 Main Soundness Theorem**: Pruning every candidate group with `g.upper < L_k`
+preserves the exact Top-K result (including stable tie order) for any final score
+function consistent with the certified `[lower, upper]` bounds. -/
+theorem pruneAggCandidates_topK_eq (k : Nat) (gs : List GroupScoreBound)
+    (final : Row → ℚ) (hvalid : ∀ g ∈ gs, g.Valid final) :
+    ((pruneAggCandidates k gs).mergeSort (scoreDescLe final)).take k =
+      (gs.mergeSort (scoreDescLe final)).take k := by
+  unfold pruneAggCandidates
+  cases hk : kthLowerBound k gs with
+  | none => rfl
+  | some lk =>
+    exact pruneByUpper_topK_eq (·.upper) hk
+      (fun g hg => (hvalid g hg).1) (fun g hg => (hvalid g hg).2)
+
+/-- **#33 Winner Retention Corollary**: Every group in the true Top-K is retained by
+`pruneAggCandidates k gs`. -/
+theorem pruneAggCandidates_retains_topK (k : Nat) (gs : List GroupScoreBound)
+    (final : Row → ℚ) (hvalid : ∀ g ∈ gs, g.Valid final) :
+    ∀ g ∈ (gs.mergeSort (scoreDescLe final)).take k, g ∈ pruneAggCandidates k gs := by
+  intro g hg
+  rw [← pruneAggCandidates_topK_eq k gs final hvalid] at hg
+  exact (List.mergeSort_perm (pruneAggCandidates k gs) (scoreDescLe final)).subset
+    (List.mem_of_mem_take hg)
+
+/-- File-level delta-skip predicate: given a delta file whose certified maximum
+non-negative contribution to any group is `delta ≥ 0`, returns `true` when `L_k` exists
+and every group currently below `L_k` still satisfies `g.upper + delta < L_k`, so the
+file cannot push any outside group into the Top-K. -/
+def canSkipDeltaFile (k : Nat) (gs : List GroupScoreBound) (delta : ℚ) : Bool :=
+  match kthLowerBound k gs with
+  | none => false
+  | some lk =>
+    decide (0 ≤ delta) &&
+    gs.all (fun g => decide (lk ≤ g.lower) || decide (g.upper + delta < lk))
+
+/-- Per-group delta-file skip predicate: returns `true` when a group's current upper
+bound plus the sum of remaining delta file upper bounds is strictly below `L_k`. -/
+def canSkipDeltaFileForGroup (k : Nat) (gs : List GroupScoreBound)
+    (g : GroupScoreBound) (remDeltas : List ℚ) : Bool :=
+  match kthLowerBound k gs with
+  | none => false
+  | some lk => decide (g.upper + remDeltas.sum < lk)
+
+/-- Prune all candidate groups whose current upper bound plus the sum of remaining
+delta file upper bounds `remDeltas.sum` is strictly below `L_k`. -/
+def pruneAggCandidatesWithDelta (k : Nat) (gs : List GroupScoreBound)
+    (remDeltas : List ℚ) : List GroupScoreBound :=
+  match kthLowerBound k gs with
+  | none => gs
+  | some lk => gs.filter (fun g => decide (lk ≤ g.upper + remDeltas.sum))
+
+/-- **#33 File-Level Delta Skip Soundness**: When `canSkipDeltaFile k gs delta = true`
+and a delta file contributes between `0` and `delta` to each group's score
+(`preScore ≤ final ≤ preScore + delta`), then:
+1. No group with `g.lower < L_k` can enter the Top-K of `final`.
+2. Every Top-K winner under both `final` and `preScore` lies in
+   `gs.filter (fun g => decide (L_k ≤ g.lower))`.
+3. Whenever exactly `k` groups already satisfy `L_k ≤ g.lower`, skipping the delta file
+   yields the exact same set of Top-K winners (a permutation of `final`'s Top-K). -/
+theorem canSkipDeltaFile_sound {k : Nat} {gs : List GroupScoreBound} {delta : ℚ} {lk : ℚ}
+    {preScore final : Row → ℚ}
+    (hk : kthLowerBound k gs = some lk)
+    (hskip : canSkipDeltaFile k gs delta = true)
+    (hvalid : ∀ g ∈ gs, g.Valid preScore)
+    (hdelta : ∀ g ∈ gs,
+      preScore g.groupKey ≤ final g.groupKey ∧
+      final g.groupKey ≤ preScore g.groupKey + delta) :
+    (∀ g ∈ (gs.mergeSort (scoreDescLe final)).take k, lk ≤ g.lower) ∧
+    (∀ g ∈ (gs.mergeSort (scoreDescLe preScore)).take k, lk ≤ g.lower) ∧
+    ((gs.filter (fun g => decide (lk ≤ g.lower))).length = k →
+      ((gs.mergeSort (scoreDescLe final)).take k).Perm
+        ((gs.mergeSort (scoreDescLe preScore)).take k)) := by
+  unfold canSkipDeltaFile at hskip
+  rw [hk] at hskip
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hskip
+  rcases hskip with ⟨hdelta_nn, hall⟩
+  have hlow_final : ∀ g ∈ gs, g.lower ≤ final g.groupKey :=
+    fun g hg => le_trans (hvalid g hg).1 (hdelta g hg).1
+  have hsub_final : ∀ g ∈ (gs.mergeSort (scoreDescLe final)).take k, lk ≤ g.lower := by
+    intro g hg_top
+    have hg_mem : g ∈ gs :=
+      (List.mergeSort_perm gs (scoreDescLe final)).subset (List.mem_of_mem_take hg_top)
+    rcases hall g hg_mem with hge | hlt
+    · exact hge
+    · have hf_le : final g.groupKey ≤ g.upper + delta :=
+        le_trans (hdelta g hg_mem).2 (add_le_add_right (hvalid g hg_mem).2 delta)
+      have hf_lt : final g.groupKey < lk := lt_of_le_of_lt hf_le hlt
+      have hf_ge : lk ≤ final g.groupKey := mem_topK_ge_of_kthLowerBound hk hlow_final g hg_top
+      exact absurd hf_lt (not_lt_of_ge hf_ge)
+  have hsub_pre : ∀ g ∈ (gs.mergeSort (scoreDescLe preScore)).take k, lk ≤ g.lower := by
+    intro g hg_top
+    have hg_mem : g ∈ gs :=
+      (List.mergeSort_perm gs (scoreDescLe preScore)).subset (List.mem_of_mem_take hg_top)
+    rcases hall g hg_mem with hge | hlt
+    · exact hge
+    · have hp_le : preScore g.groupKey ≤ g.upper + delta :=
+        le_trans (hvalid g hg_mem).2 (le_add_of_nonneg_right hdelta_nn)
+      have hp_lt : preScore g.groupKey < lk := lt_of_le_of_lt hp_le hlt
+      have hp_ge : lk ≤ preScore g.groupKey :=
+        mem_topK_ge_of_kthLowerBound hk (fun h hh => (hvalid h hh).1) g hg_top
+      exact absurd hp_lt (not_lt_of_ge hp_ge)
+  refine ⟨hsub_final, hsub_pre, ?_⟩
+  intro hcard
+  have hperm_to_S : ∀ (f : Row → ℚ),
+      (∀ g ∈ (gs.mergeSort (scoreDescLe f)).take k, lk ≤ g.lower) →
+      ((gs.mergeSort (scoreDescLe f)).take k).Perm
+        (gs.filter (fun g => decide (lk ≤ g.lower))) := by
+    intro f hf_sub
+    let P : GroupScoreBound → Bool := fun g => decide (lk ≤ g.lower)
+    have hperm_f := List.mergeSort_perm gs (scoreDescLe f)
+    have hlen_f : ((gs.mergeSort (scoreDescLe f)).take k).length = k := by
+      rw [List.length_take, hperm_f.length_eq]
+      exact Nat.min_eq_left (kthLowerBound_spec hk).2.1
+    have hsublist :
+        List.Sublist ((gs.mergeSort (scoreDescLe f)).take k)
+          ((gs.mergeSort (scoreDescLe f)).filter P) := by
+      have hf_eq : ((gs.mergeSort (scoreDescLe f)).take k).filter P =
+          (gs.mergeSort (scoreDescLe f)).take k :=
+        List.filter_eq_self.mpr (fun g hg => decide_eq_true (hf_sub g hg))
+      rw [← hf_eq]
+      exact (List.take_sublist k _).filter P
+    have hlen_eq : ((gs.mergeSort (scoreDescLe f)).take k).length =
+        ((gs.mergeSort (scoreDescLe f)).filter P).length := by
+      rw [hlen_f, (hperm_f.filter P).length_eq, hcard]
+    have heq : (gs.mergeSort (scoreDescLe f)).take k = (gs.mergeSort (scoreDescLe f)).filter P :=
+      List.Sublist.eq_of_length hsublist hlen_eq
+    rw [heq]
+    exact hperm_f.filter P
+  exact (hperm_to_S final hsub_final).trans (hperm_to_S preScore hsub_pre).symm
+
+/-- **#33 Group Remaining-Delta Skip Soundness**: If a group's current upper bound plus
+the sum of remaining delta file upper bounds is strictly below `L_k`, that group cannot
+enter the true Top-K. -/
+theorem canSkipDeltaFileForGroup_sound {k : Nat} {gs : List GroupScoreBound}
+    {final : Row → ℚ} {g : GroupScoreBound} {remDeltas : List ℚ}
+    (hlow : ∀ h ∈ gs, h.lower ≤ final h.groupKey)
+    (hup : ∀ h ∈ gs, final h.groupKey ≤ h.upper + remDeltas.sum)
+    (hg : g ∈ gs)
+    (hskip : canSkipDeltaFileForGroup k gs g remDeltas = true) :
+    g ∉ (gs.mergeSort (scoreDescLe final)).take k := by
+  unfold canSkipDeltaFileForGroup at hskip
+  cases hk : kthLowerBound k gs with
+  | none => simp [hk] at hskip
+  | some lk =>
+    rw [hk] at hskip
+    simp only [decide_eq_true_eq] at hskip
+    intro hmem
+    have hge : lk ≤ final g.groupKey := mem_topK_ge_of_kthLowerBound hk hlow g hmem
+    exact not_lt_of_ge hge (lt_of_le_of_lt (hup g hg) hskip)
+
+/-- **#33 Remaining-Delta Pruning Soundness (Exact Top-K Equality)**: Pruning all groups
+whose current upper bound plus `remDeltas.sum` is strictly below `L_k` preserves the
+exact Top-K list (including stable ties). -/
+theorem skipGroupWithRemainingDeltas_topK_eq (k : Nat) (gs : List GroupScoreBound)
+    (final : Row → ℚ) (remDeltas : List ℚ)
+    (hlow : ∀ g ∈ gs, g.lower ≤ final g.groupKey)
+    (hup : ∀ g ∈ gs, final g.groupKey ≤ g.upper + remDeltas.sum) :
+    ((pruneAggCandidatesWithDelta k gs remDeltas).mergeSort (scoreDescLe final)).take k =
+      (gs.mergeSort (scoreDescLe final)).take k := by
+  unfold pruneAggCandidatesWithDelta
+  cases hk : kthLowerBound k gs with
+  | none => rfl
+  | some lk =>
+    exact pruneByUpper_topK_eq (fun g => g.upper + remDeltas.sum) hk hlow hup
+
+/-- **#33 Unaffected-Winners Delta File Skip (Exact Top-K List Equality)**: If a delta
+file with bound `delta ≥ 0` can only affect groups whose upper bound plus `delta` remains
+strictly below `L_k`, leaving every other group unchanged, then skipping the file yields
+the exact same Top-K list including stable ties. -/
+theorem skipUnaffectedDeltaFile_topK_eq {k : Nat} {gs : List GroupScoreBound} {delta : ℚ}
+    {lk : ℚ} {preScore final : Row → ℚ}
+    (hk : kthLowerBound k gs = some lk)
+    (hvalid : ∀ g ∈ gs, g.Valid preScore)
+    (hbound : ∀ g ∈ gs,
+      (g.upper + delta < lk → final g.groupKey ≤ g.upper + delta) ∧
+      (lk ≤ g.upper + delta → final g.groupKey = preScore g.groupKey))
+    (hdelta_nn : 0 ≤ delta) :
+    (gs.mergeSort (scoreDescLe final)).take k =
+      (gs.mergeSort (scoreDescLe preScore)).take k := by
+  let Q : GroupScoreBound → Bool := fun g => decide (lk ≤ preScore g.groupKey)
+  have hQ_final : ∀ g ∈ gs, decide (lk ≤ final g.groupKey) = Q g := by
+    intro g hg
+    by_cases hlt : g.upper + delta < lk
+    · have h1 : final g.groupKey < lk := lt_of_le_of_lt ((hbound g hg).1 hlt) hlt
+      have h2 : preScore g.groupKey < lk :=
+        lt_of_le_of_lt (le_trans (hvalid g hg).2 (le_add_of_nonneg_right hdelta_nn)) hlt
+      simp [Q, not_le_of_gt h1, not_le_of_gt h2]
+    · have heq := (hbound g hg).2 (le_of_not_gt hlt)
+      simp [Q, heq]
+  have hQ_eq_scores : ∀ g ∈ gs, Q g = true → final g.groupKey = preScore g.groupKey := by
+    intro g hg hq
+    simp only [Q, decide_eq_true_eq] at hq
+    have hge : lk ≤ g.upper + delta :=
+      le_trans hq (le_trans (hvalid g hg).2 (le_add_of_nonneg_right hdelta_nn))
+    exact (hbound g hg).2 hge
+  have ⟨_, _, hcnt_low⟩ := kthLowerBound_spec hk
+  have hcnt_Q : k ≤ (gs.filter Q).length :=
+    le_trans hcnt_low (filter_length_mono fun h hh hge => by
+      simp only [Q, decide_eq_true_eq] at hge ⊢
+      exact le_trans hge (hvalid h hh).1)
+  have hfilt_eq : gs.filter (fun g => decide (lk ≤ final g.groupKey)) = gs.filter Q :=
+    List.filter_congr (fun g hg => hQ_final g hg)
+  have hpw_pre := List.sorted_mergeSort (scoreDescLe_trans preScore) (scoreDescLe_total preScore) gs
+  have hpw_fin := List.sorted_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) gs
+  have hperm_pre := List.mergeSort_perm gs (scoreDescLe preScore)
+  have hperm_fin := List.mergeSort_perm gs (scoreDescLe final)
+  have hcnt_pre : k ≤ ((gs.mergeSort (scoreDescLe preScore)).filter Q).length := by
+    rwa [(hperm_pre.filter Q).length_eq]
+  have hcnt_fin : k ≤ ((gs.mergeSort (scoreDescLe final)).filter (fun g => decide (lk ≤ final g.groupKey))).length := by
+    rw [(hperm_fin.filter _).length_eq, hfilt_eq]; exact hcnt_Q
+  rw [take_eq_filter_take_of_threshold hpw_fin hcnt_fin,
+      take_eq_filter_take_of_threshold hpw_pre hcnt_pre,
+      mergeSort_filter_eq_filter_mergeSort (scoreDescLe_trans final) (scoreDescLe_total final) _,
+      mergeSort_filter_eq_filter_mergeSort (scoreDescLe_trans preScore) (scoreDescLe_total preScore) Q,
+      hfilt_eq]
+  congr 1
+  let Sub := { g : GroupScoreBound // g ∈ gs.filter Q }
+  let leFin : Sub → Sub → Bool := fun a b => scoreDescLe final a.val b.val
+  let lePre : Sub → Sub → Bool := fun a b => scoreDescLe preScore a.val b.val
+  have hle_eq : leFin = lePre := by
+    funext a b
+    have ha := List.mem_filter.mp a.property
+    have hb := List.mem_filter.mp b.property
+    simp [leFin, lePre, scoreDescLe, hQ_eq_scores a.val ha.1 ha.2, hQ_eq_scores b.val hb.1 hb.2]
+  have hattach : (gs.filter Q).attach.map Subtype.val = gs.filter Q := by
+    rw [List.map_attach_eq_pmap]; simp
+  calc (gs.filter Q).mergeSort (scoreDescLe final)
+      = ((gs.filter Q).attach.mergeSort leFin).map Subtype.val := by
+          rw [List.mergeSort_map_comm Subtype.val leFin (scoreDescLe final) (fun _ _ => rfl), hattach]
+    _ = ((gs.filter Q).attach.mergeSort lePre).map Subtype.val := by rw [hle_eq]
+    _ = (gs.filter Q).mergeSort (scoreDescLe preScore) := by
+          rw [List.mergeSort_map_comm Subtype.val lePre (scoreDescLe preScore) (fun _ _ => rfl), hattach]
 
 end SummonDB.Storage

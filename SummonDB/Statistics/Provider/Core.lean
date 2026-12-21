@@ -166,7 +166,9 @@ private def fallbackRangeOrEq (sp : StatsProvider) (source : String) (prof : Tab
     match p with
     | .eq (.col c) (.lit v) | .eq (.lit v) (.col c) => (prof.columns c).filterEqInterval v
     | _ =>
-      let est := min prof.rowCount (prof.rowCount * sp.defaultSelectivityBp / 10000)
+      let est :=
+        if prof.rowCount = 0 || sp.defaultSelectivityBp = 0 then 0
+        else min prof.rowCount (max 1 (prof.rowCount * sp.defaultSelectivityBp / 10000))
       CardInterval.ofBounds 0 est prof.rowCount
 
 private theorem fallbackRangeOrEq_wf (sp : StatsProvider) (source : String) (prof : TableProfile)
@@ -203,7 +205,9 @@ def StatsProvider.baseFilterInterval (sp : StatsProvider) (source : String) (p :
     let est := match p with
       | .const true => total
       | .const false | .unknown => 0
-      | _ => min total (total * sp.defaultSelectivityBp / 10000)
+      | _ =>
+        if total = 0 || sp.defaultSelectivityBp = 0 then 0
+        else min total (max 1 (total * sp.defaultSelectivityBp / 10000))
     CardInterval.ofBounds 0 est total
   | some prof =>
     match p with
@@ -220,7 +224,12 @@ def StatsProvider.baseFilterInterval (sp : StatsProvider) (source : String) (p :
       match sp.composites source [c1, c2] with
       | some cd => cd.conjEqInterval v1 v2
       | none =>
-        let est := independenceConjEqEstimate (prof.columns c1) (prof.columns c2) v1 v2
+        let raw := independenceConjEqEstimate (prof.columns c1) (prof.columns c2) v1 v2
+        let provenEmpty :=
+          prof.rowCount = 0 ||
+          ((prof.columns c1).provenance.isExactFresh && ((prof.columns c1).filterEqInterval v1).upper == 0) ||
+          ((prof.columns c2).provenance.isExactFresh && ((prof.columns c2).filterEqInterval v2).upper == 0)
+        let est := if provenEmpty then raw else min prof.rowCount (max 1 raw)
         CardInterval.ofBounds 0 est prof.rowCount
     | _ => fallbackRangeOrEq sp source prof p
 

@@ -5,6 +5,11 @@
 #include <future>
 #include <thread>
 #include "duckdb/main/client_context.hpp"
+#include "duckdb/main/client_data.hpp"
+#include "duckdb/main/prepared_statement_data.hpp"
+#include "duckdb/planner/planner.hpp"
+#include "duckdb/optimizer/optimizer.hpp"
+#include "duckdb/execution/physical_plan_generator.hpp"
 using namespace summon_duckdb;
 namespace {
 auto query(Connection &con, const string &sql) {
@@ -25,6 +30,7 @@ void configure(Connection &con, Connection &reference) {
 }
 
 #include "tpch.hpp"
+#include "iceberg_v3.hpp"
 
 void populate(Connection &con) {
     query(con, "SET threads=1");
@@ -101,7 +107,7 @@ void test(lean_object *rewrite) {
          1},
         {"SELECT a FROM t WHERE EXISTS (SELECT * FROM wide r WHERE r.a=t.a AND r.b<r.c) "
          "AND NOT EXISTS (SELECT * FROM wide s WHERE s.a=t.a AND s.b>s.c) ORDER BY a",
-         12, 1, 1},
+         12, 2, 0},
         {"SELECT a FROM t WHERE a NOT IN (SELECT a FROM wide) ORDER BY a", 7, 0, 1},
         {"SELECT lower(b) FROM t", 2},
         {"SELECT starts_with(lower(b),'x'),prefix(b,''),prefix('école','é') FROM t", 2},
@@ -180,7 +186,9 @@ void test(lean_object *rewrite) {
 extern "C" lean_obj_res l_runDuckDB(lean_obj_arg rewrite, lean_obj_arg) {
     try {
         if (string(DuckDB::LibraryVersion()) != "v2.0.1") throw std::runtime_error("expected DuckDB v2.0.1");
-        if (auto path = std::getenv("SUMMON_TPCH"))
+        if (auto path = std::getenv("SUMMON_ICEBERG_V3"))
+            benchmark_iceberg_v3(rewrite, path);
+        else if (auto path = std::getenv("SUMMON_TPCH"))
             benchmark(rewrite, path);
         else
             test(rewrite);

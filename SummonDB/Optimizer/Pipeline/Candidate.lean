@@ -51,9 +51,32 @@ theorem price_correct (x : Candidate o q input) :
 def prepare (o : Optimizer) (q : OptimizationRequest) {p : CertifiedPlan q.sources}
     (a : Alternative p) (e : Physical.Estimates o.stats o.weights o.sizing a.output.dag) :
     Candidate o q p :=
-  let rs := o.adjustResources a.output.dag default (o.withUpdates a.output.dag default e (e.resources default))
-  ⟨a, default, e, e.availableDecisions a.output.analysis q.maxBuildRows q.access q.streamAggregates,
-    rfl, rs, rfl, o.prices.price rs, rfl⟩
+  let elig := e.availableDecisions a.output.analysis q.maxBuildRows q.access q.streamAggregates
+  let hashPolicy : Physical.Policy :=
+    { decisions := elig.filter fun (_, d) => match d with | .hashJoin _ => true | _ => false }
+  let rsDef := o.adjustResources a.output.dag default
+    (o.withUpdates a.output.dag default e (e.resources default))
+  let rsHash := o.adjustResources a.output.dag hashPolicy
+    (o.withUpdates a.output.dag hashPolicy e (e.resources hashPolicy))
+  if o.prices.price rsHash ≤ o.prices.price rsDef then
+    ⟨a, hashPolicy, e, elig, rfl, rsHash, rfl, o.prices.price rsHash, rfl⟩
+  else
+    ⟨a, default, e, elig, rfl, rsDef, rfl, o.prices.price rsDef, rfl⟩
+
+theorem prepare_price_le_default (o : Optimizer) (q : OptimizationRequest)
+    {p : CertifiedPlan q.sources} (a : Alternative p)
+    (e : Physical.Estimates o.stats o.weights o.sizing a.output.dag) :
+    (prepare o q a e).price ≤ o.objective a.output.dag default := by
+  have hdef : o.prices.price (o.adjustResources a.output.dag default
+      (o.withUpdates a.output.dag default e (e.resources default))) =
+      o.objective a.output.dag default := by
+    rw [Physical.Estimates.resources_eq, objective,
+      Subsingleton.elim e (Physical.Estimates.build _ _ _ a.output.dag)]
+  unfold prepare
+  dsimp only
+  split
+  · next hle => exact hdef ▸ hle
+  · exact hdef.le
 
 def initial (o : Optimizer) (q : OptimizationRequest) (p : CertifiedPlan q.sources) :=
   prepare o q (Alternative.identity p) (.build _ _ _ p.dag)
@@ -68,7 +91,13 @@ def implement (x : Candidate o q input) (p : Physical.Policy) : Candidate o q in
   {x with policy := p, resources := rs, resources_eq := rfl, price := o.prices.price rs, price_eq := rfl}
 
 def physical (i : Nat) (x : Candidate o q input) :=
-  (Physical.extExtend x.eligible q.maxBuildRows i x.policy).map x.implement
+  match x.eligible[i]? with
+  | some d =>
+    if x.policy.decisions.contains d then
+      [x.implement { x.policy with decisions := x.policy.decisions.filter (· != d) }]
+    else
+      (Physical.extExtend x.eligible q.maxBuildRows i x.policy).map x.implement
+  | none => []
 
 def logicalStep (r : Rule) (x : Candidate o q input) :=
   (r.follow x.logical).map x.rewrite

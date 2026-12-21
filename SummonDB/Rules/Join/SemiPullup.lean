@@ -2,7 +2,6 @@ import SummonDB.Rewrite.Expansion
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rules.Predicate.Unshift
 import SummonDB.Metadata.Width
-import SummonDB.Physical.Join.Keys
 
 namespace SummonDB.DAG
 
@@ -765,6 +764,12 @@ private theorem pushSemiRight_sound (db : DB) (g : Graph) (k : JoinKind)
     | _ => simp at h
   | _ => simp [hp] at h
 
+private def hasEquiKey (w : Nat) : Pred → Bool
+  | .and a b => hasEquiKey w a || hasEquiKey w b
+  | .eq (.col a) (.col b) | .notDistinct (.col a) (.col b) =>
+    (a < w && w ≤ b) || (b < w && w ≤ a)
+  | _ => false
+
 /-- Verified exact `Expansion` pushing a `.semi` or equi-predicate `.anti` join below an `.inner`
 left child when the predicate references only `L` and `S` or only `R` and `S`
 (`join.semi-below-inner`). Non-equi `.anti` joins (such as `NOT IN` with `OR / IS NULL`) are
@@ -778,7 +783,7 @@ def semiBelowInnerExpansion : Expansion where
     | .join .anti q lrIdx sIdx =>
       match widthAt g lrIdx with
       | some w =>
-        if (Physical.extractEquiSpec w q).keys.isEmpty then .keep n
+        if !hasEquiKey w q then .keep n
         else
           match pushSemiLeft g .anti q lrIdx sIdx with
           | some rep => rep

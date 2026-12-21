@@ -1,5 +1,4 @@
 import SummonDB.Rewrite.Expansion
-import SummonDB.Physical.Join.Keys
 import SummonDB.Semantics.Observation
 import SummonDB.Metadata.Properties.MatchBounds
 
@@ -54,6 +53,18 @@ def splitDisjuncts : Pred → List Pred
   | .or a b => splitDisjuncts a ++ splitDisjuncts b
   | p => [p]
 
+/-- Conjoin a list of predicates with `.and` (empty list yields `.const true`). -/
+private def conjoinPreds : List Pred → Pred
+  | [] => .const true
+  | [p] => p
+  | p :: ps => .and p (conjoinPreds ps)
+
+private theorem test_conjoinPreds_cons (p : Pred) (ps : List Pred) (r : Row) :
+    test (conjoinPreds (p :: ps)) r = (test p r && test (conjoinPreds ps) r) := by
+  cases ps with
+  | nil => simp [conjoinPreds, test, Pred.eval, Truth.accept]
+  | cons q qs => simp [conjoinPreds, test_and]
+
 /-- Disjoin a list of predicates with `.or` (empty list yields `.const false`). -/
 def disjoinPreds : List Pred → Pred
   | [] => .const false
@@ -84,7 +95,7 @@ def extractFromDisj (d : Pred) : List Pred :=
     if ds.length < 2 then []
     else
       (commonSingleCols ds).map fun c =>
-        let branches := (ds.map fun b => Physical.conjoinPreds (colConjuncts c b)).eraseDups
+        let branches := (ds.map fun b => conjoinPreds (colConjuncts c b)).eraseDups
         disjoinPreds branches
 
 /-- Extract all new single-column implied disjunctions from `p` not already present in
@@ -98,7 +109,7 @@ def extractOrFactors (p : Pred) : List Pred :=
 def orFactorPred (p : Pred) : Option Pred :=
   let newDerived := extractOrFactors p
   if newDerived.isEmpty then none
-  else some (.and p (Physical.conjoinPreds newDerived))
+  else some (.and p (conjoinPreds newDerived))
 
 private theorem test_or_bool (a b : Pred) (r : Row) :
     test (.or a b) r = (test a r || test b r) := by
@@ -134,11 +145,11 @@ theorem test_disjoinPreds_of_mem {bs : List Pred} {b : Pred} {r : Row}
       · exact Or.inr (ih hmem)
 
 theorem test_conjoinPreds_of_all {qs : List Pred} {r : Row}
-    (h : ∀ q ∈ qs, test q r = true) : test (Physical.conjoinPreds qs) r = true := by
+    (h : ∀ q ∈ qs, test q r = true) : test (conjoinPreds qs) r = true := by
   induction qs with
   | nil => rfl
   | cons q qs ih =>
-    rw [Physical.test_conjoinPreds_cons, Bool.and_eq_true]
+    rw [test_conjoinPreds_cons, Bool.and_eq_true]
     exact ⟨h q (List.mem_cons_self ..), ih fun x hx => h x (List.mem_cons_of_mem q hx)⟩
 
 private theorem extractFromDisj_sound {d q : Pred} {r : Row}
@@ -151,12 +162,12 @@ private theorem extractFromDisj_sound {d q : Pred} {r : Row}
     · cases hq
     · rcases List.mem_map.mp hq with ⟨c, _, rfl⟩
       rcases exists_mem_splitDisjuncts_of_test hd with ⟨b, hb, htb⟩
-      have hbc : test (Physical.conjoinPreds (colConjuncts c b)) r = true := by
+      have hbc : test (conjoinPreds (colConjuncts c b)) r = true := by
         apply test_conjoinPreds_of_all
         intro x hx
         exact test_of_mem_splitConjuncts htb (List.mem_filter.mp hx).1
-      have hmem : Physical.conjoinPreds (colConjuncts c b) ∈
-          ((splitDisjuncts d).map fun b' => Physical.conjoinPreds (colConjuncts c b')).eraseDups :=
+      have hmem : conjoinPreds (colConjuncts c b) ∈
+          ((splitDisjuncts d).map fun b' => conjoinPreds (colConjuncts c b')).eraseDups :=
         SetEq.mem_eraseDups.mpr (List.mem_map.mpr ⟨b, hb, rfl⟩)
       exact test_disjoinPreds_of_mem hmem hbc
 
@@ -170,7 +181,7 @@ private theorem extractOrFactors_sound {p q : Pred} {r : Row}
 /-- Soundness of disjunction common-factor extraction: conjoining `extractOrFactors p` onto `p`
 preserves exact row truth values. -/
 theorem orFactor_sound (p : Pred) (r : Row) :
-    test (.and p (Physical.conjoinPreds (extractOrFactors p))) r = test p r := by
+    test (.and p (conjoinPreds (extractOrFactors p))) r = test p r := by
   rw [test_and]
   cases hp : test p r
   · rfl

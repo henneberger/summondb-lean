@@ -331,4 +331,225 @@ theorem Pred.localCondition_sound (keep : Pred → Bool) (r : Row) (p : Pred)
       simpa only [test, reduce_eval] using ht
     · rfl
 
+/-! ## Transitive Inequality Inference
+
+Derives implied column-vs-literal bounds from chains of strict (`>`) and non-strict (`≥`)
+inequalities across top-level conjuncts (e.g., `a < b ∧ b < c ∧ c < lit ⇒ a < lit ∧ b < lit`).
+-/
+
+/-- An ordered inequality edge `lhs ≻ rhs`: strict (`strict = true` means `lhs > rhs`)
+    or non-strict (`strict = false` means `¬(rhs > lhs)`, i.e. `lhs ≥ rhs`). -/
+private structure IneqEdge where
+  lhs : Expr
+  rhs : Expr
+  strict : Bool
+  deriving DecidableEq
+
+private def IneqEdge.toPred (e : IneqEdge) : Pred :=
+  if e.strict then .gt e.lhs e.rhs else .neg (.gt e.rhs e.lhs)
+
+private def IneqEdge.holds (e : IneqEdge) (r : Row) : Prop :=
+  if e.strict then (e.lhs.eval r).sqlGt (e.rhs.eval r) = some true
+  else (e.rhs.eval r).sqlGt (e.lhs.eval r) = some false
+
+private theorem IneqEdge.holds_iff_test (e : IneqEdge) (r : Row) :
+    e.holds r ↔ test e.toPred r = true := by
+  cases hs : e.strict with
+  | true =>
+    simp [IneqEdge.holds, IneqEdge.toPred, hs, testTrue_iff, Pred.eval]
+  | false =>
+    simp [IneqEdge.holds, IneqEdge.toPred, hs, testTrue_iff, Pred.eval]
+    cases (e.rhs.eval r).sqlGt (e.lhs.eval r) with
+    | none => simp [Truth.neg]
+    | some b => cases b <;> simp [Truth.neg]
+
+private def IneqEdge.compose (e1 e2 : IneqEdge) : Option IneqEdge :=
+  if e1.rhs == e2.lhs && e1.lhs != e2.rhs then
+    some ⟨e1.lhs, e2.rhs, e1.strict || e2.strict⟩
+  else
+    none
+
+private theorem IneqEdge.compose_sound {e1 e2 e3 : IneqEdge} {r : Row}
+    (hc : e1.compose e2 = some e3) (h1 : e1.holds r) (h2 : e2.holds r) :
+    e3.holds r := by
+  unfold IneqEdge.compose at hc
+  split at hc
+  · next hcond =>
+    cases hc
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hcond
+    have hmid : e1.rhs = e2.lhs := hcond.1
+    cases hs1 : e1.strict <;> cases hs2 : e2.strict
+    · simp only [IneqEdge.holds, hs1, hs2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
+      rw [hmid] at h1
+      exact Cell.sqlGe_trans h1 h2
+    · simp only [IneqEdge.holds, hs1, hs2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
+      rw [hmid] at h1
+      exact Cell.sqlGe_trans_gt h1 h2
+    · simp only [IneqEdge.holds, hs1, hs2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
+      rw [hmid] at h1
+      exact Cell.gt_trans_sqlGe h1 h2
+    · simp only [IneqEdge.holds, hs1, hs2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
+      rw [hmid] at h1
+      exact Cell.sqlGt_trans h1 h2
+  · cases hc
+
+private def ineqEdgesOf : List Pred → List IneqEdge
+  | [] => []
+  | .gt a b :: rest => ⟨a, b, true⟩ :: ineqEdgesOf rest
+  | .neg (.gt b a) :: rest => ⟨a, b, false⟩ :: ineqEdgesOf rest
+  | _ :: rest => ineqEdgesOf rest
+
+private theorem ineqEdgesOf_sound (cs : List Pred) (r : Row)
+    (hcs : ∀ c ∈ cs, test c r = true) :
+    ∀ e ∈ ineqEdgesOf cs, e.holds r := by
+  induction cs with
+  | nil =>
+    intro _ h; cases h
+  | cons c rest ih =>
+    have hr := ih (fun x hx => hcs x (List.mem_cons_of_mem c hx))
+    have hc := hcs c (List.mem_cons_self ..)
+    cases c with
+    | gt a b =>
+      intro e he
+      rcases List.mem_cons.mp he with rfl | hmem
+      · exact (IneqEdge.holds_iff_test _ r).mpr hc
+      · exact hr e hmem
+    | neg q =>
+      cases q with
+      | gt b a =>
+        intro e he
+        rcases List.mem_cons.mp he with rfl | hmem
+        · exact (IneqEdge.holds_iff_test _ r).mpr hc
+        · exact hr e hmem
+      | _ => exact hr
+    | _ => exact hr
+
+private def stepIneqClosure (edges : List IneqEdge) : List IneqEdge :=
+  let extra := edges.flatMap fun e1 =>
+    edges.filterMap fun e2 =>
+      match e1.compose e2 with
+      | some e3 => if edges.contains e3 then none else some e3
+      | none => none
+  edges ++ extra.eraseDups
+
+private def closeIneq : Nat → List IneqEdge → List IneqEdge
+  | 0, edges => edges
+  | n + 1, edges =>
+    let next := stepIneqClosure edges
+    if next.length == edges.length then edges else closeIneq n next
+
+private theorem mem_of_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ (xs acc : List α) {x : α}, x ∈ List.eraseDups.loop xs acc → x ∈ xs ∨ x ∈ acc
+  | [], acc, _, hx => Or.inr (List.mem_reverse.mp hx)
+  | a :: xs, acc, x, hx => by
+    unfold List.eraseDups.loop at hx
+    split at hx
+    · rcases mem_of_eraseDups_loop xs acc hx with h | h
+      · exact Or.inl (List.mem_cons_of_mem a h)
+      · exact Or.inr h
+    · rcases mem_of_eraseDups_loop xs (a :: acc) hx with h | h
+      · exact Or.inl (List.mem_cons_of_mem a h)
+      · rcases List.mem_cons.mp h with rfl | hacc
+        · exact Or.inl (List.mem_cons_self ..)
+        · exact Or.inr hacc
+
+private theorem mem_of_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ {xs : List α} {x : α}, x ∈ xs.eraseDups → x ∈ xs := by
+  intro xs x hx
+  unfold List.eraseDups at hx
+  rcases mem_of_eraseDups_loop xs [] hx with h | h
+  · exact h
+  · cases h
+
+private theorem stepIneqClosure_sound (edges : List IneqEdge) (r : Row)
+    (he : ∀ e ∈ edges, e.holds r) :
+    ∀ e ∈ stepIneqClosure edges, e.holds r := by
+  intro e hm
+  simp only [stepIneqClosure, List.mem_append] at hm
+  rcases hm with h | h
+  · exact he e h
+  · have h' := mem_of_eraseDups h
+    simp only [List.mem_flatMap, List.mem_filterMap] at h'
+    rcases h' with ⟨e1, h1, e2, h2, hs⟩
+    cases hc : e1.compose e2 with
+    | none => simp [hc] at hs
+    | some e3 =>
+      simp only [hc] at hs
+      split at hs
+      · cases hs
+      · cases hs
+        exact IneqEdge.compose_sound hc (he e1 h1) (he e2 h2)
+
+private theorem closeIneq_sound (r : Row) :
+    ∀ (n : Nat) (edges : List IneqEdge),
+      (∀ e ∈ edges, e.holds r) →
+      ∀ e ∈ closeIneq n edges, e.holds r
+  | 0, _, he => he
+  | n + 1, edges, he => by
+    unfold closeIneq
+    dsimp only
+    split
+    · exact he
+    · exact closeIneq_sound r n _ (stepIneqClosure_sound edges r he)
+
+private def isColLitBound (e : IneqEdge) : Bool :=
+  match e.lhs, e.rhs with
+  | .col _, .lit _ => true
+  | .lit _, .col _ => true
+  | _, _ => false
+
+/-- Derive implied column-vs-literal inequality bounds from transitive chains of strict (`>`)
+    and non-strict (`≥`) inequalities in `p.conjuncts` (excluding bounds already present). -/
+def Pred.deriveTransitiveBounds (p : Pred) (fuel : Nat := 4) : List Pred :=
+  let cs := p.conjuncts
+  let init := ineqEdgesOf cs
+  let closed := closeIneq fuel init
+  let derived := closed.filter fun e => isColLitBound e && !init.contains e
+  (derived.map IneqEdge.toPred).eraseDups
+
+theorem Pred.deriveTransitiveBounds_sound (p : Pred) (fuel : Nat) (r : Row)
+    (hp : test p r = true) :
+    ∀ q ∈ p.deriveTransitiveBounds fuel, test q r = true := by
+  have hcs : ∀ c ∈ p.conjuncts, test c r = true := by
+    rw [← Pred.test_conjuncts] at hp
+    exact fun c hc => List.all_eq_true.mp hp c hc
+  have hinit := ineqEdgesOf_sound p.conjuncts r hcs
+  have hclosed := closeIneq_sound r fuel (ineqEdgesOf p.conjuncts) hinit
+  intro q hq
+  unfold deriveTransitiveBounds at hq
+  dsimp only at hq
+  have hq' := mem_of_eraseDups hq
+  rcases List.mem_map.mp hq' with ⟨e, he, rfl⟩
+  exact (IneqEdge.holds_iff_test e r).mp (hclosed e (List.mem_filter.mp he).1)
+
+/-- Conjoin any newly derived transitive column-vs-literal bounds onto `p`,
+    preserving exact filter acceptance on every row. -/
+def Pred.addTransitiveBounds (p : Pred) (fuel : Nat := 4) : Pred :=
+  (p.deriveTransitiveBounds fuel).foldr Pred.and p
+
+theorem Pred.addTransitiveBounds_test (p : Pred) (fuel : Nat) (r : Row) :
+    test (p.addTransitiveBounds fuel) r = test p r := by
+  unfold addTransitiveBounds
+  have hsound := Pred.deriveTransitiveBounds_sound p fuel r
+  generalize p.deriveTransitiveBounds fuel = qs at hsound ⊢
+  induction qs with
+  | nil => rfl
+  | cons q qs ih =>
+    simp only [List.foldr_cons, test_and]
+    rw [ih (fun hp x hx => hsound hp x (List.mem_cons_of_mem q hx))]
+    cases hp : test p r with
+    | false => simp
+    | true => simp [hsound hp q (List.mem_cons_self ..)]
+
+/-- Transitive filter-context implication check: falls back to `Pred.implies` after
+    augmenting the premise with derived transitive column-vs-literal bounds. -/
+def Pred.transitiveImplies (p q : Pred) (fuel : Nat := 4) : Bool :=
+  (p.addTransitiveBounds fuel).implies q
+
+theorem Pred.transitiveImplies_sound (p q : Pred) (fuel : Nat) (r : Row)
+    (hi : p.transitiveImplies q fuel = true) (hp : test p r = true) :
+    test q r = true := by
+  apply Pred.implies_sound (p.addTransitiveBounds fuel) q r hi
+  rwa [Pred.addTransitiveBounds_test]
+
 end SummonDB

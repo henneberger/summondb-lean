@@ -40,7 +40,8 @@ def innerJoinResources (w : Weights) (sz : Cost.RowSizing) (l r : Nat) (p : Pred
   | .nestedLoop => Cost.joinResources w sz l r out (Cost.probeWork w p l r)
   | .hashIndex spec =>
     let build := r * (w.scan + spec.keys.length * w.scalar)
-    let base := Cost.joinResources w sz l r out (build + probe spec)
+    let probeWork := if r == 0 then 0 else probe spec
+    let base := Cost.joinResources w sz l r out (build + probeWork)
     {base with peakMemory := base.peakMemory + r * sz.hashEntryBytes}
   | .indexLookup spec =>
     {work := probe spec, bytes := (l + out) * sz.rowBytes, randIO := l, latency := l + probe spec}

@@ -77,9 +77,74 @@ structure OrientState where
   decisions : List (Nat × Decision)
   widths : List (Option Nat)
 
+private def splitJoinConjuncts : Pred → List Pred
+  | .and a b => splitJoinConjuncts a ++ splitJoinConjuncts b
+  | p => [p]
+
+private def exprAllBelow (w : Nat) : Expr → Bool
+  | .abs x => exprAllBelow w x
+  | .lit _ => true
+  | .col i => decide (i < w)
+  | .add a b | .mul a b | .call _ a b => exprAllBelow w a && exprAllBelow w b
+
+private def predAllBelow (w : Nat) : Pred → Bool
+  | .const _ | .unknown => true
+  | .isNull a => exprAllBelow w a
+  | .notDistinct a b | .gt a b | .eq a b => exprAllBelow w a && exprAllBelow w b
+  | .and a b | .or a b => predAllBelow w a && predAllBelow w b
+  | .neg p => predAllBelow w p
+
+private def exprAllFrom (lo : Nat) : Expr → Bool
+  | .abs x => exprAllFrom lo x
+  | .lit _ => true
+  | .col i => decide (lo ≤ i)
+  | .add a b | .mul a b | .call _ a b => exprAllFrom lo a && exprAllFrom lo b
+
+private def predAllFrom (lo : Nat) : Pred → Bool
+  | .const _ | .unknown => true
+  | .isNull a => exprAllFrom lo a
+  | .notDistinct a b | .gt a b | .eq a b => exprAllFrom lo a && exprAllFrom lo b
+  | .and a b | .or a b => predAllFrom lo a && predAllFrom lo b
+  | .neg p => predAllFrom lo p
+
+private def shiftDownExpr (w : Nat) : Expr → Expr
+  | .abs x => .abs (shiftDownExpr w x)
+  | .lit v => .lit v
+  | .col i => .col (i - w)
+  | .add a b => .add (shiftDownExpr w a) (shiftDownExpr w b)
+  | .mul a b => .mul (shiftDownExpr w a) (shiftDownExpr w b)
+  | .call fn a b => .call fn (shiftDownExpr w a) (shiftDownExpr w b)
+
+private def conjoinSidePreds : List Pred → Pred
+  | [] => .const true
+  | [p] => p
+  | p :: ps => .and p (conjoinSidePreds ps)
+
+/-- Estimate effective post-filter row counts for both sides of an inner join,
+    applying `stats.refine` (or `stats.kept`) to any single-side conjuncts still
+    attached to `p` so build-side orientation uses post-filter cardinalities even
+    when a single-side predicate has not yet been split below the join. -/
+def effectiveSideRows (stats : Stats) (lw : Nat) (p : Pred)
+    (psL psR : PlanStats) : Nat × Nat :=
+  let cs := splitJoinConjuncts p
+  let leftCs := cs.filter fun c => c != .const true && predAllBelow lw c
+  let rightCs := (cs.filter fun c => c != .const true && predAllFrom lw c).map
+    (fun c => c.mapExpr (shiftDownExpr lw))
+  let refineSide := fun (ps : PlanStats) (sideCs : List Pred) =>
+    match sideCs with
+    | [] => ps.rows
+    | _ =>
+      let q := conjoinSidePreds sideCs
+      let fallback := stats.kept q ps.rows
+      match stats.refine with
+      | some step => (step (fun _ => ps) (.filter q 0) fallback).rows
+      | none => fallback
+  (refineSide psL leftCs, refineSide psR rightCs)
+
 /-- Single-node step for bottom-up inner-join orientation. -/
 def orientInnerStep (statsTable : List PlanStats) (policy : Policy)
-    (origIdx : Nat) (n : DAG.Node) (st : OrientState) : OrientState :=
+    (origIdx : Nat) (n : DAG.Node) (st : OrientState)
+    (stats? : Option Stats := none) : OrientState :=
   let b := st.rebuild
   let node := n.mapRefs b.translate
   let keepStep : OrientState :=
@@ -98,10 +163,14 @@ def orientInnerStep (statsTable : List PlanStats) (policy : Policy)
       let r' := b.translate r
       match DAG.read st.widths l', DAG.read st.widths r' with
       | some lw', some rw' =>
+        let psL := DAG.read statsTable (origIdx + 1 + l)
+        let psR := DAG.read statsTable (origIdx + 1 + r)
+        let (lRows, rRows) := match stats? with
+          | some stats => effectiveSideRows stats lw' p psL psR
+          | none => (psL.rows, psR.rows)
         if lw' == lw &&
            !(extractEquiSpec lw p).keys.isEmpty &&
-           decide ((DAG.read statsTable (origIdx + 1 + l)).rows <
-                   (DAG.read statsTable (origIdx + 1 + r)).rows) then
+           decide (lRows < rRows) then
           let joinNode : DAG.Node := .join .inner (swapJoinPred lw' rw' p) r' l'
           let projNode : DAG.Node := .project (restoreCols lw' rw') 0
           let a : DAG.Replacement := ⟨[projNode, joinNode], 0⟩
@@ -118,19 +187,20 @@ def orientInnerStep (statsTable : List PlanStats) (policy : Policy)
 /-- Bottom-up traversal rewriting eligible inner hash joins to build on their smaller
     estimated input, while tracking `DAG.Rebuild`, translated `Policy` decisions, and
     tabulated `rowWidthProperty` values on the rebuilt graph. -/
-def orientInnerGo (statsTable : List PlanStats) (policy : Policy) :
-    Nat → DAG.Graph → OrientState
-  | _, [] => ⟨⟨[], id⟩, [], []⟩
-  | origIdx, n :: rest =>
+def orientInnerGo (statsTable : List PlanStats) (policy : Policy)
+    (origIdx : Nat) (g : DAG.Graph) (stats? : Option Stats := none) : OrientState :=
+  match g with
+  | [] => ⟨⟨[], id⟩, [], []⟩
+  | n :: rest =>
     orientInnerStep statsTable policy origIdx n
-      (orientInnerGo statsTable policy (origIdx + 1) rest)
+      (orientInnerGo statsTable policy (origIdx + 1) rest stats?) stats?
 
 /-- Rebuild a DAG and translate its physical `Policy`, returning both the `DAG.Rebuild`
     (with offset translation) and the updated `Policy`. -/
 def orientInnerRebuild (stats : Stats) (g : DAG.Graph) (policy : Policy) :
     DAG.Rebuild × Policy :=
   let statsTable := DAG.tabulate (DAG.Node.planStats stats) g
-  let st := orientInnerGo statsTable policy 0 g
+  let st := orientInnerGo statsTable policy 0 g (some stats)
   (st.rebuild, { decisions := st.decisions, maxBuildRows := policy.maxBuildRows })
 
 /-- Reorient eligible inner hash joins in `g` so that the smaller estimated side is on the
@@ -141,11 +211,11 @@ def orientInnerGraph (stats : Stats) (g : DAG.Graph) (policy : Policy) :
   (b.graph, policy')
 
 private theorem orientInnerStep_widths (statsTable : List PlanStats) (policy : Policy)
-    (origIdx : Nat) (n : DAG.Node) (st : OrientState)
+    (origIdx : Nat) (n : DAG.Node) (st : OrientState) (stats? : Option Stats)
     (h : st.widths = DAG.tabulate DAG.rowWidthProperty.derive st.rebuild.graph) :
-    (orientInnerStep statsTable policy origIdx n st).widths =
+    (orientInnerStep statsTable policy origIdx n st stats?).widths =
       DAG.tabulate DAG.rowWidthProperty.derive
-        (orientInnerStep statsTable policy origIdx n st).rebuild.graph := by
+        (orientInnerStep statsTable policy origIdx n st stats?).rebuild.graph := by
   unfold orientInnerStep
   dsimp only
   cases n with
@@ -170,11 +240,9 @@ private theorem orientInnerStep_widths (statsTable : List PlanStats) (policy : P
               DAG.tabulate, h]
           | some rw' =>
             dsimp only
-            split
-            · simp only [DAG.Rebuild.prepend, List.cons_append, List.nil_append,
-                DAG.tabulate, h]
-            · simp only [DAG.Rebuild.prepend, DAG.Replacement.keep, List.singleton_append,
-                DAG.tabulate, h]
+            cases stats? <;> dsimp only <;> split
+            all_goals simp only [DAG.Rebuild.prepend, DAG.Replacement.keep,
+              List.cons_append, List.singleton_append, List.nil_append, DAG.tabulate, h]
     | _ =>
       simp only [DAG.Rebuild.prepend, DAG.Replacement.keep, List.singleton_append,
         DAG.tabulate, h]
@@ -183,18 +251,18 @@ private theorem orientInnerStep_widths (statsTable : List PlanStats) (policy : P
       DAG.tabulate, h]
 
 theorem orientInnerGo_widths (statsTable : List PlanStats) (policy : Policy) :
-    ∀ (origIdx : Nat) (g : DAG.Graph),
-      (orientInnerGo statsTable policy origIdx g).widths =
+    ∀ (origIdx : Nat) (g : DAG.Graph) (stats? : Option Stats := none),
+      (orientInnerGo statsTable policy origIdx g stats?).widths =
         DAG.tabulate DAG.rowWidthProperty.derive
-          (orientInnerGo statsTable policy origIdx g).rebuild.graph
-  | _, [] => rfl
-  | origIdx, n :: rest =>
-    orientInnerStep_widths statsTable policy origIdx n _
-      (orientInnerGo_widths statsTable policy (origIdx + 1) rest)
+          (orientInnerGo statsTable policy origIdx g stats?).rebuild.graph
+  | _, [], _ => rfl
+  | origIdx, n :: rest, stats? =>
+    orientInnerStep_widths statsTable policy origIdx n _ stats?
+      (orientInnerGo_widths statsTable policy (origIdx + 1) rest stats?)
 
 private theorem orientInnerStep_translate_zero (statsTable : List PlanStats) (policy : Policy)
-    (origIdx : Nat) (n : DAG.Node) (st : OrientState) :
-    (orientInnerStep statsTable policy origIdx n st).rebuild.translate 0 = 0 := by
+    (origIdx : Nat) (n : DAG.Node) (st : OrientState) (stats? : Option Stats) :
+    (orientInnerStep statsTable policy origIdx n st stats?).rebuild.translate 0 = 0 := by
   unfold orientInnerStep
   dsimp only
   cases n with
@@ -213,17 +281,17 @@ private theorem orientInnerStep_translate_zero (statsTable : List PlanStats) (po
           | none => rfl
           | some rw' =>
             dsimp only
-            split <;> rfl
+            cases stats? <;> dsimp only <;> split <;> rfl
     | _ => rfl
   | _ => rfl
 
 theorem orientInnerGo_translate_zero (statsTable : List PlanStats) (policy : Policy)
-    (origIdx : Nat) (g : DAG.Graph) :
-    (orientInnerGo statsTable policy origIdx g).rebuild.translate 0 = 0 := by
+    (origIdx : Nat) (g : DAG.Graph) (stats? : Option Stats := none) :
+    (orientInnerGo statsTable policy origIdx g stats?).rebuild.translate 0 = 0 := by
   cases g with
   | nil => rfl
   | cons n rest =>
-    exact orientInnerStep_translate_zero statsTable policy origIdx n _
+    exact orientInnerStep_translate_zero statsTable policy origIdx n _ stats?
 
 private theorem keep_step_bagEq (db : DB) (n : DAG.Node) (rest : DAG.Graph)
     (b : DAG.Rebuild) (hn : n.preservesBag = true)
@@ -244,12 +312,13 @@ private theorem keep_step_bagEq (db : DB) (n : DAG.Node) (rest : DAG.Graph)
 
 private theorem orientInnerStep_bagEq (statsTable : List PlanStats) (policy : Policy)
     (db : DB) (origIdx : Nat) (n : DAG.Node) (rest : DAG.Graph) (st : OrientState)
+    (stats? : Option Stats)
     (hn : n.preservesBag = true)
     (hwidths : st.widths = DAG.tabulate DAG.rowWidthProperty.derive st.rebuild.graph)
     (ih : ∀ j, BagEq (DAG.read (DAG.tables db st.rebuild.graph) (st.rebuild.translate j))
       (DAG.read (DAG.tables db rest) j))
     (i : Nat) :
-    let b' := (orientInnerStep statsTable policy origIdx n st).rebuild
+    let b' := (orientInnerStep statsTable policy origIdx n st stats?).rebuild
     BagEq (DAG.read (DAG.tables db b'.graph) (b'.translate i))
       (DAG.read (DAG.tables db (n :: rest)) i) := by
   unfold orientInnerStep
@@ -270,8 +339,17 @@ private theorem orientInnerStep_bagEq (statsTable : List PlanStats) (policy : Po
           | none => exact keep_step_bagEq db _ rest st.rebuild hn ih i
           | some rw' =>
             dsimp only
-            split
-            · cases i with
+            have hswap_ok :
+                BagEq (DAG.read (DAG.tables db (st.rebuild.prepend
+                  ⟨[.project (restoreCols lw' rw') 0,
+                    .join .inner (swapJoinPred lw' rw' p)
+                      (st.rebuild.translate r) (st.rebuild.translate l)], 0⟩).graph)
+                  ((st.rebuild.prepend
+                    ⟨[.project (restoreCols lw' rw') 0,
+                      .join .inner (swapJoinPred lw' rw' p)
+                        (st.rebuild.translate r) (st.rebuild.translate l)], 0⟩).translate i))
+                  (DAG.read (DAG.tables db (.join .inner p l r :: rest)) i) := by
+              cases i with
               | succ i =>
                 let joinNode : DAG.Node :=
                   .join .inner (swapJoinPred lw' rw' p)
@@ -306,6 +384,10 @@ private theorem orientInnerStep_bagEq (statsTable : List PlanStats) (policy : Po
                     (DAG.read (DAG.tables db rest))
                     (fun j _ => ih j)
                 exact BagEq.trans hstep hcong
+            cases stats? <;> dsimp only <;> split
+            · exact hswap_ok
+            · exact keep_step_bagEq db _ rest st.rebuild hn ih i
+            · exact hswap_ok
             · exact keep_step_bagEq db _ rest st.rebuild hn ih i
     | _ => exact keep_step_bagEq db _ rest st.rebuild hn ih i
   | _ => exact keep_step_bagEq db _ rest st.rebuild hn ih i
@@ -313,18 +395,18 @@ private theorem orientInnerStep_bagEq (statsTable : List PlanStats) (policy : Po
 /-- Bottom-up `orientInnerGo` preserves bag-equivalence at every translated node offset
     when all nodes in the graph preserve bag-equivalence. -/
 theorem orientInnerGo_bagEq (statsTable : List PlanStats) (policy : Policy) (db : DB) :
-    ∀ (origIdx : Nat) (g : DAG.Graph),
+    ∀ (origIdx : Nat) (g : DAG.Graph) (stats? : Option Stats := none),
       (∀ n ∈ g, n.preservesBag = true) →
       ∀ (i : Nat),
-        let b := (orientInnerGo statsTable policy origIdx g).rebuild
+        let b := (orientInnerGo statsTable policy origIdx g stats?).rebuild
         BagEq (DAG.read (DAG.tables db b.graph) (b.translate i))
           (DAG.read (DAG.tables db g) i)
-  | _, [], _, _ => BagEq.refl _
-  | origIdx, n :: rest, hbag, i =>
-    orientInnerStep_bagEq statsTable policy db origIdx n rest _
+  | _, [], _, _, _ => BagEq.refl _
+  | origIdx, n :: rest, stats?, hbag, i =>
+    orientInnerStep_bagEq statsTable policy db origIdx n rest _ stats?
       (hbag n (by simp))
-      (orientInnerGo_widths statsTable policy (origIdx + 1) rest)
-      (orientInnerGo_bagEq statsTable policy db (origIdx + 1) rest
+      (orientInnerGo_widths statsTable policy (origIdx + 1) rest stats?)
+      (orientInnerGo_bagEq statsTable policy db (origIdx + 1) rest stats?
         (fun m hm => hbag m (by simp [hm])))
       i
 
@@ -334,14 +416,14 @@ theorem orientInnerRebuild_bagEq (stats : Stats) (g : DAG.Graph) (policy : Polic
     let (b, _) := orientInnerRebuild stats g policy
     BagEq (DAG.read (DAG.tables db b.graph) (b.translate i))
       (DAG.read (DAG.tables db g) i) :=
-  orientInnerGo_bagEq (DAG.tabulate (DAG.Node.planStats stats) g) policy db 0 g hbag i
+  orientInnerGo_bagEq (DAG.tabulate (DAG.Node.planStats stats) g) policy db 0 g (some stats) hbag i
 
 /-- End-to-end root bag-equivalence of `orientInnerGraph`. -/
 theorem orientInnerGraph_bagEq (stats : Stats) (g : DAG.Graph) (policy : Policy)
     (db : DB) (hbag : ∀ n ∈ g, n.preservesBag = true) :
     BagEq (DAG.eval db (orientInnerGraph stats g policy).1) (DAG.eval db g) := by
   have h0 := orientInnerRebuild_bagEq stats g policy db hbag 0
-  have htr := orientInnerGo_translate_zero (DAG.tabulate (DAG.Node.planStats stats) g) policy 0 g
+  have htr := orientInnerGo_translate_zero (DAG.tabulate (DAG.Node.planStats stats) g) policy 0 g (some stats)
   simpa [orientInnerGraph, orientInnerRebuild, htr, DAG.read_drop] using h0
 
 theorem orientInnerGraph_maxBuildRows (stats : Stats) (g : DAG.Graph) (policy : Policy) :

@@ -425,4 +425,81 @@ private def q7UnknownStats : Stats :=
   { rows := fun _ => 921646, columns := fun _ _ => {} }
 #guard provider.groupRows q7UnknownStats q7Input q7Spec == 40
 
+-- Q11 unique-key join cardinality bounds:
+-- nation filtered to 1 row (NDV 25), supplier (10k, s_nationkey NDV 25, s_suppkey NDV 10k),
+-- partsupp (800k, ps_suppkey NDV 10k).
+private def q11Stats : Stats :=
+  { rows := fun n =>
+      if n == "nation" then 25
+      else if n == "supplier" then 10000
+      else if n == "partsupp" then 800000
+      else 0
+    columns := fun n c =>
+      if n == "nation" && c == 0 then { distinct := some 25 }
+      else if n == "supplier" && c == 0 then { distinct := some 10000 }
+      else if n == "supplier" && c == 1 then { distinct := some 25 }
+      else if n == "partsupp" && c == 0 then { distinct := some 10000 }
+      else {} }
+private def q11Nation1 : PlanStats :=
+  { rows := 1, origins := some [some ("nation", 0)] }
+private def q11Supplier : PlanStats :=
+  { rows := 10000, origins := some [some ("supplier", 0), some ("supplier", 1)] }
+private def q11SupplierNation : PlanStats :=
+  { rows := 400, origins := some [some ("supplier", 0), some ("supplier", 1), some ("nation", 0)],
+    colNdvs := [(0, 400), (1, 1), (2, 1)] }
+private def q11Partsupp : PlanStats :=
+  { rows := 800000, origins := some [some ("partsupp", 0)] }
+-- supplier (10,000) ⋈ nation (1) on s_nationkey = n_nationkey => 400 (≤ 10,000)
+#guard provider.joinRows? q11Stats q11Supplier q11Nation1 .inner (.eq (.col 1) (.col 2)) == some 400
+-- partsupp (800,000) ⋈ supplier_nation (400) on ps_suppkey = s_suppkey => 32,000 (≤ 800,000)
+#guard provider.joinRows? q11Stats q11Partsupp q11SupplierNation .inner (.eq (.col 0) (.col 1)) == some 32000
+-- Missing right NDV with singleton right (r.rows = 1) still uses left NDV and stays ≤ l.rows
+private def q11Anon1 : PlanStats := { rows := 1, origins := some [none] }
+#guard provider.joinRows? q11Stats q11Supplier q11Anon1 .inner (.eq (.col 1) (.col 2)) == some 400
+-- Missing NDV on both sides with singleton right stays ≤ l.rows
+private def q11AnonLeft : PlanStats := { rows := 800000, origins := some [none] }
+#guard (provider.joinRows? q11Stats q11AnonLeft q11Anon1 .inner (.eq (.col 0) (.col 1))).any (· ≤ 800000)
+-- Missing left NDV with unique right key clamps to ≤ l.rows (never explodes to 800k * 400 / 2)
+#guard provider.joinRows? q11Stats q11AnonLeft q11SupplierNation .inner (.eq (.col 0) (.col 1)) == some 800000
+-- Multi-key unique join clamps to ≤ min l.rows r.rows
+private def multiUniqueL : PlanStats :=
+  { rows := 1000, origins := some [none, none], colNdvs := [(0, 50), (1, 20)] }
+private def multiUniqueR : PlanStats :=
+  { rows := 5000, origins := some [none, none], colNdvs := [(0, 100), (1, 50)] }
+#guard provider.joinRows? q11Stats multiUniqueL multiUniqueR .inner
+  (.and (.eq (.col 0) (.col 2)) (.eq (.col 1) (.col 3))) == some 1000
+
+-- Q7 regression: non-equi join on two 1-row inputs must never round down to 0
+private def q7Nation1 : PlanStats :=
+  { rows := 1, origins := some [some ("nation", 0), some ("nation", 1)] }
+private def q7DisjPred : Pred :=
+  .or (.and (.eq (.col 1) (.lit (.scalar (.text "FRANCE"))))
+            (.eq (.col 3) (.lit (.scalar (.text "GERMANY")))))
+      (.and (.eq (.col 1) (.lit (.scalar (.text "GERMANY"))))
+            (.eq (.col 3) (.lit (.scalar (.text "FRANCE")))))
+#guard (provider.planStep q11Stats (fun _ => q7Nation1)
+  (.join .inner q7DisjPred 0 1) 0).rows == 1
+-- Proven-empty predicate (.const false) still yields 0
+#guard (provider.planStep q11Stats (fun _ => q7Nation1)
+  (.join .inner (.const false) 0 1) 0).rows == 0
+-- Filter on a 1-row input with non-false predicate does not round down to 0
+#guard provider.filterRows q7Nation1 q7DisjPred 0 == 1
+-- Base filter interval without profile on a 1-row table does not round down to 0
+private def oneRowProvider : StatsProvider :=
+  { base := { rows := fun _ => 1 } }
+#guard (oneRowProvider.baseFilterInterval "t" (.gt (.col 0) (.lit (.num 0)))).estimate == 1
+-- Q15 regression: single-key aggregate sets distinct = rows and tableSpool propagates it
+private def q15AggInput : PlanStats :=
+  { rows := 216281, origins := some [none, none] }
+private def q15AggSpec : Grouping :=
+  { keys := [.col 0], calls := [{ fn := .sum (.col 1) }] }
+private def q15AggOut : PlanStats :=
+  provider.planStep q11Stats (fun _ => q15AggInput) (.aggregate q15AggSpec 0) 8565
+private def q15SpoolOut : PlanStats :=
+  provider.planStep q11Stats (fun _ => q15AggOut) (.tableSpool 0) q15AggOut.rows
+#guard q15AggOut.colNdvs.lookup 0 == some q15AggOut.rows
+#guard q15SpoolOut.colNdvs.lookup 0 == some q15SpoolOut.rows
+#guard (provider.joinRows? q11Stats q11Supplier q15SpoolOut .inner (.eq (.col 0) (.col 2))).any
+  (· ≤ 10000)
+
 end SummonDB.Tests.Statistics.Calibration

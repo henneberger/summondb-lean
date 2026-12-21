@@ -48,9 +48,8 @@ theorem priced : r.cost = o.objective r.plan r.policy := r.selected.price_correc
 
 theorem cost_le : r.cost ≤ o.objective q.plan := by
   have h := r.noWorse
-  rw [Candidate.price_correct (Candidate.initial o q r.input)] at h
   rw [← r.original]
-  exact h
+  exact h.trans (Candidate.prepare_price_le_default o q (Alternative.identity r.input) _)
 
 theorem lowerBound_sound {n : Nat} (h : r.certificate.lowerBound = some n)
     (y : Candidate o q r.input)

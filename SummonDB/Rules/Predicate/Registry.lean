@@ -2,6 +2,7 @@ import SummonDB.Rules.Predicate.Sealed
 import SummonDB.Rules.Predicate.Partition
 import SummonDB.Rules.Predicate.Having
 import SummonDB.Rules.Join.Existence
+import SummonDB.Rules.Join.SplitPred
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Predicate.Normalize
 import SummonDB.Rules.Predicate.TypedEmpty
@@ -31,6 +32,8 @@ def explorationRules : List Rule :=
      fun | .filter .. => true | _ => false⟩ pushDownRule,
    .ofExpansion ⟨"pred.pushdown-join", "predicate", [.normalize, .explore], 21,
      fun | .filter .. => true | _ => false⟩ filterThroughJoin,
+   .ofTypedBagPass ⟨"pred.split-inner-join", "predicate", [.normalize, .explore, .cleanup], 26,
+     fun | .join .inner .. | .filter .. | .calc .. => true | _ => false⟩ deepFilterPushPass,
    .ofExpansion ⟨"pred.pushdown-cte", "predicate", [.explore], 22,
      fun | .filter .. => true | _ => false⟩ filterThroughSpool.expand,
    .ofExpansion ⟨"pred.pushdown-agg", "predicate", [.explore], 23,

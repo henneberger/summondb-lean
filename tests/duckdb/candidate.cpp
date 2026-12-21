@@ -22,6 +22,8 @@
 #include "duckdb/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
 #include "duckdb/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "duckdb/execution/operator/set/physical_union.hpp"
+#include "duckdb/execution/operator/set/physical_cte.hpp"
+#include "duckdb/execution/operator/scan/physical_column_data_scan.hpp"
 #include "duckdb/main/prepared_statement_data.hpp"
 #include "duckdb/main/buffered_data/simple_buffered_data.hpp"
 #include <chrono>
@@ -62,7 +64,9 @@
 #include "duckdb/function/function_binder.hpp"
 #include <lean/lean.h>
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
+#include <sstream>
 
 namespace summon_duckdb {
 using Program = vector<Code>;
@@ -76,6 +80,319 @@ using C = ExpressionClass;
 struct Unsupported {
     string reason;
 };
+
+struct IcebergColumnEvidence {
+    idx_t index = 0;
+    idx_t distinct = 0;
+    idx_t null_count = 0;
+    bool has_lower = false;
+    int64_t lower_num = 0;
+    int64_t lower_den = 1;
+    bool has_upper = false;
+    int64_t upper_num = 0;
+    int64_t upper_den = 1;
+    idx_t avg_bytes = 0;
+    bool is_unique = false;
+};
+
+struct IcebergForeignKeyEvidence {
+    string child_table;
+    idx_t child_col = 0;
+    string parent_table;
+    idx_t parent_col = 0;
+};
+
+struct IcebergEvidence {
+    string table_name;
+    string table_uuid;
+    uint64_t snapshot_id = 0;
+    idx_t format_version = 0;
+    idx_t total_records = 0;
+    idx_t delete_files = 0;
+    idx_t equality_deletes = 0;
+    idx_t position_deletes = 0;
+    vector<IcebergColumnEvidence> columns;
+    vector<vector<idx_t>> primary_keys;
+    vector<IcebergForeignKeyEvidence> foreign_keys;
+};
+
+namespace {
+struct JsonCursor {
+    const string &s;
+    size_t pos = 0;
+
+    void ws() {
+        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n'))
+            ++pos;
+    }
+    bool consume(char c) {
+        ws();
+        if (pos < s.size() && s[pos] == c) {
+            ++pos;
+            return true;
+        }
+        return false;
+    }
+    string parseString() {
+        ws();
+        if (pos >= s.size() || s[pos] != '"') throw std::runtime_error("invalid evidence JSON string");
+        ++pos;
+        string out;
+        while (pos < s.size() && s[pos] != '"') {
+            if (s[pos] == '\\' && pos + 1 < s.size()) {
+                ++pos;
+            }
+            out.push_back(s[pos++]);
+        }
+        if (pos >= s.size()) throw std::runtime_error("unterminated evidence JSON string");
+        ++pos;
+        return out;
+    }
+    uint64_t parseUintOrNull() {
+        ws();
+        if (pos + 4 <= s.size() && s.compare(pos, 4, "null") == 0) {
+            pos += 4;
+            return 0;
+        }
+        if (pos < s.size() && s[pos] == '-') {
+            ++pos;
+            while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9')
+                ++pos;
+            return 0;
+        }
+        uint64_t val = 0;
+        bool any = false;
+        while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+            val = val * 10 + uint64_t(s[pos++] - '0');
+            any = true;
+        }
+        if (!any) throw std::runtime_error("invalid evidence JSON integer");
+        return val;
+    }
+    bool parseIntOrNull(int64_t &out) {
+        ws();
+        if (pos + 4 <= s.size() && s.compare(pos, 4, "null") == 0) {
+            pos += 4;
+            out = 0;
+            return false;
+        }
+        bool neg = false;
+        if (pos < s.size() && s[pos] == '-') {
+            neg = true;
+            ++pos;
+        }
+        uint64_t val = 0;
+        bool any = false;
+        while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+            val = val * 10 + uint64_t(s[pos++] - '0');
+            any = true;
+        }
+        if (!any) throw std::runtime_error("invalid evidence JSON signed integer");
+        out = neg ? -int64_t(val) : int64_t(val);
+        return true;
+    }
+    bool parseBool() {
+        ws();
+        if (pos + 4 <= s.size() && s.compare(pos, 4, "true") == 0) {
+            pos += 4;
+            return true;
+        }
+        if (pos + 5 <= s.size() && s.compare(pos, 5, "false") == 0) {
+            pos += 5;
+            return false;
+        }
+        throw std::runtime_error("invalid evidence JSON boolean");
+    }
+    vector<idx_t> parseUintArray() {
+        if (!consume('[')) throw std::runtime_error("expected '[' in evidence JSON");
+        vector<idx_t> out;
+        if (!consume(']')) {
+            do {
+                out.push_back(parseUintOrNull());
+            } while (consume(','));
+            if (!consume(']')) throw std::runtime_error("expected ']' in evidence JSON");
+        }
+        return out;
+    }
+    void skipValue() {
+        ws();
+        if (pos >= s.size()) return;
+        if (s[pos] == '"') {
+            (void)parseString();
+        } else if (s[pos] == '{') {
+            ++pos;
+            if (!consume('}')) {
+                do {
+                    (void)parseString();
+                    consume(':');
+                    skipValue();
+                } while (consume(','));
+                consume('}');
+            }
+        } else if (s[pos] == '[') {
+            ++pos;
+            if (!consume(']')) {
+                do {
+                    skipValue();
+                } while (consume(','));
+                consume(']');
+            }
+        } else {
+            while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']' &&
+                   s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\r' && s[pos] != '\n')
+                ++pos;
+        }
+    }
+};
+
+const unordered_map<string, IcebergEvidence> &loadIcebergEvidence(const string &path) {
+    static string cached_path;
+    static unordered_map<string, IcebergEvidence> cached_map;
+    if (cached_path == path) return cached_map;
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error("cannot open SUMMON_ICEBERG_EVIDENCE: " + path);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    string content = ss.str();
+    unordered_map<string, IcebergEvidence> parsed;
+    JsonCursor cur{content};
+    if (!cur.consume('{')) throw std::runtime_error("evidence JSON must be an object");
+    if (!cur.consume('}')) {
+        do {
+            string table = cur.parseString();
+            if (!cur.consume(':')) throw std::runtime_error("expected ':' in evidence JSON");
+            if (!cur.consume('{')) throw std::runtime_error("expected table object in evidence JSON");
+            IcebergEvidence ev;
+            ev.table_name = table;
+            if (!cur.consume('}')) {
+                do {
+                    string key = cur.parseString();
+                    if (!cur.consume(':')) throw std::runtime_error("expected ':' in table object");
+                    if (key == "table_uuid")
+                        ev.table_uuid = cur.parseString();
+                    else if (key == "snapshot_id")
+                        ev.snapshot_id = cur.parseUintOrNull();
+                    else if (key == "format_version")
+                        ev.format_version = cur.parseUintOrNull();
+                    else if (key == "total_records")
+                        ev.total_records = cur.parseUintOrNull();
+                    else if (key == "delete_files")
+                        ev.delete_files = cur.parseUintOrNull();
+                    else if (key == "equality_deletes")
+                        ev.equality_deletes = cur.parseUintOrNull();
+                    else if (key == "position_deletes")
+                        ev.position_deletes = cur.parseUintOrNull();
+                    else if (key == "columns") {
+                        if (!cur.consume('[')) throw std::runtime_error("expected '[' for columns");
+                        if (!cur.consume(']')) {
+                            do {
+                                if (!cur.consume('{'))
+                                    throw std::runtime_error("expected '{' for column object");
+                                IcebergColumnEvidence col;
+                                if (!cur.consume('}')) {
+                                    do {
+                                        string ck = cur.parseString();
+                                        if (!cur.consume(':'))
+                                            throw std::runtime_error("expected ':' in column object");
+                                        if (ck == "index")
+                                            col.index = cur.parseUintOrNull();
+                                        else if (ck == "distinct")
+                                            col.distinct = cur.parseUintOrNull();
+                                        else if (ck == "null_count")
+                                            col.null_count = cur.parseUintOrNull();
+                                        else if (ck == "lower_num")
+                                            col.has_lower = cur.parseIntOrNull(col.lower_num);
+                                        else if (ck == "lower_den") {
+                                            int64_t d = 1;
+                                            if (cur.parseIntOrNull(d)) col.lower_den = d;
+                                        } else if (ck == "upper_num")
+                                            col.has_upper = cur.parseIntOrNull(col.upper_num);
+                                        else if (ck == "upper_den") {
+                                            int64_t d = 1;
+                                            if (cur.parseIntOrNull(d)) col.upper_den = d;
+                                        } else if (ck == "avg_bytes")
+                                            col.avg_bytes = cur.parseUintOrNull();
+                                        else if (ck == "is_unique")
+                                            col.is_unique = cur.parseBool();
+                                        else
+                                            cur.skipValue();
+                                    } while (cur.consume(','));
+                                    if (!cur.consume('}'))
+                                        throw std::runtime_error("expected '}' in column object");
+                                }
+                                ev.columns.push_back(std::move(col));
+                            } while (cur.consume(','));
+                            if (!cur.consume(']')) throw std::runtime_error("expected ']' for columns");
+                        }
+                    } else if (key == "primary_keys") {
+                        if (!cur.consume('[')) throw std::runtime_error("expected '[' for primary_keys");
+                        if (!cur.consume(']')) {
+                            do {
+                                ev.primary_keys.push_back(cur.parseUintArray());
+                            } while (cur.consume(','));
+                            if (!cur.consume(']')) throw std::runtime_error("expected ']' for primary_keys");
+                        }
+                    } else if (key == "foreign_keys") {
+                        if (!cur.consume('[')) throw std::runtime_error("expected '[' for foreign_keys");
+                        if (!cur.consume(']')) {
+                            do {
+                                if (!cur.consume('{'))
+                                    throw std::runtime_error("expected '{' for foreign_key object");
+                                IcebergForeignKeyEvidence fk;
+                                if (!cur.consume('}')) {
+                                    do {
+                                        string fk_key = cur.parseString();
+                                        if (!cur.consume(':'))
+                                            throw std::runtime_error("expected ':' in foreign_key object");
+                                        if (fk_key == "child_table")
+                                            fk.child_table = cur.parseString();
+                                        else if (fk_key == "child_col")
+                                            fk.child_col = cur.parseUintOrNull();
+                                        else if (fk_key == "parent_table")
+                                            fk.parent_table = cur.parseString();
+                                        else if (fk_key == "parent_col")
+                                            fk.parent_col = cur.parseUintOrNull();
+                                        else
+                                            cur.skipValue();
+                                    } while (cur.consume(','));
+                                    if (!cur.consume('}'))
+                                        throw std::runtime_error("expected '}' in foreign_key object");
+                                }
+                                ev.foreign_keys.push_back(std::move(fk));
+                            } while (cur.consume(','));
+                            if (!cur.consume(']')) throw std::runtime_error("expected ']' for foreign_keys");
+                        }
+                    } else
+                        cur.skipValue();
+                } while (cur.consume(','));
+                if (!cur.consume('}')) throw std::runtime_error("expected '}' in table object");
+            }
+            parsed[std::move(table)] = std::move(ev);
+        } while (cur.consume(','));
+        if (!cur.consume('}')) throw std::runtime_error("expected '}' in evidence JSON");
+    }
+    cached_path = path;
+    cached_map = std::move(parsed);
+    return cached_map;
+}
+
+const IcebergEvidence *lookupIcebergEvidence(const LogicalGet &g) {
+    const char *env = std::getenv("SUMMON_ICEBERG_EVIDENCE");
+    if (!env || !*env) return nullptr;
+    if (g.function.GetName() != "iceberg_scan") return nullptr;
+    if (g.parameters.empty() || g.parameters[0].IsNull() ||
+        g.parameters[0].type().id() != LogicalTypeId::VARCHAR)
+        return nullptr;
+    const auto &table_map = loadIcebergEvidence(env);
+    string p = g.parameters[0].GetValue<string>();
+    while (!p.empty() && (p.back() == '/' || p.back() == '\\'))
+        p.pop_back();
+    auto slash = p.find_last_of("/\\");
+    string name = (slash == string::npos) ? p : p.substr(slash + 1);
+    auto it = table_map.find(name);
+    return it == table_map.end() ? nullptr : &it->second;
+}
+} // namespace
 template <class T, class F> lean_object *list(const vector<T> &items, F encode) {
     auto xs = lean_box(0);
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
@@ -179,10 +496,68 @@ void literal(Code &out, const Value &v) {
     }
 }
 
+void emitEvidenceBound(Code &out, const LogicalType &t, bool has_val, int64_t num, int64_t den) {
+    if (!has_val || den <= 0) {
+        out.push_back(14);
+        return;
+    }
+    if (t.id() == LogicalTypeId::DATE && den == 1) {
+        out.push_back(12);
+        signedNumber(out, num);
+        return;
+    }
+    if (den == 1) {
+        append(out, {num < 0 ? 4u : 1u, num < 0 ? idx_t(0) - idx_t(num) : idx_t(num)});
+        return;
+    }
+    __int128 p10 = 1;
+    for (idx_t s = 1; s <= 18; ++s) {
+        p10 *= 10;
+        if (p10 % den == 0) {
+            __int128 scaled = __int128(num) * (p10 / den);
+            if (scaled >= std::numeric_limits<int64_t>::min() &&
+                scaled <= std::numeric_limits<int64_t>::max()) {
+                append(out, {13, 18, s});
+                signedNumber(out, int64_t(scaled));
+                return;
+            }
+            break;
+        }
+    }
+    __int128 scaled = (__int128(num) * 1000000) / den;
+    append(out, {13, 18, 6});
+    signedNumber(out, int64_t(scaled));
+}
+
 Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const string &path) {
     auto &ids = g.GetColumnIds();
     Code out{90, id, ids.size()};
+    const IcebergEvidence *ice = (g.GetTable() == nullptr) ? lookupIcebergEvidence(g) : nullptr;
     for (auto &col : ids) {
+        if (ice && !ice->columns.empty() && !col.IsVirtualColumn()) {
+            auto idx = col.GetPrimaryIndex();
+            const IcebergColumnEvidence *ec = nullptr;
+            if (idx < ice->columns.size() && ice->columns[idx].index == idx)
+                ec = &ice->columns[idx];
+            else {
+                for (auto &c : ice->columns) {
+                    if (c.index == idx) {
+                        ec = &c;
+                        break;
+                    }
+                }
+            }
+            auto col_type = g.GetColumnType(col);
+            out.push_back(ec ? ec->distinct : 0);
+            out.push_back((ec && ec->avg_bytes > 0) ? ec->avg_bytes : GetTypeIdSize(col_type.InternalType()));
+            if (ec) {
+                emitEvidenceBound(out, col_type, ec->has_lower, ec->lower_num, ec->lower_den);
+                emitEvidenceBound(out, col_type, ec->has_upper, ec->upper_num, ec->upper_den);
+            } else {
+                append(out, {14, 14});
+            }
+            continue;
+        }
         unique_ptr<BaseStatistics> stats;
         if (!col.IsVirtualColumn()) {
             if (g.function.statistics_extended) {
@@ -444,9 +819,43 @@ void aggregate(Code &out, LogicalAggregate &a, const Bindings &b) {
 }
 
 struct Import {
+    struct IcebergScanRecord {
+        idx_t scan_id;
+        const IcebergEvidence *ev;
+        vector<ColumnIndex> col_ids;
+
+        idx_t findColPos(idx_t table_col) const {
+            for (idx_t pos = 0; pos < col_ids.size(); ++pos) {
+                if (!col_ids[pos].IsVirtualColumn() && col_ids[pos].GetPrimaryIndex() == table_col)
+                    return pos;
+            }
+            return DConstants::INVALID_INDEX;
+        }
+    };
+
     string path;
     Program code, profiles;
     vector<LogicalOperator *> nodes;
+    vector<IcebergScanRecord> iceberg_scans;
+    unordered_map<string, vector<idx_t>> iceberg_by_table;
+    unordered_map<string, idx_t> scan_key_to_id;
+
+    void emitIcebergForeignKeys() {
+        for (const auto &child : iceberg_scans) {
+            for (const auto &fk : child.ev->foreign_keys) {
+                auto cpos = child.findColPos(fk.child_col);
+                if (cpos == DConstants::INVALID_INDEX) continue;
+                auto it = iceberg_by_table.find(fk.parent_table);
+                if (it == iceberg_by_table.end()) continue;
+                for (auto pidx : it->second) {
+                    const auto &parent = iceberg_scans[pidx];
+                    auto ppos = parent.findColPos(fk.parent_col);
+                    if (ppos == DConstants::INVALID_INDEX) continue;
+                    profiles.push_back({99, child.scan_id, cpos, parent.scan_id, ppos});
+                }
+            }
+        }
+    }
 
     idx_t visit(LogicalOperator &op, ClientContext &ctx, const Bindings &outer = {}) {
         for (auto &e : op.expressions)
@@ -477,22 +886,88 @@ struct Import {
             break;
         }
         case Op::LOGICAL_GET:
-        case Op::LOGICAL_DUMMY_SCAN:
+        case Op::LOGICAL_DUMMY_SCAN: {
             if (!refs.empty()) throw Unsupported{"table-in-out"};
-            c = {0, id, op.EstimateCardinality(ctx)};
+            idx_t scan_id = id;
+            bool reused = false;
             if (op.type == Op::LOGICAL_GET) {
                 auto &get = op.Cast<LogicalGet>();
-                profiles.push_back(statistics(get, ctx, id, c[2], path));
-                if (get.GetTable() && get.function.projection_pushdown) profiles.push_back({93, id});
-                Code integers{92, id};
+                if (!get.extra_info.sample_options && !get.table_filters.HasFilters() &&
+                    get.projection_ids.empty()) {
+                    string scan_key;
+                    if (auto table = get.GetTable()) {
+                        scan_key =
+                            "tbl:" + table->catalog.GetName() + "." + table->schema.name + "." + table->name;
+                    } else if (get.function.GetName() == "iceberg_scan" && !get.parameters.empty()) {
+                        scan_key = "iceberg:" + get.parameters[0].ToString();
+                    }
+                    if (!scan_key.empty()) {
+                        for (const auto &col : get.GetColumnIds()) {
+                            scan_key += col.IsVirtualColumn() ? "|v" : "|c";
+                            scan_key += std::to_string(col.GetPrimaryIndex());
+                        }
+                        auto it = scan_key_to_id.find(scan_key);
+                        if (it != scan_key_to_id.end()) {
+                            scan_id = it->second;
+                            reused = true;
+                        } else {
+                            scan_key_to_id.emplace(std::move(scan_key), id);
+                        }
+                    }
+                }
+            }
+            c = {0, scan_id, op.EstimateCardinality(ctx)};
+            if (op.type == Op::LOGICAL_GET && !reused) {
+                auto &get = op.Cast<LogicalGet>();
+                profiles.push_back(statistics(get, ctx, scan_id, c[2], path));
+                if ((get.GetTable() || get.function.GetName() == "iceberg_scan") &&
+                    get.function.projection_pushdown)
+                    profiles.push_back({93, scan_id});
+                Code integers{92, scan_id};
                 if (get.GetTable())
                     for (idx_t i = 0; i < op.types.size(); ++i)
                         if (op.types[i] == LogicalType::INTEGER) integers.push_back(i);
                 if (integers.size() > 2) profiles.push_back(std::move(integers));
+                if (auto *ev = lookupIcebergEvidence(get)) {
+                    idx_t has_exact =
+                        (ev->delete_files == 0 && ev->equality_deletes == 0 && ev->position_deletes == 0)
+                            ? 1
+                            : 0;
+                    profiles.push_back({96, scan_id, has_exact, ev->total_records, idx_t(ev->snapshot_id),
+                                        ev->format_version, ev->delete_files, ev->equality_deletes,
+                                        ev->position_deletes});
+                    IcebergScanRecord rec{scan_id, ev, get.GetColumnIds()};
+                    Code nonnull{97, scan_id};
+                    for (const auto &col : ev->columns) {
+                        if (col.null_count == 0) {
+                            auto pos = rec.findColPos(col.index);
+                            if (pos != DConstants::INVALID_INDEX) nonnull.push_back(pos);
+                        }
+                    }
+                    if (nonnull.size() > 2) profiles.push_back(std::move(nonnull));
+                    for (const auto &pk : ev->primary_keys) {
+                        if (pk.empty()) continue;
+                        Code pk_rec{98, scan_id};
+                        bool all_present = true;
+                        for (auto tc : pk) {
+                            auto pos = rec.findColPos(tc);
+                            if (pos == DConstants::INVALID_INDEX) {
+                                all_present = false;
+                                break;
+                            }
+                            pk_rec.push_back(pos);
+                        }
+                        if (all_present) profiles.push_back(std::move(pk_rec));
+                    }
+                    idx_t rec_idx = iceberg_scans.size();
+                    iceberg_scans.push_back(std::move(rec));
+                    iceberg_by_table[ev->table_name].push_back(rec_idx);
+                }
             }
             for (auto &t : op.types)
                 c.push_back(type_code(t));
             break;
+        }
         case Op::LOGICAL_PROJECTION:
             c = {1, refs.at(0), op.expressions.size()};
             for (auto &e : op.expressions)
@@ -647,7 +1122,8 @@ struct Reader {
         case 4: {
             auto n = int64_t(next());
             if (tag == 4) n = -n;
-            if (n < INT32_MIN || n > INT32_MAX) throw Unsupported{"integer width"};
+            if (n < INT32_MIN || n > INT32_MAX)
+                return make_uniq<BoundConstantExpression>(Value::BIGINT(n));
             return make_uniq<BoundConstantExpression>(Value::INTEGER(int32_t(n)));
         }
         case 2:
@@ -678,6 +1154,13 @@ struct Reader {
             auto op = make_uniq<BoundOperatorExpression>(E::OPERATOR_NOT, LogicalType::BOOLEAN);
             op->GetChildrenMutable().push_back(value(types));
             return op;
+        }
+        case 23: {
+            auto cond = value(types), when_t = value(types), else_f = value(types);
+            auto res_type = when_t->GetReturnType();
+            if (else_f->GetReturnType() != res_type)
+                else_f = BoundCastExpression::AddCastToType(ctx, std::move(else_f), res_type);
+            return make_uniq<BoundCaseExpression>(std::move(cond), std::move(when_t), std::move(else_f));
         }
         case 24: {
             auto start = next(), len = next();
@@ -938,9 +1421,16 @@ struct Lower {
         }
         if (selected == PhysicalOperatorType::CROSS_PRODUCT) {
             if (kind != JoinType::INNER || in.next() != 1) throw Unsupported{"cross product condition"};
-            if (l.type == PhysicalOperatorType::UNGROUPED_AGGREGATE &&
-                r.type == PhysicalOperatorType::UNGROUPED_AGGREGATE)
-                ++info.products;
+            auto is_ungrouped = [&](const PhysicalOperator &op) {
+                if (op.type == PhysicalOperatorType::UNGROUPED_AGGREGATE) return true;
+                if (op.type == PhysicalOperatorType::CTE_SCAN) {
+                    auto idx = op.Cast<PhysicalColumnDataScan>().cte_index.index;
+                    return idx < built.size() && built[idx] &&
+                           built[idx]->type == PhysicalOperatorType::UNGROUPED_AGGREGATE;
+                }
+                return false;
+            };
+            if (is_ungrouped(l) && is_ungrouped(r)) ++info.products;
             return planner.Make<PhysicalCrossProduct>(op.types, l, r, rows);
         }
         if (selected == PhysicalOperatorType::BLOCKWISE_NL_JOIN) {
@@ -968,22 +1458,33 @@ struct Lower {
         return planner.Make<PhysicalNestedLoopJoin>(op, l, r, std::move(op.conditions), kind, rows);
     }
 
-    PhysicalOperator &scan(LogicalOperator &source, idx_t rows, idx_t width, bool copy) {
+    PhysicalOperator &scan(LogicalOperator &source, idx_t rows, const vector<idx_t> &cols, bool copy) {
         if (source.type == Op::LOGICAL_DUMMY_SCAN) return planner.Make<PhysicalDummyScan>(source.types, rows);
         auto &g = source.Cast<LogicalGet>();
         if (g.table_filters.HasFilters() || !g.projection_ids.empty()) throw Unsupported{"preplanned scan"};
         auto ids = g.GetColumnIds();
         auto output = g.types;
-        if (width) {
-            if (!g.function.projection_pushdown || width > ids.size() || ids.size() != output.size())
-                throw Unsupported{"scan prefix"};
-            ids.erase(ids.begin() + width, ids.end());
-            output.erase(output.begin() + width, output.end());
+        if (!cols.empty()) {
+            if (!g.function.projection_pushdown || ids.size() != output.size())
+                throw Unsupported{"scan column pushdown"};
+            vector<ColumnIndex> pruned_ids;
+            Types pruned_output;
+            pruned_ids.reserve(cols.size());
+            pruned_output.reserve(cols.size());
+            for (auto c : cols) {
+                if (c >= ids.size()) throw Unsupported{"scan column index"};
+                pruned_ids.push_back(ids[c]);
+                pruned_output.push_back(output[c]);
+            }
+            ids = std::move(pruned_ids);
+            output = std::move(pruned_output);
         }
-        if (copy && (!g.GetTable() || !g.bind_data || g.extra_info.sample_options))
+        if (copy && ((!g.GetTable() && g.function.GetName() != "iceberg_scan") || !g.bind_data ||
+                     g.extra_info.sample_options))
             throw Unsupported{"non-repeatable scan"};
         auto binding = copy ? g.bind_data->Copy() : std::move(g.bind_data);
         bool push = g.function.projection_pushdown;
+        ++info.scans;
         auto &table = planner.Make<PhysicalTableScan>(
             push ? output : g.returned_types, g.function, std::move(binding), g.returned_types, ids, Code(),
             IdentifiersToStrings(g.names), nullptr, rows,
@@ -1161,6 +1662,27 @@ struct Lower {
     }
     PhysicalOperator &build(const Program &code) {
         vector<PhysicalOperator *> built(code.size(), nullptr);
+        vector<bool> node_consumed(code.size(), false);
+        struct ScanMeta {
+            idx_t id = 0, rows = 0;
+            vector<idx_t> cols;
+            bool is_scan = false;
+        };
+        vector<ScanMeta> scan_meta(code.size());
+        vector<idx_t> cte_prods;
+        unordered_set<idx_t> cte_set;
+        if (info.metrics.size() >= 10) {
+            auto n_ctes = info.metrics[9];
+            for (idx_t c = 0; c < n_ctes && 10 + c < info.metrics.size(); ++c) {
+                auto p = info.metrics[10 + c];
+                if (p < code.size()) {
+                    cte_prods.push_back(p);
+                    cte_set.insert(p);
+                }
+            }
+        }
+        unordered_map<idx_t, shared_ptr<ColumnDataCollection>> cte_tables;
+        unordered_map<idx_t, vector<const_reference<PhysicalOperator>>> cte_scans;
         Code scanUses(input.nodes.size(), 0);
         for (auto &instruction : code)
             if (instruction.at(2) == 0 && instruction.at(3) == 0) ++scanUses.at(instruction.at(4));
@@ -1174,10 +1696,40 @@ struct Lower {
                 shared.emplace_back(avg, in.next());
             }
             auto tag = in.next();
-            auto child = [&]() -> PhysicalOperator & { return *built.at(i + 1 + in.next()); };
+            auto child = [&]() -> PhysicalOperator & {
+                auto target = i + 1 + in.next();
+                if (cte_tables.count(target)) {
+                    auto &prod = *built.at(target);
+                    auto &sc_op = planner.Make<PhysicalColumnDataScan>(
+                        prod.GetTypes(), PhysicalOperatorType::CTE_SCAN, prod.estimated_cardinality,
+                        TableIndex(target));
+                    auto &sc = sc_op.Cast<PhysicalColumnDataScan>();
+                    sc.collection = *cte_tables[target];
+                    cte_scans[target].push_back(sc);
+                    return sc_op;
+                }
+                if (node_consumed[target] && scan_meta[target].is_scan) {
+                    auto &sm = scan_meta[target];
+                    return scan(*input.nodes.at(sm.id), sm.rows, sm.cols, true);
+                }
+                node_consumed[target] = true;
+                return *built.at(target);
+            };
             if (tag == 0) {
                 auto id = in.next();
-                built[i] = &scan(*input.nodes.at(id), rows, in.next(), --scanUses.at(id) > 0);
+                auto n_cols = in.next();
+                vector<idx_t> cols;
+                cols.reserve(n_cols);
+                for (idx_t c = 0; c < n_cols; ++c)
+                    cols.push_back(in.next());
+                scan_meta[i] = {id, rows, cols, true};
+                auto &lg = *input.nodes.at(id);
+                bool can_copy = lg.type == Op::LOGICAL_GET &&
+                                (lg.Cast<LogicalGet>().GetTable() != nullptr ||
+                                 lg.Cast<LogicalGet>().function.GetName() == "iceberg_scan") &&
+                                lg.Cast<LogicalGet>().bind_data &&
+                                !lg.Cast<LogicalGet>().extra_info.sample_options;
+                built[i] = &scan(lg, rows, cols, can_copy || (--scanUses.at(id) > 0));
             } else if (tag == 8) {
                 auto n = in.next();
                 Types empty;
@@ -1192,6 +1744,48 @@ struct Lower {
                 in.pos += n;
                 if (empty.size() != n) throw Unsupported{"empty schema"};
                 built[i] = &planner.Make<PhysicalEmptyResult>(empty, 0);
+            } else if (tag == 10) {
+                auto n_cols = in.next();
+                Types col_types;
+                col_types.reserve(n_cols);
+                for (idx_t c = 0; c < n_cols; ++c) {
+                    auto tk = in.next();
+                    if (tk == 0)
+                        col_types.push_back(LogicalType::BIGINT);
+                    else if (tk == 1)
+                        col_types.push_back(LogicalType::VARCHAR);
+                    else if (tk == 2)
+                        col_types.push_back(LogicalType::BOOLEAN);
+                    else if (tk == 3)
+                        col_types.push_back(LogicalType::DATE);
+                    else
+                        throw Unsupported{"values type"};
+                }
+                auto n_rows = in.next();
+                auto collection = make_uniq<ColumnDataCollection>(ctx, col_types);
+                ColumnDataAppendState append_state;
+                collection->InitializeAppend(append_state);
+                DataChunk chunk;
+                chunk.Initialize(ctx, col_types);
+                for (idx_t r = 0; r < n_rows; ++r) {
+                    for (idx_t c = 0; c < n_cols; ++c) {
+                        auto expr = in.value(col_types);
+                        if (expr->GetExpressionClass() != C::BOUND_CONSTANT)
+                            throw Unsupported{"non-constant values cell"};
+                        auto val = expr->Cast<BoundConstantExpression>().GetValue();
+                        if (!val.IsNull() && val.type() != col_types[c])
+                            val = val.DefaultCastAs(col_types[c]);
+                        chunk.data[c].SetValue(chunk.size(), val);
+                    }
+                    chunk.SetCardinalityUnsafe(chunk.size() + 1);
+                    if (chunk.size() == STANDARD_VECTOR_SIZE) {
+                        collection->Append(append_state, chunk);
+                        chunk.Reset();
+                    }
+                }
+                if (chunk.size() > 0) collection->Append(append_state, chunk);
+                built[i] = &planner.Make<PhysicalColumnDataScan>(
+                    col_types, PhysicalOperatorType::COLUMN_DATA_SCAN, n_rows, std::move(collection));
             } else {
                 auto &left = child();
                 auto &types = left.GetTypes();
@@ -1320,6 +1914,7 @@ struct Lower {
                                               ref(types, col));
                         }
                         if (fetch) {
+                            ++info.limits;
                             plan = &planner.Make<PhysicalTopN>(types, std::move(keys), fetch - 1, off,
                                                                nullptr, rows);
                             plan->children.push_back(left);
@@ -1331,6 +1926,7 @@ struct Lower {
                         }
                     }
                     if (fetch || off) {
+                        ++info.limits;
                         auto &limit = planner.Make<PhysicalStreamingLimit>(
                             types, fetch ? BoundLimitNode::ConstantValue(fetch - 1) : BoundLimitNode(),
                             BoundLimitNode::ConstantValue(off), rows, false);
@@ -1498,6 +2094,107 @@ struct Lower {
                                                                                  std::move(syn_groups), rows);
                         agg_op.children.push_back(*agg_in);
                         plan = &agg_op;
+                    } else if (!op && tag == 9) {
+                        // Synthesized window with WindowFn.aggregate (unbounded frame):
+                        // [9, child_rel,
+                        //  n_part, part_col_0, ...,
+                        //  n_order, (ord_col, desc, nulls_first)*,
+                        //  n_fns, fn_0, ...]
+                        // where fn_k for WindowFn.aggregate is:
+                        //  3, is_distinct (0|1), agg_kind (0=count*, 1=count, 2=sum, 3=min, 4=max),
+                        //  [arg_expr if agg_kind != 0], filter_pred
+                        in.pos = saved_pos;
+                        auto p_count = in.next();
+                        vector<idx_t> part_cols;
+                        part_cols.reserve(p_count);
+                        for (idx_t j = 0; j < p_count; ++j) {
+                            auto col = in.next();
+                            if (col >= types.size()) throw Unsupported{"window partition column"};
+                            part_cols.push_back(col);
+                        }
+                        auto o_count = in.next();
+                        vector<BoundOrderByNode> ord_keys;
+                        ord_keys.reserve(o_count);
+                        for (idx_t j = 0; j < o_count; ++j) {
+                            auto col = in.next(), desc = in.next(), first = in.next();
+                            if (col >= types.size()) throw Unsupported{"window order column"};
+                            ord_keys.emplace_back(desc ? OrderType::DESCENDING : OrderType::ASCENDING,
+                                                  first ? OrderByNullType::NULLS_FIRST
+                                                        : OrderByNullType::NULLS_LAST,
+                                                  ref(types, col));
+                        }
+                        auto f_count = in.next();
+                        if (!f_count) throw Unsupported{"empty synthesized window"};
+                        Types out_types = types;
+                        vector<Expr> win_exprs;
+                        win_exprs.reserve(f_count);
+                        auto &catalog = Catalog::GetSystemCatalog(ctx);
+                        FunctionBinder binder(ctx);
+                        for (idx_t j = 0; j < f_count; ++j) {
+                            auto fn_tag = in.next();
+                            if (fn_tag != 3) throw Unsupported{"synthesized window function kind"};
+                            auto dist_flag = in.next();
+                            if (dist_flag > 1) throw Unsupported{"synthesized window distinct flag"};
+                            bool is_dist = dist_flag == 1;
+                            auto kind = in.next();
+                            Expr agg_expr;
+                            if (kind == 0) {
+                                agg_expr = binder.BindAggregateFunction(
+                                    CountStarFun::GetFunction(), {}, nullptr,
+                                    is_dist ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);
+                            } else {
+                                auto arg = in.value(types);
+                                auto atype = arg->GetReturnType();
+                                vector<Expr> args;
+                                args.push_back(std::move(arg));
+                                string fname;
+                                if (kind == 1)
+                                    fname = "count";
+                                else if (kind == 2)
+                                    fname = "sum";
+                                else if (kind == 3)
+                                    fname = "min";
+                                else if (kind == 4)
+                                    fname = "max";
+                                else
+                                    throw Unsupported{"synthesized window aggregate kind"};
+                                auto &entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
+                                    ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, Identifier(fname)));
+                                auto fn = entry.functions.GetFunctionByArguments(ctx, {atype});
+                                agg_expr = binder.BindAggregateFunction(
+                                    fn, std::move(args), nullptr,
+                                    is_dist ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);
+                            }
+                            auto filt = in.condition(types);
+                            auto &agg = agg_expr->Cast<BoundAggregateExpression>();
+                            auto w_expr = make_uniq<BoundWindowExpression>(
+                                agg.GetReturnType(), make_uniq<BoundAggregateFunction>(agg.Function()),
+                                nullptr, agg.BindInfo() ? agg.BindInfo()->Copy() : nullptr);
+                            for (auto &ch : agg.GetChildrenMutable())
+                                w_expr->GetChildrenMutable().push_back(std::move(ch));
+                            for (auto pcol : part_cols)
+                                w_expr->PartitionsMutable().push_back(ref(types, pcol));
+                            for (auto &ok : ord_keys)
+                                w_expr->OrderByMutable().emplace_back(ok.type, ok.null_order,
+                                                                      ok.expression->Copy());
+                            if (!(filt->GetExpressionClass() == C::BOUND_CONSTANT &&
+                                  !filt->Cast<BoundConstantExpression>().GetValue().IsNull() &&
+                                  filt->Cast<BoundConstantExpression>().GetValue() == Value::BOOLEAN(true))) {
+                                w_expr->FilterMutable() = std::move(filt);
+                            }
+                            w_expr->DistinctMutable() = is_dist;
+                            w_expr->IgnoreNullsMutable() = false;
+                            w_expr->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
+                            w_expr->WindowEndMutable() = WindowBoundary::UNBOUNDED_FOLLOWING;
+                            w_expr->WindowExcludeMutable() = WindowExcludeMode::NO_OTHER;
+                            out_types.push_back(w_expr->GetReturnType());
+                            win_exprs.push_back(std::move(w_expr));
+                        }
+                        if (in.pos != in.code.size()) throw Unsupported{"synthesized window trailing bytes"};
+                        auto &window =
+                            planner.Make<PhysicalWindow>(std::move(out_types), std::move(win_exprs), rows);
+                        window.children.push_back(*plan);
+                        plan = &window;
                     } else if (!op) {
                         string msg = "aggregate binding";
                         for (auto &t : types)
@@ -1511,11 +2208,26 @@ struct Lower {
                 } else if (tag == 6) {
                     auto &right = child();
                     auto all = in.next(), kind = in.next();
-                    if (types != right.GetTypes()) throw Unsupported{"set types"};
+                    PhysicalOperator *rchild = &right;
+                    if (!kind && types.size() == right.GetTypes().size() && types != right.GetTypes()) {
+                        vector<Expr> casts;
+                        casts.reserve(types.size());
+                        for (idx_t c = 0; c < types.size(); ++c) {
+                            auto e = ref(right.GetTypes(), c);
+                            if (right.GetTypes()[c] != types[c])
+                                e = BoundCastExpression::AddCastToType(ctx, std::move(e), types[c]);
+                            casts.push_back(std::move(e));
+                        }
+                        auto &cast_proj = planner.Make<PhysicalProjection>(types, std::move(casts),
+                                                                           right.estimated_cardinality);
+                        cast_proj.children.push_back(right);
+                        rchild = &cast_proj;
+                    }
+                    if (types != rchild->GetTypes()) throw Unsupported{"set types"};
                     if (!kind) {
                         ArenaLinkedList<reference<PhysicalOperator>> children(planner.ArenaRef());
                         children.push_back(left);
-                        children.push_back(right);
+                        children.push_back(*rchild);
                         plan = &planner.Make<PhysicalUnion>(types, children, rows, false);
                     } else {
                         if (all) throw Unsupported{"multiset difference or intersection"};
@@ -1534,9 +2246,24 @@ struct Lower {
                 built[i] = plan;
             }
             if (in.pos != in.code.size()) throw Unsupported{"trailing instruction"};
+            if (cte_set.count(i) && built[i]) {
+                cte_tables[i] = make_shared_ptr<ColumnDataCollection>(ctx, built[i]->GetTypes());
+            }
             ++info.executed;
         }
-        return *built.at(0);
+        PhysicalOperator *root = built.at(0);
+        for (auto it = cte_prods.rbegin(); it != cte_prods.rend(); ++it) {
+            auto p = *it;
+            if (!cte_tables.count(p) || cte_scans[p].empty()) continue;
+            auto &cte_op = planner.Make<PhysicalCTE>(
+                Identifier("cte_" + std::to_string(p)), TableIndex(p), root->GetTypes(),
+                *built.at(p), *root, root->estimated_cardinality);
+            auto &cte = cte_op.Cast<PhysicalCTE>();
+            cte.working_table = cte_tables[p];
+            cte.cte_scans = std::move(cte_scans[p]);
+            root = &cte_op;
+        }
+        return *root;
     }
 };
 
@@ -1606,7 +2333,7 @@ void installHook(DuckDB &db) {
     PlannerExtension::Register(db.instance->config, std::move(ext));
 }
 
-static void dumpPlanTree(std::ostream &out, const PhysicalOperator &op, int indent = 0) {
+void dumpPlanTree(std::ostream &out, const PhysicalOperator &op, int indent) {
     for (int i = 0; i < indent; ++i)
         out << "  ";
     out << "- " << op.GetName() << " (est=" << op.estimated_cardinality << ")";
@@ -1661,6 +2388,7 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
             info.binding = micros(start);
             start = Clock::now();
             tree.visit(plan, ctx);
+            tree.emitIcebergForeignKeys();
             info.imported = tree.code.size();
             if (!info.path.empty()) {
                 std::ofstream raw(info.path + ".input");
