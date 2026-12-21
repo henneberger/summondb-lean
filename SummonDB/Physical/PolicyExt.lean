@@ -104,7 +104,7 @@ theorem extPolicyPath_complete (eligible : List (Nat × Decision)) (cap : Option
 
 abbrev extResources := resources
 theorem extResources_default (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :
-    extResources s w sz m default = Cost.dagAllResources s w sz m.graph :=
+    extResources s w sz m default = baselineResources s w sz m :=
   resources_default s w sz m
 
 namespace Estimates

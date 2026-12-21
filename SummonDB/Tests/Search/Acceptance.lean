@@ -447,7 +447,7 @@ private def joinStats : Stats := {
 private def searchOpt : Optimizer := {
   stats := joinStats
   weights := {}
-  prices := .legacy
+  prices := .execution
   sizing := {}
   registry := DAG.standardRegistry
 }

@@ -95,6 +95,10 @@ private def exprAux : Nat → Parser Expr
       guard (s ≤ w && w ≤ 38)
       let n ← signedWord
       return .lit (.num (n / (10^s : ℚ)))
+    | 40 =>
+      let _ ← exprAux depth
+      guard (Catalog.supportsScalar .like)
+      return .call .like (← exprAux depth) (← exprAux depth)
     | 15 =>
       guard (Catalog.supportsScalar .like)
       return .call .like (← exprAux depth) (← exprAux depth)
@@ -127,6 +131,10 @@ private def exprAux : Nat → Parser Expr
       let c ← exprAux depth
       let t ← exprAux depth
       let f ← exprAux depth
+      -- Canonical nullable count reconstruction, including checkedExport's round trip.
+      if let .col i := t then
+        if c == .call .equals (.col i) (.col i) && f == .lit 0 then
+          return .call (.coalesce .number) t f
       return .call (.coalesce .number) (.call (.guardNum true) c t) (.call (.guardNum false) c f)
     | 24 => return .call (.slice (← word) (← word)) (← exprAux depth) (.lit 0)
     | 25 => return .call (.cast .number) (← exprAux depth) (.lit 1)
@@ -197,6 +205,9 @@ private def predAux : Nat → Parser Pred
     | 7 => return .and (← predAux depth) (← predAux depth)
     | 8 => return .or (← predAux depth) (← predAux depth)
     | 11 => return .unknown
+    | 12 =>
+      let lhs ← expr
+      return disjunction ((← many expr).map (.eq lhs ·))
     | 9 => boundPredicate (predAux depth)
     | 10 => return .eq (← expr) (.lit (.scalar (.bool true)))
     | _ => failure
@@ -472,7 +483,18 @@ private def emitExpr : Expr → Option Code
     guard (n.natAbs < 10^18)
     return [13,18,scale,(decide (n < 0)).toNat,n.natAbs]
   | .lit (.scalar (.date d)) => some [12,(decide (d < 0)).toNat,d.natAbs]
-  | .call .like a b => do return 15 :: (← emitExpr a) ++ (← emitExpr b)
+  | .call .like a b => do
+    let args := (← emitExpr a) ++ (← emitExpr b)
+    -- An interior literal is necessary but not sufficient for an ordered
+    -- wildcard match. Keep LIKE on survivors, including NULL inputs.
+    if let .col _ := a then
+      if let .lit (.scalar (.text pattern)) := b then
+        if let [_, first, second, _] := pattern.splitOn "%" then
+          if !pattern.contains '_' && !pattern.contains '\\' && !first.isEmpty && !second.isEmpty then
+            let literal := if first.length > second.length then first else second
+            let bytes := literal.toUTF8.data.toList
+            return [40,7,bytes.length] ++ bytes.map UInt8.toNat ++ args
+    return 15 :: args
   | .call .year a _ => do return 16 :: (← emitExpr a)
   | .call .subtract a b => do return 17 :: (← emitExpr a) ++ (← emitExpr b)
   | .call .divide a b => do return 18 :: (← emitExpr a) ++ (← emitExpr b)
@@ -483,6 +505,9 @@ private def emitExpr : Expr → Option Code
   | .call (.coalesce .number) (.call (.guardNum true) c t) (.call (.guardNum false) c' f) => do
     guard (c == c')
     return 23 :: (← emitExpr c) ++ (← emitExpr t) ++ (← emitExpr f)
+  | .call (.coalesce .number) (.col i) (.lit (.scalar (.num q))) => do
+    guard (q == 0)
+    return [23,19,0,i,0,i,0,i,1,0]
   | .call (.slice start len) a _ => do return [24,start,len] ++ (← emitExpr a)
   | .lit (.scalar (.text s)) =>
     let bytes := s.toUTF8.data.toList
@@ -501,6 +526,18 @@ private def emitExpr : Expr → Option Code
   | .mul a b => do return 3 :: (← emitExpr a) ++ (← emitExpr b)
   | _ => none
 
+-- Preserve the exact right-associated disjunction on round trip. Native IN
+-- evaluates the common substring vector once for all literal comparisons.
+private def stringMembership (p : Pred) : Option Code := do
+  let branches := DAG.splitDisjuncts p
+  let some (.eq lhs@(.call (.slice ..) ..) _) := branches.head? | none
+  guard (disjunction branches == p)
+  let values ← branches.mapM fun branch => do
+    let .eq x rhs@(.lit (.scalar (.text _))) := branch | none
+    guard (x == lhs)
+    emitExpr rhs
+  return [12] ++ (← emitExpr lhs) ++ [values.length] ++ values.flatten
+
 private def emitPred : Pred → Option Code
   | .const b => some [b.toNat]
   | .eq a b => do return 2 :: (← emitExpr a) ++ (← emitExpr b)
@@ -509,7 +546,9 @@ private def emitPred : Pred → Option Code
   | .isNull a => do return 5 :: (← emitExpr a)
   | .neg p => do return 6 :: (← emitPred p)
   | .and a b => do return 7 :: (← emitPred a) ++ (← emitPred b)
-  | .or a b => do return 8 :: (← emitPred a) ++ (← emitPred b)
+  | .or a b => do
+    if let some code := stringMembership (.or a b) then return code
+    return 8 :: (← emitPred a) ++ (← emitPred b)
   | .unknown => some [11]
 
 private def emitKind : JoinKind → Code
@@ -658,15 +697,38 @@ private def statistics (scans : List (String × Code)) (metadata : List Code) : 
     return {e with rows := scaleSampledCount hits n input.rows} }
   return (refined, provider.base)
 
+-- Match only layouts certified to be complete scans of the same native table.
+-- Prefer the widest covering layout so subsets and permutations agree on a
+-- source ID. Each occurrence still has its own physical scan unless shared.
+private def coveringScan (layouts : List Code) (sources : Schemas) (name : String)
+    (ts : Schema) : Option (String × List Expr) := do
+  let id ← name.toNat?
+  let some (94 :: _ :: table :: cols) := layouts.find? (fun row => row[1]? == some id) | none
+  guard (!cols.isEmpty && cols.length == ts.length)
+  let candidates := layouts.filterMap fun
+    | 94 :: src :: t :: fields =>
+      if t == table && cols.all fields.contains then some (src, fields) else none
+    | _ => none
+  let first :: rest := candidates | none
+  let (src, fields) := rest.foldl (fun best c =>
+    if best.2.length < c.2.length then c else best) first
+  let schema ← sources (toString src)
+  let positions := cols.map fun col => fields.idxOf col
+  guard (schema.length == fields.length && positions.mapM (fun k => schema[k]?) == some ts)
+  return (toString src, positions.map Expr.col)
+
 -- A bound table GET returns a fixed sequence of requested columns. Expose
 -- that projection to the existing structural width analysis.
-private def bindColumns (g : DAG.Graph) (sources : Schemas) (projects : String → Bool) : DAG.Graph :=
+private def bindColumns (g : DAG.Graph) (sources : Schemas) (projects : String → Bool)
+    (layouts : List Code) : DAG.Graph :=
   let result := g.foldr (fun n (tail : DAG.Rebuild) =>
     match n with
     | .scan name =>
       match sources name with
       | some ts =>
-        if projects name then tail.prepend ⟨[.project (DAG.identityExprs ts.length) 0, n],0⟩
+        if projects name then
+          let (src, es) := (coveringScan layouts sources name ts).getD (name, DAG.identityExprs ts.length)
+          tail.prepend ⟨[.project es 0, .scan src],0⟩
         else tail.prepend (.keep n)
       | none => tail.prepend (.keep n)
     | _ => tail.prepend (.keep (n.mapRefs tail.translate))) ⟨[],id⟩
@@ -694,7 +756,24 @@ private def parseEvidenceRecord : Code → Option BaseScanEvidence
     }
   | _ => none
 
-private def finishExport (input decimals integers : List Code) (sources : Schemas)
+/-- Pick dependent grouping positions using certified FDs on the final input.
+    Keep at least one key, including for a constant relation with no rows.
+    Recheck the entire set against the retained columns to exclude cycles. -/
+private def dependentKeys (g : Grouping) (fds : DAG.FDSet) : List Nat := Id.run do
+  if g.sets.isSome || g.calls.isEmpty || g.keys.length < 2 || fds.isEmpty then return []
+  let cols := g.keys.filterMap fun | .col i => some i | _ => none
+  if cols.length != g.keys.length || cols.eraseDups.length != cols.length then return []
+  let closure := fun ks => Rules.Aggregate.DimJoinPushdown.fdClosure fds ks (fds.length + 1)
+  let mut keep := cols
+  for c in cols.reverse do
+    if keep.length == 1 then break
+    let others := keep.erase c
+    if (closure others).contains c then keep := others
+  let known := closure keep
+  if !cols.all known.contains then return []
+  return cols.zipIdx.filterMap fun (c,i) => if keep.contains c then none else some i
+
+private def finishExport (input decimals integers asciiRanges : List Code) (constraints : DAG.TableConstraints) (sources : Schemas)
     (projects : String → Bool) (storage : Stats)
     {o : Optimizer} {q : OptimizationRequest} (r : OptimizationResult o q) :
     Option (List Code) := do
@@ -709,14 +788,23 @@ private def finishExport (input decimals integers : List Code) (sources : Schema
     decisions := r.policy.decisions.filterMap fun (pos, d) =>
       (compact.mapOffset pos).map (·, d)
   }
-  let (orientedGraph, orientedPolicy) :=
-    Physical.orientInnerGraph stats compact.plan.graph compactPolicy
+  let inputStats := DAG.tabulate (DAG.Node.planStats stats) compact.plan.graph
+  let (independent, independentPolicy) := Physical.specializeScanConsumers
+    compact.plan.graph compactPolicy (fun i => (DAG.read inputStats i).rows) projects
+  let (narrow, policy) := Physical.pruneDemandedColumns sources independent independentPolicy
+  let (orientedGraph, orientedPolicy) := Physical.orientInnerGraph stats narrow policy
   let (orientedGraph, orientedPolicy) :=
     Physical.pruneJoinColumns orientedGraph orientedPolicy
   let orientedPlan : DAG.MultiRoot := ⟨orientedGraph, [0]⟩
   let orientedCode ← orientedGraph.mapM (emit input)
   let orientedStats := DAG.tabulate (DAG.Node.planStats stats) orientedGraph
-  let orientedWidths := DAG.tabulate DAG.rowWidthProperty.derive orientedGraph
+  -- A raw scan has a known bound schema even when pruning has removed the
+  -- identity projection used by structural width inference.
+  let facts := DAG.tabulate
+    (Rules.Aggregate.DimJoinPushdown.schemaWidthKeysFDsProperty sources constraints).derive
+    orientedGraph
+  let orientedWidths := facts.map (fun entry => entry.1.map List.length)
+  let nn := DAG.tabulate (DAG.nonNullProperty constraints).derive orientedGraph
   let prefixes := DAG.scanPrefixes orientedPlan sources projects
   let scanCols := Physical.planScanColumns orientedPlan sources projects
   let scanFilts := Physical.scanFilters orientedPlan
@@ -813,20 +901,33 @@ private def finishExport (input decimals integers : List Code) (sources : Schema
                 encodedSpecs.flatten ++ [hasRes] ++ residualCode ++
                 [es.length] ++ encodedExprs.flatten
     if let some (.aggregate g child) := orientedGraph[i]? then
-      if let some scp := scanCols.find? (fun p =>
+      let layout := scanCols.find? (fun p =>
           (p.consumerOffset == i && p.outerProjectOffset.isNone && p.outerAggregateOffset.isNone) ||
-          p.outerAggregateOffset == some i) then
-        let g' := Physical.remapGrouping scp.cols g
-        return [0, rows, 0, 5, child] ++ (← emitExprs g'.keys) ++ [g'.calls.length] ++
-          (← g'.calls.mapM emitAggCall).flatten
+          p.outerAggregateOffset == some i)
+      -- Certify decimal positions against the original signature before the
+      -- scan remap. Factoring SUM inputs preserves the order of all calls.
       let eligible := decimals.filterMap fun record => do
         let 91 :: id :: indices := record | none
         let raw ← input[id]?
-        guard (splitDecimal && raw.drop 2 == c.drop 2)
+        guard splitDecimal
+        if raw.drop 2 != c.drop 2 then
+          let some (.aggregate orig _) := parseNode raw | none
+          let (reduced, es) ← Physical.factorSumInputs orig
+          guard (reduced == g)
+          let proj := i + 1 + child
+          let some (.project actual src) := orientedGraph[proj]? | none
+          if actual != es then
+            -- Column demand can insert a narrowing projection below the
+            -- factored expressions. Compare in the original input layout.
+            let some (.project cols _) := orientedGraph[proj+1+src]? | none
+            guard (cols.all fun | .col _ => true | _ => false)
+            guard (actual.map (Lineage.projection cols).substitute == es)
         return indices
+      let g' := layout.map (fun scp => Physical.remapGrouping scp.cols g) |>.getD g
+      let body ← if layout.isSome then emit [] (.aggregate g' child) else some c
       let scales := g.calls.zipIdx.filterMap fun (call,j) => do
         let .sum (.mul (.col col) (.lit (.scalar (.num k)))) := call.fn | none
-        guard (scaleSupported && call == {fn := call.fn})
+        guard (layout.isNone && scaleSupported && call == {fn := call.fn})
         let idx := i+1+child
         let scan := (prefixes.lookup idx).map Prod.fst |>.getD idx
         let .scan name ← orientedGraph[scan]? | none
@@ -834,10 +935,40 @@ private def finishExport (input decimals integers : List Code) (sources : Schema
         guard (integers.any fun r => r[1]? == some id && (r.drop 2).contains col)
         guard (Native.safeScale (storage.columns name col) k)
         return (j,g.calls.length)
-      let shared := Native.sharedTotals g.calls eligible.flatten ++ scales
-      return [0, rows, shared.length] ++ shared.flatMap (fun (a,b) => [a,b]) ++ c
+      -- Non-null facts refer to the input before scan remapping. Call indices
+      -- are unchanged by remapping, so transmit slots in the original order.
+      let totals := Native.sharedTotals g.calls eligible.flatten
+      let shared := Native.sharedDenominators g.calls (DAG.read nn (i+1+child)) totals ++
+        scales.map (fun (a,b) => (a,b,none))
+      -- The one-past-last call slot denotes a dependent group key. Keep
+      -- call rewrites separate so both layouts use original slot numbers.
+      let deps := if shared.isEmpty then dependentKeys g (DAG.read facts (i+1+child)).2.2.2 else []
+      if !deps.isEmpty then
+        return [0, rows, deps.length] ++ deps.flatMap (fun j => [g.calls.length,j,0]) ++ body
+      -- A small NDV alone cannot bound an array index. Require native scan
+      -- bounds for every key and reserve a separate slot for NULL.
+      let perfect : Option Code := do
+        guard (!asciiRanges.isEmpty)
+        let decision ← Physical.planPerfectHashAgg stats orientedGraph i
+        let ranges ← decision.groupCols.mapM fun col => do
+          let (scan,k) ← Physical.traceProbeColToScan orientedGraph (i+1+child) col
+          let .scan name ← orientedGraph[scan]? | none
+          let id ← name.toNat?
+          let [95,_,_,lo,hi] ← asciiRanges.find? (fun z => z[1]? == some id && z[2]? == some k) | none
+          guard (0 < lo && lo ≤ hi && hi < 128)
+          return (lo, Physical.bitsForRange (hi - lo + 1))
+        guard ((ranges.map Prod.snd).sum ≤ Physical.maxPerfectHashBits)
+        return [15, ranges.length] ++ ranges.flatMap (fun (lo,b) => [lo,b])
+      return [0, rows, shared.length] ++
+        shared.flatMap (fun (a,b,d) => [a,b,(d.map Nat.succ).getD 0]) ++ perfect.getD [] ++ body
     if let some (.join kind pred l r) := orientedGraph[i]? then
-      let op := Native.joinOperator hash kind pred
+      let op := match hash, kind, pred, DAG.read orientedWidths (i+1+l) with
+        | none, .inner, .gt a b, some width =>
+          if exprColsSat (· < width) a && exprColsSat (· ≥ width) b &&
+              !exprColsSat (fun _ => false) a && !exprColsSat (fun _ => false) b then
+            Native.Operator.NESTED_LOOP_JOIN
+          else Native.joinOperator hash kind pred
+        | _, _, _, _ => Native.joinOperator hash kind pred
       let rightSemiAnti :=
         hash.isSome && Physical.planRightBuildSemiAnti stats orientedGraph orientedPolicy i
       if rightSemiAnti then
@@ -887,6 +1018,8 @@ private def optimizeWith (disabled : List String) (wire : List Code)
   let (pkRecs,wire) := wire.partition (fun c => c.head? == some 98)
   let (nnRecs,wire) := wire.partition (fun c => c.head? == some 97)
   let (evidenceRecs,wire) := wire.partition (fun c => c.head? == some 96)
+  let (asciiRanges,wire) := wire.partition (fun c => c.head? == some 95)
+  let (layouts,wire) := wire.partition (fun c => c.head? == some 94)
   let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
   let (integers,wire) := wire.partition (fun c => c.head? == some 92)
   let (decimals,rest) := wire.partition (fun c => c.head? == some 91)
@@ -899,7 +1032,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
     let _ :: ts ← scans.lookup name | none
     ts.mapM parseType
   let projects := fun (name : String) => pushable.any fun record => record[1]? == name.toNat?
-  let graph := bindColumns graph sources projects
+  let graph := bindColumns graph sources projects layouts
   let (stats, storage) ← statistics scans metadata
   let o : Optimizer := {
     stats
@@ -919,9 +1052,9 @@ private def optimizeWith (disabled : List String) (wire : List Code)
     plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 4,
     streamAggregates := false }
   let baseEvidence := evidenceRecs.filterMap parseEvidenceRecord
-  if baseEvidence.isEmpty then
+  if baseEvidence.isEmpty && nnRecs.isEmpty && pkRecs.isEmpty && fkRecs.isEmpty then
     let r ← Optimizer.optimize o q
-    finishExport input decimals integers sources projects storage r
+    finishExport input decimals integers asciiRanges DAG.TableConstraints.none sources projects storage r
   else
     let nonNullList : List (String × List Nat) := nnRecs.filterMap fun
       | 97 :: id :: cols => some (toString id, cols)
@@ -954,7 +1087,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
       useExactCounts
     }
     let cr ← o.optimizeWithEvidence q ev
-    finishExport input decimals integers sources projects storage cr.result
+    finishExport input decimals integers asciiRanges ev.toTableConstraints sources projects storage cr.result
 
 -- With composition disabled both projections must survive export.
 private def pair : List Code := [[1,0,2,0,0,0,1], [1,0,2,0,1,0,0], [0,2,100,0,0]]

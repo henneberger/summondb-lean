@@ -61,15 +61,17 @@ theorem Grouping.simplifyCalls_sound (spec : Grouping) (t : Table) :
 
 /-! ## 2. Duplicate aggregate call reuse (`agg.reuse`) -/
 
-def Grouping.dedupCallsProj (spec : Grouping) : List Expr :=
-  let unique := spec.calls.eraseDups
+/-- Read a subset of the calls of an aggregate with identical grouping keys
+    and input. This also permits the consumer to reorder or repeat calls. -/
+def Grouping.callsProjection (spec : Grouping) (available : List AggCall) : List Expr :=
   (List.range spec.keys.length).map Expr.col ++
-    spec.calls.map fun c => Expr.col (spec.keys.length + unique.idxOf c)
+    spec.calls.map fun c => Expr.col (spec.keys.length + available.idxOf c)
 
-theorem Grouping.dedupCalls_sound (spec : Grouping) (t : Table) :
-    ({ spec with calls := spec.calls.eraseDups }.run t).map (project spec.dedupCallsProj) =
+theorem Grouping.callsProjection_sound (spec : Grouping) (available : List AggCall)
+    (covers : ∀ c ∈ spec.calls, c ∈ available) (t : Table) :
+    ({ spec with calls := available }.run t).map (project (spec.callsProjection available)) =
       spec.run t := by
-  unfold Grouping.run Grouping.dedupCallsProj
+  unfold Grouping.run Grouping.callsProjection
   dsimp only
   rw [List.map_flatMap]
   apply List.flatMap_congr
@@ -94,13 +96,21 @@ theorem Grouping.dedupCalls_sound (spec : Grouping) (t : Table) :
   · rw [List.map_map]
     apply List.map_congr_left
     intro c hc
-    have hcmem : c ∈ spec.calls.eraseDups := SetEq.mem_eraseDups.mpr hc
-    have hidx : spec.calls.eraseDups.idxOf c < spec.calls.eraseDups.length :=
+    have hcmem : c ∈ available := covers c hc
+    have hidx : available.idxOf c < available.length :=
       List.idxOf_lt_length_iff.mpr hcmem
     simp only [Function.comp_def, Expr.eval, Row.atCol, ← hklen,
       List.getElem?_append_right (Nat.le_add_right k.length _), Nat.add_sub_cancel_left]
     rw [List.getElem?_eq_getElem (by simpa using hidx)]
     simp [List.getElem_map, List.getElem_idxOf]
+
+def Grouping.dedupCallsProj (spec : Grouping) : List Expr :=
+  spec.callsProjection spec.calls.eraseDups
+
+theorem Grouping.dedupCalls_sound (spec : Grouping) (t : Table) :
+    ({ spec with calls := spec.calls.eraseDups }.run t).map (project spec.dedupCallsProj) =
+      spec.run t :=
+  spec.callsProjection_sound _ (fun _ hc => SetEq.mem_eraseDups.mpr hc) t
 
 /-! ## 3. Constant grouping key elimination (`agg.const-keys`) -/
 

@@ -33,6 +33,13 @@ def ResourceEstimate.rows (e : ResourceEstimate) := e.stats.rows
 def RowSizing.forStats (sz : RowSizing) (e : PlanStats) :=
   {sz with rowBytes := e.rowBytes.getD sz.rowBytes}
 
+/-- Compare hash footprints in the same units. Fall back to cardinalities
+    when only one side has width statistics. -/
+def RowSizing.buildSizes (sz : RowSizing) (l r : PlanStats) : Nat × Nat :=
+  match l.rowBytes, r.rowBytes with
+  | some a, some b => (l.rows * (sz.hashEntryBytes + a), r.rows * (sz.hashEntryBytes + b))
+  | _, _ => (l.rows, r.rows)
+
 /-- Distribution multiplier for network bytes moved by an exchange operator. -/
 def distributionMultiplier (sz : RowSizing) : Distribution → Nat
   | .single => 1

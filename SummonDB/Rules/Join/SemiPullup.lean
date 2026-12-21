@@ -1,3 +1,4 @@
+import SummonDB.Rules.Join.Elimination
 import SummonDB.Rewrite.Expansion
 import SummonDB.Rules.Predicate.Remap
 import SummonDB.Rules.Predicate.Unshift
@@ -819,5 +820,101 @@ def semiBelowInnerExpansion : Expansion where
               | none => rfl
       | _ => rfl
     | _ => rfl
+
+/-- A projection restoring a reordered join's layout may hide the side that a
+    semi/anti probe references. Substitute the projected columns and retain the
+    right input's suffix so the existing one-sided matcher can run unchanged. -/
+private def semiLayout (es : List Expr) (wl wr : Nat) :=
+  es ++ (identityExprs wr).map (exprShiftCols wl)
+
+private theorem semiLayout_eval (es : List Expr) (a b : Row)
+    (he : es.all (exprColsBelow a.length)) :
+    project (semiLayout es a.length b.length) (a ++ b) = project es a ++ b := by
+  unfold semiLayout project
+  rw [List.map_append, List.map_map]
+  congr 1
+  · exact List.map_congr_left fun e h => expr_eval_append_left a b e (List.all_eq_true.mp he e h)
+  · refine Eq.trans ?_ (project_identityExprs b)
+    exact List.map_congr_left fun e _ => expr_eval_shiftCols_append a b e
+
+private theorem semiLayout_join (es : List Expr) (wl wr : Nat) (q : Pred) (k : JoinKind)
+    (hk : k = .semi ∨ k = .anti) (A B : Table)
+    (ha : ∀ a ∈ A, a.length = wl) (hb : ∀ b ∈ B, b.length = wr)
+    (he : es.all (exprColsBelow wl)) :
+    (joinRows k (q.mapExpr (Expr.substCols (semiLayout es wl wr))) A B).map (project es) =
+    joinRows k q (A.map (project es)) B := by
+  have heq (a : Row) (h : a ∈ A) :
+      B.filter (fun b => test (q.mapExpr (Expr.substCols (semiLayout es wl wr))) (a ++ b)) =
+      B.filter (fun b => test q (project es a ++ b)) := by
+    apply List.filter_congr
+    intro b h'
+    rw [← ha a h, ← hb b h']
+    unfold test
+    rw [Pred.map_eval _ _ _ (Expr.subst_eval _ _), semiLayout_eval es a b (by rwa [ha a h])]
+  rcases hk with rfl | rfl <;> simp only [joinRows, limitRows, List.filter_map, Function.comp_def] <;>
+    congr 1 <;> apply List.filter_congr <;> intro a h <;> rw [heq a h]
+
+private def innerTarget : Node → Bool
+  | .join .inner .. => true
+  | _ => false
+
+private def exposeSemiInput : Expansion where
+  apply g n := match n with
+    | .join k q i j =>
+      if k == .semi || k == .anti then
+        match prior g i with
+        | .project es a =>
+          match widthAt g a, widthAt g j with
+          | some wl, some wr =>
+            if es.all (exprColsBelow wl) && hasEquiKey es.length q &&
+               innerTarget (prior g a) then
+              ⟨[.project es 0, .join k (q.mapExpr (Expr.substCols (semiLayout es wl wr))) a j], 0⟩
+            else .keep n
+          | _, _ => .keep n
+        | _ => .keep n
+      else .keep n
+    | _ => .keep n
+  sound db g n := by
+    cases n with
+    | join k q i j =>
+      dsimp only
+      split
+      · next hk =>
+        have hpr := (prior_exec db g i).symm
+        cases hi : prior g i with
+        | project es a =>
+          rw [hi] at hpr
+          dsimp only
+          cases hl : widthAt g a <;> cases hr : widthAt g j <;> try rfl
+          dsimp only
+          split
+          · next he =>
+            simp only [Bool.and_eq_true] at he
+            simp only [Replacement.result, List.cons_append, List.nil_append,
+              tables_cons, read_cons, Node.exec, hpr]
+            exact semiLayout_join es _ _ q k (by simpa using hk) _ _
+              (rowWidthProperty.correct db trivial g a _ hl)
+              (rowWidthProperty.correct db trivial g j _ hr) he.1.1
+          · rfl
+        | _ => rfl
+      · rfl
+    | _ => rfl
+
+private def projectedSemiRound : Pass where
+  name := "join.projected-semi-round"
+  run m :=
+    let e := (exposeSemiInput.toPass "").run m
+    if e == m then m else (semiBelowInnerExpansion.toPass "").run e
+  preserves db m := by
+    dsimp only
+    split
+    · rfl
+    · rw [(semiBelowInnerExpansion.toPass "").preserves, (exposeSemiInput.toPass "").preserves]
+
+/-- A first move can expose another semi or anti probe above the same projection. -/
+def projectedSemiPush : Pass where
+  name := "join.projected-semi-push"
+  run m := projectedSemiRound.run (projectedSemiRound.run m)
+  preserves db m := by rw [projectedSemiRound.preserves, projectedSemiRound.preserves]
 
 end SummonDB.DAG

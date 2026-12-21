@@ -1,3 +1,4 @@
+import SummonDB.Metadata.Iteration
 import SummonDB.Rules.Aggregate.UnionPushdown
 import SummonDB.Semantics.Laws.Projection
 import SummonDB.Metadata.Facts
@@ -29,7 +30,10 @@ def distinctToGroupRule : Expansion where
       match widthAt g i with
       | some w =>
         if w ≠ 0 ∧ widthAt g j = some w then
-          ⟨[.aggregate (distinctGroup w) 0, .union true i j], 0⟩
+          -- Decorrelation uses UNION DISTINCT of a domain with itself.
+          -- One scan suffices and avoids materializing a second consumer.
+          if i = j then .keep (.aggregate (distinctGroup w) i)
+          else ⟨[.aggregate (distinctGroup w) 0, .union true i j], 0⟩
         else .keep n
       | none => .keep n
     | _ => .keep n
@@ -42,11 +46,18 @@ def distinctToGroupRule : Expansion where
         · next w hw =>
           split
           · next h =>
-            apply distinctGroup_sound w (read (tables db g) i ++ read (tables db g) j) h.1
-            intro r hr
-            rcases List.mem_append.mp hr with hl | hr
-            · exact rowWidthProperty.correct db trivial g i w hw r hl
-            · exact rowWidthProperty.correct db trivial g j w h.2 r hr
+            split
+            · next hij =>
+              subst j
+              change (distinctGroup w).run (read (tables db g) i) =
+                (read (tables db g) i ++ read (tables db g) i).eraseDups
+              rw [eraseDups_append_self]
+              exact distinctGroup_sound w _ h.1 (rowWidthProperty.correct db trivial g i w hw)
+            · apply distinctGroup_sound w (read (tables db g) i ++ read (tables db g) j) h.1
+              intro r hr
+              rcases List.mem_append.mp hr with hl | hr
+              · exact rowWidthProperty.correct db trivial g i w hw r hl
+              · exact rowWidthProperty.correct db trivial g j w h.2 r hr
           · rfl
         · rfl
       · rfl

@@ -1,3 +1,4 @@
+import SummonDB.Factorization.LeftJoinHistogram
 import SummonDB.Rules.Aggregate.ArgmaxJoin
 import SummonDB.Rules.Aggregate.Subsumption
 import SummonDB.Rules.Aggregate.GlobalRollup
@@ -37,7 +38,7 @@ def aggregateCandidateRules : List Rule :=
       fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ extractAggregateFilterRule
   , .ofExpansion ⟨"agg.merge-stacked", "aggregate", cleanupPhases, 26,
       fun | .aggregate spec _ => spec.isGlobal | _ => false⟩ mergeStackedRule
-  , .ofExpansion ⟨"agg.distinct-to-groupby", "aggregate", [.explore], 28,
+  , .ofExpansion ⟨"agg.distinct-to-groupby", "aggregate", [.explore, .cleanup], 28,
       fun | .union false .. => true | _ => false⟩ distinctToGroupRule
   , .ofExpansion ⟨"agg.groupby-elim", "aggregate", cleanupPhases, 27,
       fun | .aggregate spec _ => spec.calls.isEmpty | _ => false⟩ groupElimRule
@@ -98,6 +99,13 @@ def aggregateFamily : List Rule :=
     , .ofExpansion ⟨"agg.argmax-join", "aggregate", [.explore], 45,
         fun | .join .inner .. => true | _ => false⟩
         argmaxJoinExpansion
-    , coarseSubsumptionRule ]
+    , .ofBagExpansion ⟨"agg.weighted-left-count", "aggregate", [.explore], 28,
+        fun | .aggregate spec _ => (Factorization.LeftJoinHistogram.matchInnerCountGrouping spec).isSome
+            | _ => false⟩
+        Factorization.LeftJoinHistogram.weightedCountExpansion
+    , reuseGroupedResultsRule
+    , coarseSubsumptionRule
+    , restrictAggDomainJoinRule
+    , restrictProjectedDomainRule ]
 
 end SummonDB.DAG

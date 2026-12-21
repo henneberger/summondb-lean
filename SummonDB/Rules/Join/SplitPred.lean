@@ -1,3 +1,5 @@
+import SummonDB.Rules.Predicate.OrFactor
+import SummonDB.Rules.Predicate.Implication
 import SummonDB.Rules.Join.Existence
 import SummonDB.Rules.Join.LeftToInner
 import SummonDB.Metadata.Lineage.Projection
@@ -338,9 +340,9 @@ private theorem widthAt_of_schema {sources : Schemas} {g : Graph} {a w : Nat}
     intro r hr
     exact Schema.accepts_length ((List.all_eq_true.mp (schemaProperty_correct hdb g a hs)) r hr)
 
-private def splitInnerJoinWithWidth (wl : Nat) (n : Node) (pred : Pred) (a b : Nat)
+def splitInnerJoinCore (wl : Nat) (n : Node) (pred : Pred) (a b : Nat)
     (absorb : Bool) : Replacement :=
-  let (leftCs, rightCs, bothCs) := partitionConjuncts wl (splitConjuncts pred)
+  let (leftCs, rightCs, bothCs) := partitionConjuncts wl (splitConjuncts pred.addTransitiveBounds)
   if leftCs.isEmpty && rightCs.isEmpty then
     if absorb then ⟨[.join .inner (conjoinPreds bothCs) a b], 0⟩ else .keep n
   else
@@ -356,26 +358,26 @@ private def splitInnerJoinWithWidth (wl : Nat) (n : Node) (pred : Pred) (a b : N
       ⟨[.join .inner q' (a + 1) 0,
         .filter (conjoinPreds (rightCs.map (existPredShiftDown wl))) b], 0⟩
 
-private theorem splitInnerJoinWithWidth_sound (db : DB) (g : Graph) (wl : Nat) (n : Node)
+theorem splitInnerJoinCore_sound (db : DB) (g : Graph) (wl : Nat) (n : Node)
     (pred : Pred) (a b : Nat) (absorb : Bool)
     (hwidth : ∀ r ∈ read (tables db g) a, r.length = wl)
     (hkeep : n.exec db (read (tables db g)) =
       joinRows .inner pred (read (tables db g) a) (read (tables db g) b) none) :
-    (splitInnerJoinWithWidth wl n pred a b absorb).result db g = n.exec db (read (tables db g)) := by
-  unfold splitInnerJoinWithWidth
+    (splitInnerJoinCore wl n pred a b absorb).result db g = n.exec db (read (tables db g)) := by
+  unfold splitInnerJoinCore
   dsimp only
-  set p := partitionConjuncts wl (splitConjuncts pred) with hp_def
+  set p := partitionConjuncts wl (splitConjuncts pred.addTransitiveBounds) with hp_def
   have hL : predColsBelow wl (conjoinPreds p.1) = true :=
-    predColsBelow_conjoinPreds' wl p.1 (partitionConjuncts_left wl (splitConjuncts pred))
+    predColsBelow_conjoinPreds' wl p.1 (partitionConjuncts_left wl (splitConjuncts pred.addTransitiveBounds))
   have hR : existPredColsFrom wl (conjoinPreds p.2.1) = true :=
-    existPredColsFrom_conjoinPreds wl p.2.1 (partitionConjuncts_right wl (splitConjuncts pred))
+    existPredColsFrom_conjoinPreds wl p.2.1 (partitionConjuncts_right wl (splitConjuncts pred.addTransitiveBounds))
   have htest : ∀ x : Row,
       test pred x =
         (test (conjoinPreds p.1) x && test (conjoinPreds p.2.1) x &&
           test (conjoinPreds p.2.2) x) := by
     intro x
     rw [test_conjoinPreds, test_conjoinPreds, test_conjoinPreds,
-      partitionConjuncts_all wl (splitConjuncts pred) x, test_splitConjuncts]
+      partitionConjuncts_all wl (splitConjuncts pred.addTransitiveBounds) x, test_splitConjuncts, Pred.addTransitiveBounds_test]
   split
   · next hempty =>
     cases absorb with
@@ -439,6 +441,62 @@ private theorem splitInnerJoinWithWidth_sound (db : DB) (g : Graph) (wl : Nat) (
           change (test (conjoinPreds p.2.1) x && test (conjoinPreds p.2.2) x) =
             (true && test (conjoinPreds p.2.1) x && test (conjoinPreds p.2.2) x)
           simp)
+
+/-- Keep correlated branches together on each side of a mixed OR. The
+    single-column factors and bounds are handled by pred.or-factor. -/
+private def branchConditions (keep : Pred → Bool) (d : Pred) : List Pred :=
+  let factored := (d.localCondition keep).factorFilter
+  (splitConjuncts factored).filter fun q => match q with
+    | .or .. => keep q && (singleColOfPred q).isNone
+    | _ => false
+
+private theorem branchConditions_sound {keep : Pred → Bool} {d q : Pred} {r : Row}
+    (hd : test d r = true) (hq : q ∈ branchConditions keep d) : test q r = true := by
+  have h := Pred.localCondition_sound keep r d hd
+  rw [← Pred.factorFilter_sound] at h
+  exact test_of_mem_splitConjuncts h (List.mem_filter.mp hq).1
+
+private def addBranchConditions (wl : Nat) (p : Pred) : Pred :=
+  let cs := (splitConjuncts p).filter fun d => match d with
+    | .or .. => !predColsBelow wl d && !existPredColsFrom wl d
+    | _ => false
+  let qs := cs.flatMap fun d =>
+    branchConditions (predColsBelow wl) d ++ branchConditions (existPredColsFrom wl) d
+  if qs.isEmpty then p else .and p (conjoinPreds qs)
+
+private theorem addBranchConditions_test (wl : Nat) (p : Pred) (r : Row) :
+    test (addBranchConditions wl p) r = test p r := by
+  unfold addBranchConditions
+  dsimp only
+  split
+  · rfl
+  rw [test_and, test_conjoinPreds]
+  cases hp : test p r
+  · rfl
+  rw [Bool.true_and, List.all_eq_true]
+  intro q hq
+  obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp hq
+  have htest := test_of_mem_splitConjuncts hp (List.mem_filter.mp hd).1
+  rcases List.mem_append.mp h with h | h
+  · exact branchConditions_sound htest h
+  · exact branchConditions_sound htest h
+
+/-- Apply redundant branch filters once, after join order is fixed. The
+    iterative logical pass uses only the core split so the unchanged mixed
+    residual does not create another copy of the filters on each iteration. -/
+def splitInnerJoinWithWidth (wl : Nat) (n : Node) (pred : Pred) (a b : Nat)
+    (absorb : Bool) : Replacement :=
+  splitInnerJoinCore wl n (addBranchConditions wl pred) a b absorb
+
+theorem splitInnerJoinWithWidth_sound (db : DB) (g : Graph) (wl : Nat) (n : Node)
+    (pred : Pred) (a b : Nat) (absorb : Bool)
+    (hwidth : ∀ r ∈ read (tables db g) a, r.length = wl)
+    (hkeep : n.exec db (read (tables db g)) =
+      joinRows .inner pred (read (tables db g) a) (read (tables db g) b) none) :
+    (splitInnerJoinWithWidth wl n pred a b absorb).result db g = n.exec db (read (tables db g)) := by
+  apply splitInnerJoinCore_sound _ _ _ _ _ _ _ _ hwidth
+  rw [hkeep]
+  exact joinRows_inner_congr_pred fun x => (addBranchConditions_test wl pred x).symm
 
 private structure TypedExpansion (sources : Schemas) where
   apply : Graph → Node → Replacement
@@ -573,7 +631,7 @@ private def deepFilterPushExpansion (sources : Schemas) : TypedExpansion sources
   apply g n := match n with
     | .join .inner q a b =>
       match schemaWidth sources g a with
-      | some wl => splitInnerJoinWithWidth wl n q a b false
+      | some wl => splitInnerJoinCore wl n q a b false
       | none => .keep n
     | .calc p es i =>
       if p != .const true && shouldSplitCalcChild (prior g i) then
@@ -599,13 +657,13 @@ private def deepFilterPushExpansion (sources : Schemas) : TypedExpansion sources
           ⟨[.correlate .anti q f 0 (b + 1), .filter p a], 0⟩
         | .join .inner q a b =>
           match schemaWidth sources g a with
-          | some wl => splitInnerJoinWithWidth wl n (.and p q) a b true
+          | some wl => splitInnerJoinCore wl n (.and p q) a b true
           | none => .keep n
         | .join (.left rw) q a b =>
           match schemaWidth sources g a with
           | some wl =>
             if predNullRejectsRight wl p then
-              splitInnerJoinWithWidth wl n (.and p q) a b true
+              splitInnerJoinCore wl n (.and p q) a b true
             else
               let (leftOnly, rest) := (splitConjuncts p).partition (predColsBelow wl)
               if leftOnly.isEmpty then .keep n
@@ -638,7 +696,7 @@ private def deepFilterPushExpansion (sources : Schemas) : TypedExpansion sources
         cases hw : schemaWidth sources g a with
         | none => rfl
         | some wl =>
-          exact splitInnerJoinWithWidth_sound db g wl (.join .inner q a b) q a b false
+          exact splitInnerJoinCore_sound db g wl (.join .inner q a b) q a b false
             (widthAt_of_schema hw hdb) rfl
       | _ => rfl
     | «calc» p es i =>
@@ -704,7 +762,7 @@ private def deepFilterPushExpansion (sources : Schemas) : TypedExpansion sources
             cases hw : schemaWidth sources g a with
             | none => rfl
             | some wl =>
-              apply splitInnerJoinWithWidth_sound db g wl (.filter p i) (.and p q) a b true
+              apply splitInnerJoinCore_sound db g wl (.filter p i) (.and p q) a b true
                 (widthAt_of_schema hw hdb)
               change (read (tables db g) i).filter (test p) =
                 joinRows .inner (.and p q) (read (tables db g) a) (read (tables db g) b) none
@@ -719,7 +777,7 @@ private def deepFilterPushExpansion (sources : Schemas) : TypedExpansion sources
               have hwidth := widthAt_of_schema hw hdb
               split
               · next hrej =>
-                apply splitInnerJoinWithWidth_sound db g wl (.filter p i) (.and p q) a b true hwidth
+                apply splitInnerJoinCore_sound db g wl (.filter p i) (.and p q) a b true hwidth
                 change (read (tables db g) i).filter (test p) =
                   joinRows .inner (.and p q) (read (tables db g) a) (read (tables db g) b) none
                 rw [hnode]

@@ -4,6 +4,7 @@ import SummonDB.Rules.Sort.Eliminate
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Sort.Limit
 import SummonDB.Rules.Sort.Order
+import SummonDB.Rules.Sort.TopKJoinPush
 
 namespace SummonDB.DAG
 
@@ -52,6 +53,12 @@ def sortCandidateRules : List Rule :=
       fun | .sort [] _ (some _) _ => true | _ => false⟩ limitThroughProjectRule
   , .ofExpansion ⟨"sort.topn-left-join-push", "sort", [.explore], 27,
       fun | .sort (_ :: _) 0 (some _) _ => true | _ => false⟩ topNLeftJoinPushRule
+  -- Keep the original join available when the extra eligibility probe costs more.
+  , .ofTypedBagPass ⟨"sort.topk-semi-eligibility", "sort", [.explore], 28,
+      fun | .sort (_ :: _) _ (some _) _ => true | _ => false⟩ fun sources =>
+        { name := "sort.topk-semi-eligibility"
+          run := Rules.Sort.TopKJoinPush.topKSemiEligibility sources
+          preserves := Rules.Sort.TopKJoinPush.topKSemiEligibility_refines_bag sources }
   , .ofExpansion ⟨"sort.split-span-union", "sort", [.explore], 29,
       fun | .sort (_ :: _) 0 none _ => true | _ => false⟩ Spans.splitSpanUnion ]
 

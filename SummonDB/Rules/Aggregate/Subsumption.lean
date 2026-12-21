@@ -1,3 +1,6 @@
+import SummonDB.Metadata.Properties.Keys
+import SummonDB.Factorization.SumRollupRule
+import SummonDB.Rules.Aggregate.Simplify
 import SummonDB.DAG.BagReplacement
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Aggregate.Partial
@@ -916,6 +919,221 @@ private theorem findCoarseSource_spec (g : Graph) (grp2 : Grouping) (i : Nat) :
     | _ =>
       simp only [findCoarseSource] at h
       exact step_rest h
+
+/-- A prior aggregate on the same input can serve this consumer directly.
+    Compare complete calls, including distinctness, filters and ordering.
+    This avoids a rollup (including SUM over SUM) for identical grouping. -/
+private def coversGrouping (g : Graph) (wanted : Grouping) (i off : Nat) : Bool :=
+  match prior g off with
+  | .aggregate prev j =>
+    wanted.keys == prev.keys && wanted.sets == prev.sets &&
+      wanted.calls.all (prev.calls.contains ·) && sameSubdag 16 g j i
+  | _ => false
+
+private def reuseGroupedResults : Expansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match (List.range g.length).find? (coversGrouping g spec i) with
+      | some off =>
+        match prior g off with
+        | .aggregate prev _ =>
+          if spec == prev then .bypass off
+          else .keep (.project (spec.callsProjection prev.calls) off)
+        | _ => .keep n
+      | none => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next spec i =>
+      split
+      · next off h =>
+        have hc := List.find?_some h
+        split
+        · next prev j hprev =>
+          simp only [coversGrouping, hprev, Bool.and_eq_true, beq_iff_eq,
+            List.all_eq_true, List.contains_iff_mem] at hc
+          obtain ⟨⟨⟨hk,hs⟩,hsub⟩,he⟩ := hc
+          have hout : read (tables db g) off = prev.run (read (tables db g) i) := by
+            rw [← prior_exec db g off, hprev]
+            exact congrArg prev.run (sameSubdag_sound db g 16 j i he)
+          split
+          · next hEq =>
+            rw [eq_of_beq hEq]
+            exact hout
+          · change (read (tables db g) off).map _ = spec.run _
+            rw [hout]
+            have hprev' : prev = { spec with calls := prev.calls } := by
+              cases prev; cases spec; simp_all
+            exact (congrArg (fun s : Grouping =>
+              (s.run (read (tables db g) i)).map (project (spec.callsProjection prev.calls)))
+              hprev').trans (spec.callsProjection_sound _ hsub _)
+        · rfl
+      · rfl
+    · rfl
+
+private theorem joinKey_test {w k : Nat} {a : Row} (hw : a.length = w) (hk : k < w) (b : Row) :
+    test (.eq (.col k) (.col w)) (a ++ b) = true ↔
+      Row.atCol a k ≠ .null ∧ Row.atCol a k = Row.atCol b 0 := by
+  subst w
+  have ht := Pred.eq_spec (a ++ b) (.col k) (.col a.length)
+  simp only [Expr.eval, Row.atCol, List.getElem?_append_left hk,
+    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at ht
+  rw [← show (Pred.eq (.col k) (.col a.length)).eval (a ++ b) = some true ↔
+    Row.atCol a k ≠ .null ∧ Row.atCol a k = Row.atCol b 0 from ht]
+  unfold test
+  cases (Pred.eq (.col k) (.col a.length)).eval (a ++ b) <;> simp [Truth.accept]
+
+/-- The semi join checks existence of the same key later consumed by the
+    inner join. A strict key makes the qualifying row unique, so filtering
+    the grouped input directly preserves even the original output order. -/
+private theorem joinFilteredKey (L R : Table) (q : Pred) (w k : Nat)
+    (hw : ∀ a ∈ L, a.length = w) (hk : k < w) (hu : StrictKey R [0]) :
+    let p := Pred.eq (.col k) (.col w)
+    joinRows .inner p L (R.filter (test q)) =
+      joinRows .inner p (joinRows .semi p L ((R.filter (test q)).map (project [.col 0]))) R := by
+  intro p
+  let selected := R.filter (test q)
+  let keep := fun a : Row => !((selected.map (project [.col 0])).filter
+    (fun b => test p (a ++ b))).isEmpty
+  have hkeep (a : Row) (ha : a ∈ L) (b : Row) (hb : b ∈ R)
+      (ht : test p (a ++ b) = true) : keep a = test q b := by
+    have he := (joinKey_test (hw a ha) hk b).mp ht
+    apply Bool.eq_iff_iff.mpr
+    simp only [keep, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    constructor
+    · intro h
+      obtain ⟨y,hy⟩ := List.exists_mem_of_ne_nil _ h
+      obtain ⟨hm,hpm⟩ := List.mem_filter.mp hy
+      obtain ⟨z,hz,rfl⟩ := List.mem_map.mp hm
+      have hkey := ((joinKey_test (hw a ha) hk _).mp hpm).2
+      have heq : b = z := hu.determines hb (List.mem_filter.mp hz).1 (by
+        simp only [List.map_cons,List.map_nil]
+        rw [← he.2,hkey]
+        rfl)
+      exact heq.symm ▸ (List.mem_filter.mp hz).2
+    · intro h
+      have hm : project [.col 0] b ∈ selected.map (project [.col 0]) :=
+        List.mem_map.mpr ⟨b,List.mem_filter.mpr ⟨hb,h⟩,rfl⟩
+      exact List.ne_nil_of_mem (List.mem_filter.mpr ⟨hm,(joinKey_test (hw a ha) hk _).mpr he⟩)
+  simp only [joinRows, limitRows, List.filter_flatMap]
+  change L.flatMap _ = (L.filter keep).flatMap _
+  simp only [List.filter_map,Function.comp_def]
+  induction L with
+  | nil => rfl
+  | cons a ls ih =>
+    have hi := ih (fun x hx => hw x (by simp [hx])) (fun x hx => hkeep x (by simp [hx]))
+    rw [List.flatMap_cons, List.filter_cons, hi]
+    cases hka : keep a with
+    | false =>
+      have he : (R.filter (test q)).filter (fun b => test p (a ++ b)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro b hb ht
+        have ha := hkeep a (by simp) b (List.mem_filter.mp hb).1 ht
+        rw [hka, (List.mem_filter.mp hb).2] at ha
+        contradiction
+      simp [he]
+    | true =>
+      have he : (R.filter (test q)).filter (fun b => test p (a ++ b)) =
+          R.filter (fun b => test p (a ++ b)) := by
+        rw [List.filter_filter]
+        apply List.filter_congr
+        intro b hb
+        cases ht : test p (a ++ b) with
+        | false => simp
+        | true => simp [← hkeep a (by simp) b hb ht,hka]
+      simp [he,List.flatMap_cons]
+
+private def eligibilityInput (g : Graph) (i : Nat) : Option (Pred × Nat) :=
+  match prior g i with
+  | .calc q [.col 0] a => some (q,a)
+  | .project [.col 0] j =>
+    match prior g j with
+    | .filter q a => some (q,a)
+    | _ => none
+  | _ => none
+
+private theorem eligibilityInput_sound (db : DB) (g : Graph) {i a : Nat} {q : Pred}
+    (h : eligibilityInput g i = some (q,a)) :
+    read (tables db g) i = ((read (tables db g) a).filter (test q)).map (project [.col 0]) := by
+  rw [← prior_exec db g i]
+  unfold eligibilityInput at h
+  split at h
+  · next q' a' he =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rw [he,h.1,h.2]; rfl
+  · next j he =>
+    split at h
+    · next q' a' hj =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rw [he, h.1.symm, h.2.symm]
+      change (read (tables db g) j).map _ = _
+      rw [← prior_exec db g j,hj]; rfl
+    · contradiction
+  · contradiction
+
+private def consumeFilteredGroup : Expansion where
+  apply g n := match n with
+    | .join .inner (.eq (.col k) (.col w)) i r =>
+      match prior g i with
+      | .join .semi p l j =>
+        match eligibilityInput g j with
+        | some (q,a) =>
+          if k < w ∧ p = .eq (.col k) (.col w) ∧
+             read (tabulate rowWidthProperty.derive g) l = some w ∧
+             [0] ∈ read (tabulate (keysProperty .none).derive g) r ∧ sameSubdag 16 g a r then
+            ⟨[.join .inner p (l+1) 0,.filter q r],0⟩
+          else .keep n
+        | none => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next k w i r =>
+      split
+      · next p l j hi =>
+        split
+        · next q a hj =>
+          split
+          · next h =>
+            obtain ⟨hk,rfl,hw,hu,he⟩ := h
+            have hl := rowWidthProperty.correct db trivial g l w hw
+            have hr := (keysProperty .none).correct db (TableConstraints.holds_none db) g r [0] hu
+            have heq := eligibilityInput_sound db g hj
+            rw [sameSubdag_sound db g 16 a r he] at heq
+            simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+              Node.exec, read_cons, ← prior_exec db g i, hi, heq]
+            exact joinFilteredKey _ _ q w k hl hk hr
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+
+
+/-- After semi-join placement, offer a rollup and reuse together. A standalone
+    rollup can look expensive until its child aggregate is shared with the
+    eligibility branch. Keep the original direct reuse alternative as well. -/
+def reuseGroupedResultsRule : Rule where
+  toRuleDescriptor := ⟨"agg.reuse-grouped", "aggregate", [.explore], 34,
+    fun | .aggregate .. => true | _ => false⟩
+  generate p :=
+    let reuse := reuseGroupedResults.toPass "agg.reuse-grouped"
+    let consume := consumeFilteredGroup.toPass "agg.consume-filtered-group"
+    let finish := fun (a : Alternative p) =>
+      match Alternative.fromPass a.output consume with
+      | some b => [a, a.thenDo b]
+      | none => [a]
+    let direct := (Alternative.fromPass p reuse).toList.flatMap finish
+    let hasSemi := p.dag.graph.any fun | .join .semi .. => true | _ => false
+    let direct := if hasSemi then direct ++ (Alternative.fromPass p consume).toList else direct
+    let eligible := p.dag.graph.filter Factorization.SumRollupRule.equijoinSumRollupAccepts
+    if eligible.length < 2 then direct else
+    let rolled := Factorization.SumRollupRule.equijoinSumRollupExpansion.toPass
+      "factor.equijoin-sum-rollup"
+    match Alternative.fromPass p rolled with
+    | none => direct
+    | some a =>
+      let shared := ((Alternative.fromPass a.output reuse).map a.thenDo).toList
+      direct ++ shared.flatMap finish
 
 /-- Attempt to subsume a grouped aggregate node `n` by rolling up an existing finer
 grouped aggregate in `g` over the same or `sameSubdag`-equivalent input relation. -/

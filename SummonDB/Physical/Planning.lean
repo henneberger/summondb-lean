@@ -1,3 +1,7 @@
+import SummonDB.Metadata.Cardinality
+import SummonDB.Physical.Join.OrientInner
+import SummonDB.Physical.Access.ScanColumns
+import SummonDB.Physical.CTE.Schedule
 import SummonDB.Physical.Policy
 import SummonDB.Physical.Access.IndexScan
 import SummonDB.Physical.Aggregate.Streaming
@@ -134,44 +138,120 @@ theorem policyPath_complete (eligible : List (Nat × Nat)) (cap : Option Nat)
       choices.Sublist eligible := by
   simp [policyPath_iff]
 
-def hashCharge (w : Weights) (sz : Cost.RowSizing) (kind : JoinKind)
-    (p : Pred) (i j width : Nat) (get : Nat → Cost.ResourceEstimate) (e : Cost.ResourceEstimate) :=
-  let v := equiJoinResources w (sz.forStats (get j).stats) kind (get i).rows (get j).rows p
-    (.hashIndex (extractEquiSpec width p)) e.rows
-  Cost.accountWidths sz (Cost.ResourceEstimate.stats ∘ get) e.stats (.join kind p i j) v
+/-- Column and literal references bind existing vectors. Only operators
+    above those leaves need scalar evaluation. -/
+private def scalarOps : Expr → Nat
+  | .col _ | .lit _ => 0
+  | .abs a => 1 + scalarOps a
+  | .add a b | .mul a b | .call _ a b => 1 + scalarOps a + scalarOps b
 
-private def charge (w : Weights) (sz : Cost.RowSizing) (policy : Policy) : Cost.Charge :=
+private def predicateOps : Pred → Nat
+  | .const _ | .unknown => 0
+  | .isNull a => 1 + scalarOps a
+  | .notDistinct a b | .gt a b | .eq a b => 1 + scalarOps a + scalarOps b
+  | .and a b | .or a b => 1 + predicateOps a + predicateOps b
+  | .neg a => 1 + predicateOps a
+
+/-- Price the orientation used at export. Residual predicates run on key
+    matches, before the final join predicate reduces the result. -/
+def hashCharge (s : Stats) (w : Weights) (sz : Cost.RowSizing) (kind : JoinKind)
+    (p : Pred) (i j width : Nat) (get : Nat → Cost.ResourceEstimate) (e : Cost.ResourceEstimate) :=
+  let inputs := Cost.ResourceEstimate.stats ∘ get
+  let spec := extractEquiSpec width p
+  let l := inputs i
+  let r := inputs j
+  let flip := match kind with
+    | .inner =>
+      let (a,b) := effectiveSideRows s width p l r
+      decide (smallerBuild {l with rows := a} {r with rows := b})
+    | .semi | .anti => decide (smallerBuild l r)
+    | _ => false
+  let (probe, build) := if flip then (r,l) else (l,r)
+  let residual := predicateOps spec.residual
+  let hits := if residual == 0 then 0 else
+    match s.refine with
+    | some refine =>
+      (refine inputs (.join .inner spec.keysPred i j) (max l.rows r.rows)).rows
+    | none => max l.rows r.rows
+  let v := Cost.hashJoinResourcesForHits w (sz.forStats build) probe.rows build.rows
+    e.rows spec.keys.length residual (min hits (l.rows * r.rows))
+  Cost.accountWidths sz inputs e.stats (.join kind p i j) v
+
+private def logicalCharge (s : Stats) (w : Weights) (sz : Cost.RowSizing)
+    (bounds : Array CardBound) : Cost.Charge :=
   fun offset n get e =>
+    let inputs := Cost.ResourceEstimate.stats ∘ get
+    let localCost := Cost.Node.localResources s w (sz.operatorSize inputs e.stats n)
+      (PlanStats.rows ∘ inputs) e.rows n
+    let account := Cost.accountWidths sz inputs e.stats n
+    match n with
+    | .project es _ =>
+      if es.all isPureColExpr then { work := 1 } else
+        let work := e.rows * (w.emitRow + (es.map scalarOps).sum * w.scalar)
+        account {localCost with work, latency := work}
+    | .calc p es i =>
+      let work := (get i).rows * p.work * w.scalar + e.rows * (es.map scalarOps).sum * w.scalar
+      account {localCost with work, latency := work}
+    | .join kind p i j =>
+      -- A selectivity estimate can round a large relation down to one.
+      -- Only structural bounds justify pricing the RHS as a scalar.
+      if (get j).rows == 1 && (kind == .inner || kind == .semi || kind == .anti) &&
+          bounds[offset + 1 + j]?.any (·.atMostOne) then
+        let work := (get i).rows * predicateOps p * w.scalar + e.rows * w.emitRow
+        account {localCost with work, latency := localCost.startup + work}
+      else account localCost
+    | _ => account localCost
+
+private def charge (s : Stats) (w : Weights) (sz : Cost.RowSizing) (policy : Policy)
+    (bounds : Array CardBound) : Cost.Charge :=
+  fun offset n get e =>
+    let inputs := Cost.ResourceEstimate.stats ∘ get
+    let account := Cost.accountWidths sz inputs e.stats n
     match policy.decisionAt offset, n with
     | some (.hashJoin width), .join kind p i j =>
-      hashCharge w sz kind p i j width get e
+      hashCharge s w sz kind p i j width get e
     | some .indexFilter, .filter p i =>
       accessResources w (sz.forStats e.stats).rowBytes sz.pageBytes (get i).rows e.rows p
         (.pointLookup (extractPointLookup p))
     | some .streamAgg, .aggregate _ i =>
-      Cost.accountWidths sz (Cost.ResourceEstimate.stats ∘ get) e.stats n
-        (aggResources w (sz.forStats e.stats).rowBytes sz.hashEntryBytes (get i).rows e.rows .streamAgg)
-    | _, _ => e.resources
+      account (aggResources w (sz.forStats e.stats).rowBytes sz.hashEntryBytes (get i).rows e.rows .streamAgg)
+    | _, _ => logicalCharge s w sz bounds offset n get e
+
+private def executionResources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot)
+    (entries : List Cost.ResourceEstimate) (cost : Array CardBound → Cost.Charge) : Cost.ResourceVector :=
+  let es := entries.toArray
+  let widths := retainedRowBytes s m (fun i => es[i]!.stats)
+  let narrowed := es.mapIdx fun i e => {e with stats := {e.stats with rowBytes := widths[i]!}}
+  scheduledResources w sz m narrowed (cost (cardBounds .none m.graph).toArray)
 
 def resources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :
     Policy → Cost.ResourceVector :=
-  let account := Cost.chargePlan s w sz m.graph
-  fun policy => account (charge w sz policy)
+  fun policy => executionResources s w sz m (tabulate (Cost.Node.resourceEstimate s w sz) m.graph)
+    (charge s w sz policy)
+
+/-- Baseline with the same retained layouts and sharing schedule as all
+    physical alternatives, and no optional implementation decisions. -/
+def baselineResources (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :=
+  executionResources s w sz m (tabulate (Cost.Node.resourceEstimate s w sz) m.graph)
+    (logicalCharge s w sz)
 
 theorem resources_default (s : Stats) (w : Weights) (sz : Cost.RowSizing) (m : MultiRoot) :
-    resources s w sz m default = Cost.dagAllResources s w sz m.graph :=
-  Cost.chargePlan_default s w sz m.graph
+    resources s w sz m default = baselineResources s w sz m := by
+  have h : charge s w sz default = logicalCharge s w sz := by
+    funext bounds offset n get e
+    cases n <;> rfl
+  rw [resources, h, baselineResources]
 
 namespace Estimates
 
 variable {s : Stats} {w : Weights} {sz : Cost.RowSizing}
 
 def resources (e : Estimates s w sz m) (policy : Policy) : Cost.ResourceVector :=
-  Cost.chargeCached s w sz m.graph e.entries e.correct (charge w sz policy)
+  executionResources s w sz m e.entries (charge s w sz policy)
 
 theorem resources_eq (e : Estimates s w sz m) (policy : Policy) :
     e.resources policy = Physical.resources s w sz m policy := by
-  rw [resources, Cost.chargeCached, e.correct]
+  rw [resources, e.correct]
   rfl
 
 end Estimates

@@ -26,6 +26,18 @@ def sharedTotals (calls : List AggCall) (decimal : List Nat) : List (Nat × Nat)
     let j := calls.findIdx? (· == {fn := .sum (.col k)})
     return (i,j.getD i)
 
+/-- Decimal AVG denominator in the original aggregate call layout. A missing
+    slot keeps COUNT(argument). Only unconditional non-null AVG inputs may
+    share an unfiltered COUNT(*) or the first such AVG's count slot. -/
+def sharedDenominators (calls : List AggCall) (nonNull : List Nat)
+    (totals : List (Nat × Nat)) : List (Nat × Nat × Option Nat) :=
+  let nonNullAvg := fun (i : Nat) => match calls[i]? with
+    | some {fn := .avg (.col k), ..} => nonNull.contains k
+    | _ => false
+  let slot := (calls.findIdx? (· == {fn := .count})).orElse fun _ =>
+    (totals.find? fun (i,_) => nonNullAvg i).map Prod.fst
+  totals.map fun (i,j) => (i, j, if nonNullAvg i then slot else none)
+
 theorem splitAvg_sound (e : Expr) (xs : Table)
     (numeric : (present e xs).length = (numbers e xs).length) :
     (do let s ← (Aggregate.sum e).eval xs

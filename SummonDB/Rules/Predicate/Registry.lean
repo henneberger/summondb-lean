@@ -1,3 +1,4 @@
+import SummonDB.Rules.Materialization.Share
 import SummonDB.Rules.Predicate.Sealed
 import SummonDB.Rules.Predicate.Partition
 import SummonDB.Rules.Predicate.Having
@@ -49,13 +50,51 @@ def scalarWave08Rules : List Rule :=
      fun | .filter .. => true | _ => false⟩ filterThroughCalc.expand] ++
   projectionRules
 
+/-- Expose a repeated conjunct before sharing, retaining the residual on its
+    own branch. Both rewrites must survive together in the search beam. -/
+private def splitSharedFilter (common : Pred) : Expansion where
+  apply _ n := match n with
+    | .filter (.and p q) i =>
+      if q == common then ⟨[.filter p 0, .filter q i], 0⟩
+      else if p == common then ⟨[.filter q 0, .filter p i], 0⟩
+      else .keep n
+    | _ => .keep n
+  sound := by
+    intro db g n
+    cases n with
+    | filter p i =>
+      cases p with
+      | and a b =>
+        dsimp only
+        split_ifs
+        all_goals first | rfl | simp only [Replacement.result, List.cons_append,
+          List.nil_append, tables_cons, read, List.getElem?_cons_zero, Option.getD_some, Node.exec, List.filter_filter]
+        all_goals apply List.filter_congr; intro r _; simp [Bool.and_comm]
+      | _ => rfl
+    | _ => rfl
+
+private def sharedFilterRule : Rule where
+  toRuleDescriptor := ⟨"pred.share-conjunct", "predicate", [.cleanup], 48,
+    fun | .filter (.and ..) _ => true | _ => false⟩
+  generate p :=
+    let common := p.dag.graph.filterMap fun
+      | .filter q _ => some q
+      | _ => none
+    common.eraseDups.filterMap fun q => do
+      guard (p.dag.graph.any fun
+        | .filter (.and a b) _ => a == q || b == q
+        | _ => false)
+      let a ← Alternative.fromPass p ((splitSharedFilter q).toPass "split-conjunct")
+      let b ← Alternative.fromPass a.output share
+      return a.thenDo b
+
 def predicateFamily : List Rule :=
   normalizationRules ++
     filterRules ++
     explorationRules ++
     scalarWave08Rules ++
     membershipRules ++
-    [sealValuesRule,
+    [sealValuesRule, sharedFilterRule,
      .ofExpansion ⟨"pred.or-factor", "predicate", [.normalize], 15,
        fun | .filter .. | .join .inner .. => true | _ => false⟩ orFactorExpansion]
 

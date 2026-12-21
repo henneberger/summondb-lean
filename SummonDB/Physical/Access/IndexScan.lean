@@ -407,7 +407,7 @@ def accessResources (w : Weights) (rowBytes pageBytes : Nat) (inputRows outRows 
       latency := work + rnd }
 
 def estimateAccessCost (w : Weights) (inputRows outRows : Nat) (p : Pred) (path : AccessPath)
-    (prices : Cost.ResourceWeights := .legacy) (rowBytes : Nat := 64) (pageBytes : Nat := 4096) : Nat :=
+    (prices : Cost.ResourceWeights := .execution) (rowBytes : Nat := 64) (pageBytes : Nat := 4096) : Nat :=
   prices.price (accessResources w rowBytes pageBytes inputRows outRows p path)
 
 /-- Cost-based access-path selector with verified fallback to `fullScan`. -/

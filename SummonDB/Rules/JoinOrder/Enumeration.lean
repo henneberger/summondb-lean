@@ -94,13 +94,16 @@ private theorem nested_join_result (db : DB) (g : Graph) (k1 k2 : JoinKind) (p q
 /-- Unconditional exact reordering of nested `semi`/`anti` joins:
 `(A ⋉_p B) ⋉_q C → (A ⋉_q C) ⋉_p B`,
 `(A ▷_p B) ▷_q C → (A ▷_q C) ▷_p B`,
-`(A ⋉_p B) ▷_q C → (A ▷_q C) ⋉_p B`. -/
+`(A ⋉_p B) ▷_q C → (A ▷_q C) ⋉_p B`, and its inverse. Both operators
+return only columns of A, so the predicates retain their original numbering. -/
 def semiAntiReorderExpansion : Expansion where
   apply g n := match n with
     | .join .semi q lIdx cIdx =>
       match prior g lIdx with
       | .join .semi p aIdx bIdx =>
         ⟨[.join .semi p 0 (bIdx + 1), .join .semi q aIdx cIdx], 0⟩
+      | .join .anti p aIdx bIdx =>
+        ⟨[.join .anti p 0 (bIdx + 1), .join .semi q aIdx cIdx], 0⟩
       | _ => .keep n
     | .join .anti q lIdx cIdx =>
       match prior g lIdx with
@@ -126,6 +129,11 @@ def semiAntiReorderExpansion : Expansion where
             rw [hp] at hpr
             simp only [Node.exec, hpr]
             exact (joinRows_semi_comm p q _ _ _).symm
+          | anti =>
+            rw [nested_join_result]
+            rw [hp] at hpr
+            simp only [Node.exec, hpr]
+            exact joinRows_semi_anti_comm q p _ _ _
           | _ => rfl
         | _ => rfl
       | anti =>

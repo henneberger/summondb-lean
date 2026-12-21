@@ -40,10 +40,10 @@ private def pointPred : Pred := .eq (.col 0) (.lit 1)
 private def nullPred : Pred := .eq (.col 0) (.lit .null)
 
 /-- Capabilities advertising an auto-key on the derived table's key column `[0]`. -/
-private def capsWithKey : AccessCapabilities := { hasIndex := fun c => c == [0] }
+private def capsWithKey : AccessCapabilities := { prices := { work := 1 }, hasIndex := fun c => c == [0] }
 
 /-- Capabilities with no available index (auto-key generation disabled). -/
-private def capsNoKey : AccessCapabilities := { hasIndex := fun _ => false }
+private def capsNoKey : AccessCapabilities := { prices := { work := 1 }, hasIndex := fun _ => false }
 
 /-- The auto-index that "keeping the used one" would build on the derived key column. -/
 private def autoIndex : EquiIndex := EquiIndex.build [0] derived
@@ -156,10 +156,10 @@ theorem regression :
     selOn.path = .pointLookup (extractPointLookup pointPred) ∧
     selOn.estimatedCost = 1 ∧
     selOn.estimatedCost <
-      estimateAccessCost {} 3 1 pointPred .fullScan .legacy 64 4096 ∧
+      estimateAccessCost {} 3 1 pointPred .fullScan { work := 1 } 64 4096 ∧
     -- with the auto-key disabled the selector stays on the full scan baseline
     selOff.path = .fullScan ∧
-    selOff.estimatedCost = estimateAccessCost {} 3 1 pointPred .fullScan .legacy 64 4096 ∧
+    selOff.estimatedCost = estimateAccessCost {} 3 1 pointPred .fullScan { work := 1 } 64 4096 ∧
     -- a NULL-literal predicate is not an eligible index key; no index is chosen
     (extractPointLookup nullPred).eligible = false ∧
     selNull.path = .fullScan ∧
@@ -270,7 +270,7 @@ private def dupProbe :=
 #guard dupProbe == [[1, 40], [1, 90]]
 
 -- Selector keeps the point lookup only when it is cheaper than the baseline.
-#guard selOn.estimatedCost < estimateAccessCost {} 3 1 pointPred .fullScan .legacy 64 4096
+#guard selOn.estimatedCost < estimateAccessCost {} 3 1 pointPred .fullScan { work := 1 } 64 4096
 #guard selOff.path == .fullScan
 
 -- End-to-end Optimizer.optimize + Execution.execute check over the derived-table point probe

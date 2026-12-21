@@ -1,3 +1,4 @@
+import SummonDB.Cost.Operators.Resources
 import SummonDB.Physical.Policy
 import SummonDB.Physical.Join.Keys
 import SummonDB.Semantics.Joins
@@ -187,6 +188,14 @@ theorem rightAntiRows_eq_anti (lw rw : Nat) (p : Pred) (L R : Table)
 def planStatsAt (stats : Stats) (g : DAG.Graph) (idx : Nat) : PlanStats :=
   DAG.read (DAG.tabulate (DAG.Node.planStats stats) g) idx
 
+def smallerBuild (l r : PlanStats) : Prop :=
+  let sizes := Cost.RowSizing.buildSizes {} l r
+  sizes.1 < sizes.2
+
+instance (l r : PlanStats) : Decidable (smallerBuild l r) := by
+  unfold smallerBuild
+  infer_instance
+
 /-- Decide whether a semi/anti hash join at `joinNode` should execute via `RIGHT_SEMI` /
     `RIGHT_ANTI` (building on the smaller left input and probing with the larger right input).
 
@@ -194,7 +203,7 @@ def planStatsAt (stats : Stats) (g : DAG.Graph) (idx : Nat) : PlanStats :=
     - `g[joinNode]? = some (.join kind p l r)` with `kind ∈ {.semi, .anti}`,
     - `policy.widthAt joinNode = some lw`,
     - `(extractEquiSpec lw p).keys` is non-empty, and
-    - `(planStatsAt stats g (joinNode + 1 + l)).rows < (planStatsAt stats g (joinNode + 1 + r)).rows`. -/
+    - `smallerBuild (planStatsAt stats g (joinNode + 1 + l)) (planStatsAt stats g (joinNode + 1 + r))`. -/
 def planRightBuildSemiAnti (stats : Stats) (g : DAG.Graph) (policy : Policy) (joinNode : Nat) :
     Bool :=
   match g[joinNode]?, policy.widthAt joinNode with
@@ -205,8 +214,8 @@ def planRightBuildSemiAnti (stats : Stats) (g : DAG.Graph) (policy : Policy) (jo
         false
       else
         let statsTable := DAG.tabulate (DAG.Node.planStats stats) g
-        decide ((DAG.read statsTable (joinNode + 1 + l)).rows <
-          (DAG.read statsTable (joinNode + 1 + r)).rows)
+        decide (smallerBuild (DAG.read statsTable (joinNode + 1 + l))
+          (DAG.read statsTable (joinNode + 1 + r)))
     | _ => false
   | _, _ => false
 
@@ -234,8 +243,8 @@ theorem planRightBuildSemiAnti_iff (stats : Stats) (g : DAG.Graph) (policy : Pol
         (kind = .semi ∨ kind = .anti) ∧
         policy.widthAt joinNode = some lw ∧
         (extractEquiSpec lw p).keys ≠ [] ∧
-        (planStatsAt stats g (joinNode + 1 + l)).rows <
-          (planStatsAt stats g (joinNode + 1 + r)).rows := by
+        smallerBuild (planStatsAt stats g (joinNode + 1 + l))
+          (planStatsAt stats g (joinNode + 1 + r)) := by
   unfold planRightBuildSemiAnti planStatsAt
   constructor
   · intro h
@@ -284,8 +293,8 @@ theorem planRightBuildSemiAnti_sound (stats : Stats) (g : DAG.Graph) (policy : P
       (kind = .semi ∨ kind = .anti) ∧
       policy.widthAt joinNode = some lw ∧
       (extractEquiSpec lw p).keys ≠ [] ∧
-      (planStatsAt stats g (joinNode + 1 + l)).rows <
-        (planStatsAt stats g (joinNode + 1 + r)).rows ∧
+      smallerBuild (planStatsAt stats g (joinNode + 1 + l))
+        (planStatsAt stats g (joinNode + 1 + r)) ∧
       ∀ (rw : Nat) (L R : Table),
         (∀ a ∈ L, a.length = lw) →
         (∀ b ∈ R, b.length = rw) →

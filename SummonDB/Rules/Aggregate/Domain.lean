@@ -1,3 +1,4 @@
+import SummonDB.Rules.Join.Elimination
 import SummonDB.Rules.Aggregate.Combine
 import SummonDB.Rules.Aggregate.Distinct
 import SummonDB.Rules.Aggregate.Simplify
@@ -503,11 +504,73 @@ private theorem flatMap_filter_eq {α β : Type} (xs : List α) (keep : α → B
     | true => simp [List.flatMap_cons, ih']
     | false => simp [hzero x (List.mem_cons_self ..) hk, ih']
 
+/-- A key on a candidate row can be read earlier if every candidate has a
+    witness in the earlier relation. The original join removes false positives. -/
+private structure KeySource (g : Graph) (i c : Nat) where
+  node : Nat
+  col : Nat
+  covers : ∀ db b, b ∈ read (tables db g) i →
+    ∃ z ∈ read (tables db g) node, Row.atCol z col = Row.atCol b c
+
+private def KeySource.here (g : Graph) (i c : Nat) : KeySource g i c :=
+  ⟨i,c,fun _ b hb => ⟨b,hb,rfl⟩⟩
+
+private def KeySource.via {g : Graph} {i c j d : Nat} (src : KeySource g j d)
+    (f : ∀ db b, b ∈ read (tables db g) i →
+      ∃ z ∈ read (tables db g) j, Row.atCol z d = Row.atCol b c) : KeySource g i c :=
+  ⟨src.node,src.col,fun db b hb => by
+    obtain ⟨z,hz,h⟩ := f db b hb
+    obtain ⟨y,hy,he⟩ := src.covers db z hz
+    exact ⟨y,hy,he.trans h⟩⟩
+
+private theorem innerParts {g : Graph} {q : Pred} {i l r : Nat}
+    (hi : prior g i = .join .inner q l r) (db : DB) (b : Row)
+    (hb : b ∈ read (tables db g) i) :
+    ∃ x ∈ read (tables db g) l, ∃ y ∈ read (tables db g) r, x ++ y = b := by
+  rw [← prior_exec db g i,hi] at hb
+  simp only [Node.exec, joinRows, List.mem_filter, List.mem_flatMap, List.mem_map] at hb
+  exact hb.1
+
+/-- Follow only column aliases and inner joins. Stop at filters, so restrictions
+    on a dimension (such as part size) remain part of its key domain. -/
+private def keySource (g : Graph) : (fuel i c : Nat) → KeySource g i c
+  | 0,i,c => .here g i c
+  | fuel+1,i,c =>
+    match hi : prior g i with
+    | .project es j =>
+      match he : es[c]? with
+      | some (.col d) =>
+        (keySource g fuel j d).via (by
+          intro db b hb
+          rw [← prior_exec db g i,hi] at hb
+          obtain ⟨z,hz,rfl⟩ := List.mem_map.mp hb
+          exact ⟨z,hz,by simp [project,Row.atCol,List.getElem?_map,he,Expr.eval]⟩)
+      | _ => .here g i c
+    | .join .inner _ l r =>
+      match hw : read (tabulate rowWidthProperty.derive g) l with
+      | none => .here g i c
+      | some w =>
+        if h : c < w then
+          (keySource g fuel l c).via (by
+            intro db b hb
+            obtain ⟨x,hx,y,_,rfl⟩ := innerParts hi db b hb
+            have hlen := rowWidthProperty.correct db trivial g l w hw x hx
+            exact ⟨x,hx,by simp [Row.atCol,List.getElem?_append_left (show c < x.length by omega)]⟩)
+        else
+          (keySource g fuel r (c - w)).via (by
+            intro db b hb
+            obtain ⟨x,hx,y,hy,rfl⟩ := innerParts hi db b hb
+            have hlen := rowWidthProperty.correct db trivial g l w hw x hx
+            exact ⟨y,hy,by simp [Row.atCol,List.getElem?_append_right (show x.length ≤ c by omega),hlen]⟩)
+    | _ => .here g i c
+
+
 /-- Exact soundness of restricting an inner-joined grouped aggregate (optionally wrapped
     by a projection forwarding a grouping key) to the deduplicated right-side join keys. -/
-theorem innerJoin_restrict_agg_domain
+private theorem restrictCoveredKeys
     (p : Pred) (grp : Grouping) (A R : Table) (wA wL idx k c : Nat)
-    (es? : Option (List Expr))
+    (es? : Option (List Expr)) (S : Table) (d : Nat)
+    (covers : ∀ b ∈ R, ∃ z ∈ S, Row.atCol z d = Row.atCol b c)
     (hsets : grp.sets = none)
     (hkw : es?.isNone = true → grp.keys.length ≤ wL)
     (hwA : ∀ x ∈ A, x.length = wA)
@@ -515,7 +578,7 @@ theorem innerJoin_restrict_agg_domain
     (hk : k < wA)
     (hlen : ∀ g ∈ grp.run A, (es?.elim g (fun es => project es g)).length = wL)
     (hmatch : findAggKeyEqRight grp.keys.length wL es? p = some (idx, c)) :
-    let rKeys := (distinctGroup 1).run (R.map (project [.col c]))
+    let rKeys := (distinctGroup 1).run (S.map (project [.col d]))
     let restricted := grp.run (joinRows .semi (.eq (.col k) (.col wA)) A rKeys)
     let outL := es?.elim restricted (fun es => restricted.map (project es))
     let origL := es?.elim (grp.run A) (fun es => (grp.run A).map (project es))
@@ -524,11 +587,11 @@ theorem innerJoin_restrict_agg_domain
   obtain ⟨hidx, q, hqmem, hqtest⟩ := findAggKeyEqRight_sound hkw hmatch
   have hmSemi :
       matchKeyEqRight grp.keys.length (grp.keys.length + grp.calls.length)
-        (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + c))) = some (idx, c) := by
+        (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + d))) = some (idx, d) := by
     simp [matchKeyEqRight, hidx]
-  rw [semi_distinct_proj_eq wA k c hk A R hwA,
-      grouping_semi_push grp (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + c)))
-        A R wA idx k c hsets hwA hmSemi hkey hk]
+  rw [semi_distinct_proj_eq wA k d hk A S hwA,
+      grouping_semi_push grp (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + d)))
+        A S wA idx k d hsets hwA hmSemi hkey hk]
   let f : Row → Row := fun g => es?.elim g (fun es => project es g)
   have hmap_eq : ∀ t : Table, es?.elim t (fun es => t.map (project es)) = t.map f := by
     intro t
@@ -546,22 +609,187 @@ theorem innerJoin_restrict_agg_domain
     intro b hb htp
     have htq : test q (f g ++ b) = true := test_of_mem_splitConjuncts htp hqmem
     rw [hqtest g b (hlen g hg)] at htq
-    have hnone : b ∉ R.filter fun b =>
-        test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + c))) (g ++ b) := by
+    obtain ⟨z,hz,he⟩ := covers b hb
+    rw [← he] at htq
+    have hnone : z ∉ S.filter fun b =>
+        test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + d))) (g ++ b) := by
       rw [hemp]; simp
-    have hfb : test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + c))) (g ++ b) = false := by
-      cases ht : test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + c))) (g ++ b) with
+    have hfb : test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + d))) (g ++ z) = false := by
+      cases ht : test (.eq (.col idx) (.col (grp.keys.length + grp.calls.length + d))) (g ++ z) with
       | false => rfl
-      | true => exact False.elim (hnone (List.mem_filter.mpr ⟨hb, ht⟩))
+      | true => exact False.elim (hnone (List.mem_filter.mpr ⟨hz, ht⟩))
     have hidxg : idx < g.length := by omega
-    have hle : g.length ≤ grp.keys.length + grp.calls.length + c := by omega
+    have hle : g.length ≤ grp.keys.length + grp.calls.length + d := by omega
     simp only [test, Pred.eval, Expr.eval, Row.atCol,
       List.getElem?_append_left hidxg, List.getElem?_append_right hle, hglen,
       Nat.add_sub_cancel_left] at hfb
-    change ((Row.atCol g idx).sqlEq (Row.atCol b c)).accept = false at hfb
+    change ((Row.atCol g idx).sqlEq (Row.atCol z d)).accept = false at hfb
     rw [hfb] at htq
     cases htq
   simp [hnil]
+
+theorem innerJoin_restrict_agg_domain
+    (p : Pred) (grp : Grouping) (A R : Table) (wA wL idx k c : Nat)
+    (es? : Option (List Expr))
+    (hsets : grp.sets = none)
+    (hkw : es?.isNone = true → grp.keys.length ≤ wL)
+    (hwA : ∀ x ∈ A, x.length = wA)
+    (hkey : grp.keys[idx]? = some (.col k))
+    (hk : k < wA)
+    (hlen : ∀ g ∈ grp.run A, (es?.elim g (fun es => project es g)).length = wL)
+    (hmatch : findAggKeyEqRight grp.keys.length wL es? p = some (idx, c)) :
+    let rKeys := (distinctGroup 1).run (R.map (project [.col c]))
+    let restricted := grp.run (joinRows .semi (.eq (.col k) (.col wA)) A rKeys)
+    let outL := es?.elim restricted (fun es => restricted.map (project es))
+    let origL := es?.elim (grp.run A) (fun es => (grp.run A).map (project es))
+    joinRows .inner p outL R = joinRows .inner p origL R := by
+  exact restrictCoveredKeys p grp A R wA wL idx k c es? R c (fun b hb => ⟨b,hb,rfl⟩)
+    hsets hkw hwA hkey hk hlen hmatch
+
+/-- Restrict a grouped right input of a correlated semi/anti or inner join.
+    Keep all usable equalities together so composite keys must match the same
+    candidate row. The original join still evaluates every residual. -/
+private structure DomainKey where
+  idx : Nat
+  src : Nat
+  lhs : Nat
+
+private def domainKey (grp : Grouping) (es : List Expr) (wL wA : Nat)
+    (q : Pred) : Option DomainKey :=
+  match matchKeyEqRight wL wL q with
+  | some (c,j) =>
+    match es[j]? with
+    | some (.col i) =>
+      match grp.keys[i]? with
+      | some (.col k) => if k < wA then some ⟨i,k,c⟩ else none
+      | _ => none
+    | _ => none
+  | none => none
+
+private def domainPred (wA : Nat) (remap : Nat → Nat) : List DomainKey → Pred
+  | [] => .const true
+  | x :: xs =>
+    let p := Pred.eq (.col x.src) (.col (wA + remap x.lhs))
+    if xs.isEmpty then p else .and p (domainPred wA remap xs)
+
+private def keyHit (remap : Nat → Nat) (key b : Row) (x : DomainKey) :=
+  ((Row.atCol key x.idx).sqlEq (Row.atCol b (remap x.lhs))).accept
+
+private theorem domainKey_spec {grp : Grouping} {es : List Expr} {wL wA : Nat}
+    {q : Pred} {x : DomainKey} (h : domainKey grp es wL wA q = some x) :
+    grp.keys[x.idx]? = some (.col x.src) ∧ x.src < wA ∧
+      ∃ j, es[j]? = some (.col x.idx) ∧ matchKeyEqRight wL wL q = some (x.lhs,j) := by
+  unfold domainKey at h
+  cases hm : matchKeyEqRight wL wL q with
+  | none => simp [hm] at h
+  | some pair =>
+    rcases pair with ⟨c,j⟩
+    simp only [hm, Option.bind_eq_bind, Option.bind_some] at h
+    split at h <;> try contradiction
+    next i hi =>
+      split at h <;> try contradiction
+      next k hk =>
+        by_cases hl : k < wA
+        · simp [hl] at h
+          subst x
+          exact ⟨hk,hl,j,hi,rfl⟩
+        · simp [hl] at h
+
+private theorem domainPred_spec (grp : Grouping) (remap : Nat → Nat) (wA : Nat) (a b : Row)
+    (ha : a.length = wA) (ks : List DomainKey)
+    (hks : ∀ x ∈ ks, grp.keys[x.idx]? = some (.col x.src) ∧ x.src < wA) :
+    test (domainPred wA remap ks) (a ++ b) = ks.all (keyHit remap (project grp.keys a) b) := by
+  induction ks with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨hk,hl⟩ := hks x (by simp)
+    have hs : test (.eq (.col x.src) (.col (wA + remap x.lhs))) (a ++ b) =
+        keyHit remap (project grp.keys a) b x := by
+      have h1 : x.src < a.length := by omega
+      have h2 : a.length ≤ wA + remap x.lhs := by omega
+      simp [keyHit, project, test, Pred.eval, Expr.eval, Row.atCol,
+        List.getElem?_append_left h1, List.getElem?_append_right h2,
+        List.getElem?_map, hk, ha]
+    have ht := ih (fun y hy => hks y (List.mem_cons_of_mem x hy))
+    rw [domainPred, List.all_cons]
+    split
+    · next he => simp [List.isEmpty_iff.mp he, hs]
+    · rw [test_and, hs, ht]
+
+private theorem restrictRightHits (p : Pred) (grp : Grouping) (es : List Expr)
+    (A L : Table) (wL wA : Nat) (hsets : grp.sets = none) (hne : grp.keys ≠ [])
+    (ha : ∀ a ∈ A, a.length = wA) (b : Row) (hw : b.length = wL)
+    (remap : Nat → Nat)
+    (covers : ∃ z ∈ L, ∀ x ∈ (splitConjuncts p).filterMap (domainKey grp es wL wA),
+      Row.atCol z (remap x.lhs) = Row.atCol b x.lhs) :
+    let ks := (splitConjuncts p).filterMap (domainKey grp es wL wA)
+    let reduced := grp.run (joinRows .semi (domainPred wA remap ks) A L)
+    (reduced.map (project es)).filter (fun y => test p (b ++ y)) =
+      ((grp.run A).map (project es)).filter (fun y => test p (b ++ y)) := by
+  intro ks reduced
+  let key := project grp.keys
+  let keep := fun gk => !(L.filter fun z => ks.all (keyHit remap gk z)).isEmpty
+  have hk : ∀ x ∈ ks, grp.keys[x.idx]? = some (.col x.src) ∧ x.src < wA := by
+    intro x hx
+    obtain ⟨_,_,hm⟩ := List.mem_filterMap.mp hx
+    exact ⟨(domainKey_spec hm).1,(domainKey_spec hm).2.1⟩
+  have hsemi : joinRows .semi (domainPred wA remap ks) A L = A.filter (fun a => keep (key a)) := by
+    apply List.filter_congr
+    intro a hm
+    simp only [limitRows, keep, key, domainPred_spec grp remap wA a _ (ha a hm) ks hk]
+  let calls := fun gk => grp.calls.map fun call => call.run (A.filter fun a => key a == gk)
+  let result := fun gk => project es (gk ++ calls gk)
+  have red : reduced.map (project es) = ((A.map key).eraseDups.filter keep).map result := by
+    unfold reduced
+    rw [hsemi, semiGrouping_run_none_nonempty grp hsets hne, List.map_map,
+      FilterLaws.filter_eraseDups, List.filter_map]
+    apply List.map_congr_left
+    intro gk hgk
+    obtain ⟨a, ha', rfl⟩ := List.mem_map.mp (SetEq.mem_eraseDups.mp hgk)
+    have hkeep := (List.mem_filter.mp ha').2
+    have hf : (A.filter fun z => keep (key z)).filter (fun z => key z == key a) =
+        A.filter (fun z => key z == key a) := by
+      rw [List.filter_filter]
+      apply List.filter_congr
+      intro z _
+      by_cases h : key z = key a <;> simp [h,hkeep]
+    dsimp only [Function.comp_apply, result, calls]
+    simp only [key] at hf
+    simp only [key,hf]
+  have orig : (grp.run A).map (project es) = (A.map key).eraseDups.map result := by
+    rw [semiGrouping_run_none_nonempty grp hsets hne, List.map_map]
+    rfl
+  rw [red, orig, List.filter_map, List.filter_map, List.filter_filter]
+  congr 1
+  apply List.filter_congr
+  intro gk hgk
+  simp only [Function.comp_apply]
+  cases ht : test p (b ++ result gk) with
+  | false => simp
+  | true =>
+    suffices keep gk = true by simp [this]
+    obtain ⟨z,hz,hc⟩ := covers
+    have hmatch : ks.all (keyHit remap gk z) = true := by
+      apply List.all_eq_true.mpr
+      intro x hx
+      obtain ⟨q,hq,hm⟩ := List.mem_filterMap.mp hx
+      obtain ⟨hg,_,j,hes,hm'⟩ := domainKey_spec hm
+      have hq' := test_of_mem_splitConjuncts ht hq
+      rw [(matchKeyEqRight_test_gen hm' hw).2] at hq'
+      have hi : x.idx < gk.length := by
+        obtain ⟨a,_,rfl⟩ := List.mem_map.mp (SetEq.mem_eraseDups.mp hgk)
+        simpa [key,project] using List.getElem?_eq_some_iff.mp hg |>.choose
+      have he : Row.atCol (result gk) j = Row.atCol gk x.idx := by
+        simp [result, Row.atCol, project, List.getElem?_map, hes, Expr.eval,
+          List.getElem?_append_left hi]
+      rw [he, Cell.sqlEq_comm] at hq'
+      unfold keyHit
+      rw [hc x hx]
+      exact hq'
+    have hmem : z ∈ L.filter (fun z => ks.all (keyHit remap gk z)) := List.mem_filter.mpr ⟨hz,hmatch⟩
+    simp only [keep, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    exact List.ne_nil_of_mem hmem
+
 
 private def isSemiNode : Node → Bool
   | .join .semi .. => true
@@ -570,7 +798,7 @@ private def isSemiNode : Node → Bool
 /-- Certified `Expansion` pushing a deduplicated key semi-join from the right side of an
     inner join below a grouped aggregate (bare or wrapped in a key-forwarding projection)
     on the left side. -/
-def restrictAggDomainJoin : Expansion where
+private def restrictLeftDomain (depth : Nat) : Expansion where
   apply g n := match n with
     | .join .inner p l r =>
       let widths := tabulate rowWidthProperty.derive g
@@ -587,7 +815,7 @@ def restrictAggDomainJoin : Expansion where
                   .aggregate grp 0,
                   .join .semi (.eq (.col k) (.col wA)) (a + 2) 0,
                   .aggregate (distinctGroup 1) 0,
-                  .project [.col c] r], 0⟩
+                  .project [.col (keySource g depth r c).col] (keySource g depth r c).node], 0⟩
               else .keep n
             | _ => .keep n
           | _, _ => .keep n
@@ -607,7 +835,7 @@ def restrictAggDomainJoin : Expansion where
                     .aggregate grp 0,
                     .join .semi (.eq (.col k) (.col wA)) (a + 2) 0,
                     .aggregate (distinctGroup 1) 0,
-                    .project [.col c] r], 0⟩
+                    .project [.col (keySource g depth r c).col] (keySource g depth r c).node], 0⟩
                 else .keep n
               | _ => .keep n
             | _, _ => .keep n
@@ -649,10 +877,10 @@ def restrictAggDomainJoin : Expansion where
                       have hlen : ∀ row ∈ grp.run (read (tables db g) a),
                           row.length = grp.keys.length + grp.calls.length :=
                         fun _ hrow => grouping_run_row_len grp _ hsets hrow
-                      have hmain := innerJoin_restrict_agg_domain p grp
+                      have hmain := restrictCoveredKeys p grp
                         (read (tables db g) a) (read (tables db g) r)
-                        wA (grp.keys.length + grp.calls.length) idx k c none
-                        hsets (fun _ => Nat.le_add_right _ _) hwA' hkopt hk hlen hm
+                        wA (grp.keys.length + grp.calls.length) idx k c none _ _
+                        ((keySource g depth r c).covers db) hsets (fun _ => Nat.le_add_right _ _) hwA' hkopt hk hlen hm
                       have hl_exec : read (tables db g) l = grp.run (read (tables db g) a) := by
                         rw [← prior_exec db g l, hl]; rfl
                       simpa [Replacement.result, tables_cons, read_cons, Node.exec, hl_exec] using hmain
@@ -688,10 +916,10 @@ def restrictAggDomainJoin : Expansion where
                           rowWidthProperty.correct db trivial g a wA hwA
                         have hlen : ∀ row ∈ grp.run (read (tables db g) a),
                             (project es row).length = es.length := fun _ _ => by simp [project]
-                        have hmain := innerJoin_restrict_agg_domain p grp
+                        have hmain := restrictCoveredKeys p grp
                           (read (tables db g) a) (read (tables db g) r)
-                          wA es.length idx k c (some es)
-                          hsets (by simp) hwA' hkopt hk hlen hm
+                          wA es.length idx k c (some es) _ _
+                          ((keySource g depth r c).covers db) hsets (by simp) hwA' hkopt hk hlen hm
                         have hagg_exec : read (tables db g) aggRef = grp.run (read (tables db g) a) := by
                           rw [← prior_exec db g aggRef, hagg]; rfl
                         have hl_exec : read (tables db g) l =
@@ -708,11 +936,159 @@ def restrictAggDomainJoin : Expansion where
       | _ => rfl
     | _ => rfl
 
-/-- Exploration rule for inner-join aggregate domain restriction (`agg.domain-join`). -/
+private def rightGrouping (g : Graph) (r : Nat) : Option (Grouping × List Expr × Nat) :=
+  match prior g r with
+  | .aggregate grp a => some (grp,identityExprs (grp.keys.length + grp.calls.length),a)
+  | .project es i =>
+    match prior g i with
+    | .aggregate grp a => some (grp,es,a)
+    | _ => none
+  | _ => none
+
+private theorem rightGrouping_eval (db : DB) (g : Graph) (r : Nat)
+    {grp : Grouping} {es : List Expr} {a : Nat}
+    (h : rightGrouping g r = some (grp,es,a)) (hs : grp.sets = none) :
+    read (tables db g) r = (grp.run (read (tables db g) a)).map (project es) := by
+  rw [← prior_exec db g r]
+  unfold rightGrouping at h
+  split at h
+  · next gr i hgr =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl,rfl,rfl⟩
+    rw [hgr]
+    change gr.run _ = _
+    symm
+    conv => rhs; rw [← List.map_id (gr.run (read (tables db g) i))]
+    apply List.map_congr_left
+    intro y hy
+    rw [← grouping_run_row_len gr _ hs hy, project_identityExprs]
+    rfl
+  · next ps i hp =>
+    split at h
+    · next gr j hj =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl,rfl,rfl⟩
+      rw [hp]
+      change (read (tables db g) i).map (project ps) = _
+      rw [← prior_exec db g i, hj]
+      rfl
+    · contradiction
+  · contradiction
+
+private theorem rightJoin_eq (k : JoinKind) (p : Pred) (l r s : Table)
+    (h : k = .inner ∨ k = .semi ∨ k = .anti)
+    (he : ∀ a ∈ l, r.filter (fun b => test p (a ++ b)) =
+      s.filter (fun b => test p (a ++ b))) :
+    joinRows k p l r = joinRows k p l s := by
+  rcases h with rfl | rfl | rfl
+  · simp only [joinRows, List.filter_flatMap, List.filter_map, Function.comp_def]
+    apply List.flatMap_congr
+    intro a ha
+    rw [he a ha]
+  · simp only [joinRows, limitRows]
+    exact List.filter_congr fun a ha => by rw [he a ha]
+  · simp only [joinRows, limitRows]
+    exact List.filter_congr fun a ha => by rw [he a ha]
+
+private structure DomainSource (g : Graph) (l : Nat) (ks : List DomainKey) where
+  node : Nat
+  cols : List Expr
+  remap : Nat → Nat
+  covers : ∀ db b, b ∈ read (tables db g) l →
+    ∃ z ∈ (read (tables db g) node).map (project cols),
+      ∀ x ∈ ks, Row.atCol z (remap x.lhs) = Row.atCol b x.lhs
+
+/-- Project the candidate key tuple. Keep composite keys together to avoid
+    combining values from unrelated rows on different sides of a join. -/
+private def domainSource (g : Graph) (depth l : Nat) (ks : List DomainKey) :
+    DomainSource g l ks :=
+  match ks with
+  | [x] =>
+    let src := keySource g depth l x.lhs
+    ⟨src.node, [.col src.col], fun _ => 0, by
+      intro db b hb
+      obtain ⟨z,hz,he⟩ := src.covers db b hb
+      refine ⟨_,List.mem_map.mpr ⟨z,hz,rfl⟩,?_⟩
+      intro y hy
+      obtain rfl := List.mem_singleton.mp hy
+      simpa [Row.atCol,project,Expr.eval] using he⟩
+  | xs =>
+    let cols := (xs.map DomainKey.lhs).eraseDups
+    ⟨l, cols.map Expr.col, fun i => cols.idxOf i, by
+      intro db b hb
+      refine ⟨_,List.mem_map.mpr ⟨b,hb,rfl⟩,?_⟩
+      intro x hx
+      have hm : x.lhs ∈ cols := SetEq.mem_eraseDups.mpr (List.mem_map_of_mem hx)
+      have hi := List.idxOf_lt_length_iff.mpr hm
+      simp [project,Row.atCol,List.getElem?_map, List.getElem?_eq_getElem hi,
+        List.getElem_idxOf,Expr.eval]⟩
+
+/-- Reuse the candidate side as a semi-join domain. A semi join already
+    ignores duplicates and preserves the order and multiplicity of its probe. -/
+private def domainJoin (depth : Nat) : Expansion where
+  apply g n :=
+    let fallback := (restrictLeftDomain depth).apply g n
+    match n with
+    | .join kind p l r =>
+      if kind = .inner ∨ kind = .semi ∨ kind = .anti then
+        match rightGrouping g r with
+        | some (grp,es,a) =>
+          let widths := tabulate rowWidthProperty.derive g
+          match read widths l, read widths a with
+          | some wL, some wA =>
+            let ks := (splitConjuncts p).filterMap (domainKey grp es wL wA)
+            if grp.sets = none ∧ grp.keys ≠ [] ∧ !isSemiNode (prior g a) ∧ !ks.isEmpty then
+              let d := domainSource g depth l ks
+              ⟨[.join kind p (l + 4) 0, .project es 0, .aggregate grp 0,
+                .join .semi (domainPred wA d.remap ks) (a+1) 0,
+                .project d.cols d.node], 0⟩
+            else fallback
+          | _,_ => fallback
+        | _ => fallback
+      else fallback
+    | _ => fallback
+  sound db g n := by
+    have hf := (restrictLeftDomain depth).sound db g n
+    cases n <;> try exact hf
+    case join kind p l r =>
+      dsimp only
+      split
+      · next hkind =>
+        split
+        · next grp es a hg =>
+          split
+          · next wL wA hwL hwA =>
+            split
+            · next h =>
+              have hL := rowWidthProperty.correct db trivial g l wL hwL
+              have hA := rowWidthProperty.correct db trivial g a wA hwA
+              simp only [Replacement.result, List.cons_append, List.nil_append,
+                tables_cons, read_cons, Node.exec]
+              rw [rightGrouping_eval db g r hg h.1]
+              exact rightJoin_eq kind p _ _ _ hkind
+                (fun b hb => restrictRightHits p grp es _ _ wL wA h.1 h.2.1 hA b (hL b hb) _
+                  ((domainSource g depth l _).covers db b hb))
+            · exact hf
+          · exact hf
+        · exact hf
+      · exact hf
+
+
+def restrictAggDomainJoin := domainJoin 0
+
+/-- An alternative that derives the key domain from a single input of a
+    candidate join when available, leaving the original join in the result. -/
+def restrictProjectedDomainRule : Rule :=
+  .ofExpansion
+    ⟨"agg.projected-domain", "aggregate", [.explore], 33,
+     fun | .join .inner .. | .join .semi .. | .join .anti .. => true | _ => false⟩
+    (domainJoin 16)
+
+/-- Exploration rule for aggregate domain restriction (`agg.domain-join`). -/
 def restrictAggDomainJoinRule : Rule :=
   .ofExpansion
     ⟨"agg.domain-join", "aggregate", [.explore], 29,
-     fun | .join .inner .. => true | _ => false⟩
+     fun | .join .inner .. | .join .semi .. | .join .anti .. => true | _ => false⟩
     restrictAggDomainJoin
 
 end SummonDB.DAG

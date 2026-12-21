@@ -1,3 +1,4 @@
+import SummonDB.Cost.Operators.Resources
 import SummonDB.DAG.BagReplacement
 import SummonDB.Metadata.Width
 import SummonDB.Rewrite.Registry.Core
@@ -1724,7 +1725,7 @@ private def combineExact (model : EquiCostModel) (w : Nat → Nat) (target : Lis
         (fallback, st)
   let isCross := if connecting.isEmpty then 1 else 0
   let nEqui := (connecting.filter isEquiPred).length
-  let stepCost :=
+  let rowCost :=
     if connecting.isEmpty then
       2 * outRows + 2 * right.rows + left.rows
     else if nEqui == 0 then
@@ -1737,6 +1738,19 @@ private def combineExact (model : EquiCostModel) (w : Nat → Nat) (target : Lis
       -- Multi-key or residual equijoin: modest per-extra-predicate build overhead.
       let extraPreds := connecting.length - 1
       2 * outRows + 2 * right.rows + left.rows + (extraPreds * right.rows) / 4
+  -- Charge traffic in cache lines, in addition to per-row CPU work.
+  -- Use filtered leaf statistics and propagate the retained payload through
+  -- synthetic DP entries even when the estimator falls back to cardinalities.
+  let widths := do
+    let l ← left.planStats.bind (·.rowBytes)
+    let r ← right.planStats.bind (·.rowBytes)
+    return (l, r)
+  let stepCost := match widths with
+    | none => rowCost
+    | some (l, r) =>
+      rowCost + (left.rows * l + 2 * right.rows * r + outRows * (l + r)) / 64
+  let outStats := outStats.map fun st =>
+    { st with rowBytes := st.rowBytes <|> widths.map (fun (l, r) => l + r) }
   { plan := .join left.plan right.plan connecting
     mask := combinedMask
     rows := outRows
@@ -1749,9 +1763,12 @@ private def combineExact (model : EquiCostModel) (w : Nat → Nat) (target : Lis
     and attaching all newly covered join predicates directly onto the `.join .inner` node. -/
 private def combineEntries (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
     (joinPreds : List (Pred × Nat × Option Nat)) (e1 e2 : DPEntry) : DPEntry :=
+  let (size1, size2) := match e1.planStats, e2.planStats with
+    | some l, some r => Cost.RowSizing.buildSizes {} l r
+    | _, _ => (e1.rows, e2.rows)
   let (left, right) :=
-    if e1.rows < e2.rows then (e2, e1)
-    else if e2.rows < e1.rows then (e1, e2)
+    if size1 < size2 then (e2, e1)
+    else if size2 < size1 then (e1, e2)
     else if e1.firstPos ≤ e2.firstPos then (e1, e2)
     else (e2, e1)
   combineExact model w target joinPreds left right

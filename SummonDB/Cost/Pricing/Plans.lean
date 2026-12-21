@@ -31,17 +31,17 @@ def planResourcesWithEnv (mode : AccountingMode) (s : Stats) (w : Weights := {})
   match grant with | none => afterDop | some mg => applyMemoryGrant mg afterDop
 
 /-- Generalized weighted scalar score supporting global aggregates (`fs`) while preserving
-    exact compatibility with `DAG.score` under `.allNodes` and `ResourceWeights.legacy`. -/
+    exact compatibility with `DAG.score` under `.allNodes` and explicit work-only prices. -/
 def weightedScore (mode : AccountingMode) (s : Stats) (w : Weights := {})
-    (sz : RowSizing := {}) (rw : ResourceWeights := .legacy)
+    (sz : RowSizing := {}) (rw : ResourceWeights := .execution)
     (fs : List Aggregate := []) (g : Graph) : Nat :=
   rw.price (planResources mode s w sz (if fs.isEmpty then g else globalAggregate fs g))
 
 /-- Exact compatibility with existing default `DAG.score` API. -/
-theorem weightedScore_legacy_eq_score (s : Stats) (w : Weights) (sz : RowSizing)
+theorem weightedScore_work_only_eq_score (s : Stats) (w : Weights) (sz : RowSizing)
     (fs : List Aggregate) (g : Graph) :
-    weightedScore .allNodes s w sz .legacy fs g = DAG.score s w fs g := by
-  simp only [weightedScore, planResources, ResourceWeights.price_legacy,
+    weightedScore .allNodes s w sz { work := 1 } fs g = DAG.score s w fs g := by
+  simp only [weightedScore, planResources, ResourceWeights.price_work_only,
     dagAllResources_work_eq_cost, DAG.score]
 
 theorem weightedScore_mono_resourceWeights (mode : AccountingMode) (s : Stats) (w : Weights)

@@ -1,3 +1,4 @@
+import SummonDB.Rules.Predicate.Implication
 import SummonDB.Rewrite.Expansion
 import SummonDB.Semantics.Observation
 import SummonDB.Metadata.Properties.MatchBounds
@@ -87,6 +88,25 @@ def commonSingleCols : List Pred → List Nat
     (colsInConjuncts b).eraseDups.filter fun c =>
       bs.all fun b' => (colsInConjuncts b').contains c
 
+/-- For branches constrained solely by literal range comparisons, prefer the
+    common outer bounds. These are prefilters only. The original disjunction
+    still enforces gaps, endpoints, and correlations with other columns. -/
+private def impliedBounds (d : Pred) (bs : List Pred) : List Pred :=
+  let cs := (bs.flatMap splitConjuncts).eraseDups
+  if cs.all (fun
+      | .gt (.col _) (.lit _) | .gt (.lit _) (.col _)
+      | .neg (.gt (.col _) (.lit _)) | .neg (.gt (.lit _) (.col _)) => true
+      | _ => false) then cs.filter (d.implies ·)
+  else []
+
+private theorem impliedBounds_sound {d q : Pred} {bs : List Pred} {r : Row}
+    (hd : test d r = true) (hq : q ∈ impliedBounds d bs) : test q r = true := by
+  unfold impliedBounds at hq
+  dsimp only at hq
+  split at hq
+  · exact Pred.implies_sound _ _ _ (List.mem_filter.mp hq).2 hd
+  · cases hq
+
 /-- Extract all implied single-column disjunctions from a top-level conjunct `d`. -/
 def extractFromDisj (d : Pred) : List Pred :=
   if (singleColOfPred d).isSome then []
@@ -94,9 +114,10 @@ def extractFromDisj (d : Pred) : List Pred :=
     let ds := splitDisjuncts d
     if ds.length < 2 then []
     else
-      (commonSingleCols ds).map fun c =>
+      (commonSingleCols ds).flatMap fun c =>
         let branches := (ds.map fun b => conjoinPreds (colConjuncts c b)).eraseDups
-        disjoinPreds branches
+        let bounds := impliedBounds d branches
+        if bounds.isEmpty then [disjoinPreds branches] else bounds
 
 /-- Extract all new single-column implied disjunctions from `p` not already present in
 `splitConjuncts p`. -/
@@ -160,7 +181,10 @@ private theorem extractFromDisj_sound {d q : Pred} {r : Row}
   · dsimp only at hq
     split at hq
     · cases hq
-    · rcases List.mem_map.mp hq with ⟨c, _, rfl⟩
+    · rcases List.mem_flatMap.mp hq with ⟨c, _, hc⟩
+      split at hc
+      case isFalse => exact impliedBounds_sound hd hc
+      obtain rfl := List.mem_singleton.mp hc
       rcases exists_mem_splitDisjuncts_of_test hd with ⟨b, hb, htb⟩
       have hbc : test (conjoinPreds (colConjuncts c b)) r = true := by
         apply test_conjoinPreds_of_all

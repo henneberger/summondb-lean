@@ -53,7 +53,8 @@ def prepare (o : Optimizer) (q : OptimizationRequest) {p : CertifiedPlan q.sourc
     Candidate o q p :=
   let elig := e.availableDecisions a.output.analysis q.maxBuildRows q.access q.streamAggregates
   let hashPolicy : Physical.Policy :=
-    { decisions := elig.filter fun (_, d) => match d with | .hashJoin _ => true | _ => false }
+    { maxBuildRows := q.maxBuildRows
+      decisions := elig.filter fun (_, d) => match d with | .hashJoin _ => true | _ => false }
   let rsDef := o.adjustResources a.output.dag default
     (o.withUpdates a.output.dag default e (e.resources default))
   let rsHash := o.adjustResources a.output.dag hashPolicy

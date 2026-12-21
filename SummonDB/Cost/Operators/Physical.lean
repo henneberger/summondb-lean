@@ -18,12 +18,18 @@ def nestedLoopJoinResources (w : Weights) (sz : RowSizing) (l r out : Nat) (p : 
 
 /-- Hash join resources: builds a hash table on `r` right-side rows over `keyCount` equi-keys,
     probes with `l` left-side rows, and evaluates optional residual predicate work. -/
-def hashJoinResources (w : Weights) (sz : RowSizing) (l r out keyCount residualWork : Nat) :
+def hashJoinResourcesForHits (w : Weights) (sz : RowSizing)
+    (l r out keyCount residualWork hits : Nat) :
     ResourceVector :=
   let build := r * (w.scan + keyCount * w.scalar)
-  let probe := l * (w.pair + keyCount * w.scalar + residualWork * w.scalar)
-  let base := joinResources w sz l r out (build + probe)
+  let probe := l * (w.pair + keyCount * w.scalar) + hits * (residualWork * w.scalar)
+  let base := joinResources w sz l r out (build + buildWork w r + probe + out * w.emitRow)
   { base with peakMemory := base.peakMemory + r * sz.hashEntryBytes }
+
+/-- Without key statistics use the larger input as a fanout estimate. -/
+def hashJoinResources (w : Weights) (sz : RowSizing) (l r out keyCount residualWork : Nat) :
+    ResourceVector :=
+  hashJoinResourcesForHits w sz l r out keyCount residualWork (max l r)
 
 /-- Index-lookup join resources: probes a prebuilt right-side index `l` times (`randIO := l`)
     without building an in-memory hash table (`peakMemory := 0`). -/
@@ -181,7 +187,7 @@ theorem nestedLoop_peakMemory_le_hashJoin (w : Weights) (sz : RowSizing)
     (l r out keyCount residualWork : Nat) (p : Pred) :
     (nestedLoopJoinResources w sz l r out p).peakMemory ≤
       (hashJoinResources w sz l r out keyCount residualWork).peakMemory := by
-  simp only [nestedLoopJoinResources, hashJoinResources, joinResources]
+  simp only [nestedLoopJoinResources, hashJoinResources, hashJoinResourcesForHits, joinResources]
   exact Nat.le_add_right _ _
 
 theorem nestedLoop_peakMemory_lt_hashJoin (w : Weights) (sz : RowSizing)
@@ -189,7 +195,7 @@ theorem nestedLoop_peakMemory_lt_hashJoin (w : Weights) (sz : RowSizing)
     (hr : 0 < r) (hh : 0 < sz.hashEntryBytes) :
     (nestedLoopJoinResources w sz l r out p).peakMemory <
       (hashJoinResources w sz l r out keyCount residualWork).peakMemory := by
-  simp only [nestedLoopJoinResources, hashJoinResources, joinResources]
+  simp only [nestedLoopJoinResources, hashJoinResources, hashJoinResourcesForHits, joinResources]
   have hpos : 0 < r * sz.hashEntryBytes := Nat.mul_pos hr hh
   omega
 
@@ -212,19 +218,20 @@ theorem hashJoinResources_mono_weights {w₁ w₂ : Weights} (hw : Weights.le w�
     hashJoinResources w₁ sz l r out keyCount residualWork ≤
       hashJoinResources w₂ sz l r out keyCount residualWork := by
   rcases hw with ⟨hscan, hscal, hemit, hpair⟩
-  unfold hashJoinResources joinResources buildWork
+  unfold hashJoinResources hashJoinResourcesForHits joinResources buildWork
   have hbuild : r * (w₁.scan + keyCount * w₁.scalar) ≤ r * (w₂.scan + keyCount * w₂.scalar) :=
     Nat.mul_le_mul_left r (Nat.add_le_add hscan (Nat.mul_le_mul_left keyCount hscal))
-  have hprobe : l * (w₁.pair + keyCount * w₁.scalar + residualWork * w₁.scalar) ≤
-      l * (w₂.pair + keyCount * w₂.scalar + residualWork * w₂.scalar) :=
-    Nat.mul_le_mul_left l (Nat.add_le_add
-      (Nat.add_le_add hpair (Nat.mul_le_mul_left keyCount hscal))
-      (Nat.mul_le_mul_left residualWork hscal))
+  have hprobe : l * (w₁.pair + keyCount * w₁.scalar) + max l r * (residualWork * w₁.scalar) ≤
+      l * (w₂.pair + keyCount * w₂.scalar) + max l r * (residualWork * w₂.scalar) :=
+    Nat.add_le_add
+      (Nat.mul_le_mul_left l (Nat.add_le_add hpair (Nat.mul_le_mul_left keyCount hscal)))
+      (Nat.mul_le_mul_left (max l r) (Nat.mul_le_mul_left residualWork hscal))
   have hst : r * (w₁.emitRow + w₁.scalar) ≤ r * (w₂.emitRow + w₂.scalar) :=
     Nat.mul_le_mul_left r (Nat.add_le_add hemit hscal)
-  exact ⟨Nat.add_le_add hbuild hprobe, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-         Nat.le_refl _, Nat.le_refl _, hst,
-         Nat.add_le_add hst (Nat.add_le_add hbuild hprobe), Nat.le_refl _, Nat.le_refl _⟩
+  have work := Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hbuild hst) hprobe)
+    (Nat.mul_le_mul_left out hemit)
+  exact ⟨work, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
+         hst, Nat.add_le_add hst work, Nat.le_refl _, Nat.le_refl _⟩
 
 /-- Monotonicity of `indexLookupJoinResources` in `Weights`. -/
 theorem indexLookupJoinResources_mono_weights {w₁ w₂ : Weights} (hw : Weights.le w₁ w₂)

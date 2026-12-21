@@ -52,7 +52,7 @@ private def stat : Stats :=
     , selectivity := fun _ => 100 }
 
 private def opt : Optimizer :=
-  { stats := stat, weights := {}, prices := Cost.ResourceWeights.legacy, registry }
+  { stats := stat, weights := {}, prices := .execution, registry }
 
 /-! ## The plan under test -/
 

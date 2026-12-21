@@ -1,4 +1,4 @@
-import SummonDB.Cost.Operators.Resources
+import SummonDB.Cost.Operators.Physical
 import SummonDB.Physical.Join.Metrics
 import SummonDB.Physical.Join.Ordering
 
@@ -17,7 +17,7 @@ inductive PhysicalJoinAlgo where
 
 /-- Runtime/storage capability gates for selecting a physical join algorithm. -/
 structure JoinCapabilities where
-  prices : Cost.ResourceWeights := .legacy
+  prices : Cost.ResourceWeights := .execution
   sizing : Cost.RowSizing := {}
   /-- Optional upper bound on build-side rows allowed in memory. -/
   maxBuildRows : Option Nat := none
@@ -39,10 +39,8 @@ def innerJoinResources (w : Weights) (sz : Cost.RowSizing) (l r : Nat) (p : Pred
   match algo with
   | .nestedLoop => Cost.joinResources w sz l r out (Cost.probeWork w p l r)
   | .hashIndex spec =>
-    let build := r * (w.scan + spec.keys.length * w.scalar)
-    let probeWork := if r == 0 then 0 else probe spec
-    let base := Cost.joinResources w sz l r out (build + probeWork)
-    {base with peakMemory := base.peakMemory + r * sz.hashEntryBytes}
+    let residual := if spec.residual == .const true then 0 else spec.residual.work
+    Cost.hashJoinResources w sz l r out spec.keys.length residual
   | .indexLookup spec =>
     {work := probe spec, bytes := (l + out) * sz.rowBytes, randIO := l, latency := l + probe spec}
 
@@ -52,7 +50,7 @@ theorem nestedLoop_resource_eq (s : Stats) (w : Weights) (sz : Cost.RowSizing)
       Cost.Node.localResources s w sz rows out (.join .inner p i j) := rfl
 
 def estimateInnerJoinCost (w : Weights) (l r : Nat) (p : Pred) (algo : PhysicalJoinAlgo)
-    (prices : Cost.ResourceWeights := .legacy) (sz : Cost.RowSizing := {}) :=
+    (prices : Cost.ResourceWeights := .execution) (sz : Cost.RowSizing := {}) :=
   prices.price (innerJoinResources w sz l r p algo)
 
 private def candidate (w : Weights) (caps : JoinCapabilities) (l r : Nat) (p : Pred)

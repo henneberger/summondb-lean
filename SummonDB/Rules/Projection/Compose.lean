@@ -101,25 +101,35 @@ end ProjectionCompose
 
 namespace DAG
 
+/-- Removing a projection saves one output slot per inner expression.
+    Do not spend those savings duplicating a previously factored computation. -/
+def preservesScalarWork (inner outer combined : List Expr)
+    (beforePred afterPred : Nat := 0) : Bool :=
+  decide (exprListSize combined + afterPred + inner.length ≤
+    exprListSize inner + exprListSize outer + beforePred)
+
 /-- Composed replacement for a `.project` or `.calc` node when its immediate child is
 another `.project` or `.calc`, guarded by `GrowthGuard`. -/
 def composeProjectNode (guard : GrowthGuard) (n child : Node) : Option Node :=
   match n, child with
   | .project es₂ _, .project es₁ j =>
     let es' := es₂.map (Lineage.projection es₁).substitute
-    if guard.allows (exprListSize es₁ + exprListSize es₂) (exprListSize es') then
+    if preservesScalarWork es₁ es₂ es' &&
+        guard.allows (exprListSize es₁ + exprListSize es₂) (exprListSize es') then
       some (.project es' j)
     else none
   | .project es₂ _, .calc p₁ es₁ j =>
     let es' := es₂.map (Lineage.projection es₁).substitute
-    if guard.allows (exprListSize es₁ + exprListSize es₂) (exprListSize es') then
+    if preservesScalarWork es₁ es₂ es' &&
+        guard.allows (exprListSize es₁ + exprListSize es₂) (exprListSize es') then
       some (.calc p₁ es' j)
     else none
   | .calc p₂ es₂ _, .project es₁ j =>
     let lin := Lineage.projection es₁
     let p' := lin.predicate p₂
     let es' := es₂.map lin.substitute
-    if guard.allows (exprListSize es₁ + exprListSize es₂ + p₂.size)
+    if preservesScalarWork es₁ es₂ es' p₂.size p'.size &&
+        guard.allows (exprListSize es₁ + exprListSize es₂ + p₂.size)
         (exprListSize es' + p'.size) then
       some (.calc p' es' j)
     else none
@@ -127,7 +137,8 @@ def composeProjectNode (guard : GrowthGuard) (n child : Node) : Option Node :=
     let lin := Lineage.projection es₁
     let p' := .and p₁ (lin.predicate p₂)
     let es' := es₂.map lin.substitute
-    if guard.allows (exprListSize es₁ + exprListSize es₂ + p₁.size + p₂.size)
+    if preservesScalarWork es₁ es₂ es' (1 + p₁.size + p₂.size) p'.size &&
+        guard.allows (exprListSize es₁ + exprListSize es₂ + p₁.size + p₂.size)
         (exprListSize es' + p'.size) then
       some (.calc p' es' j)
     else none

@@ -37,20 +37,20 @@ private def spec : PointLookupSpec := extractPointLookup p
 private def idx : EquiIndex := EquiIndex.build [0] tbl
 
 private def caps : AccessCapabilities :=
-  { prices := .legacy
+  { prices := { work := 1 }
     rowBytes := 64
     pageBytes := 4096
     hasIndex := fun cols => cols == [0] }
 
 private def scanCostLegacy : Nat :=
-  estimateAccessCost {} 1000 2 p .fullScan .legacy 64 4096
+  estimateAccessCost {} 1000 2 p .fullScan { work := 1 } 64 4096
 
 private def idxCostLegacy : Nat :=
-  estimateAccessCost {} 1000 2 p (.pointLookup spec) .legacy 64 4096
+  estimateAccessCost {} 1000 2 p (.pointLookup spec) { work := 1 } 64 4096
 
 /-! ## Explicit expected behaviour of the selector -/
 
-/-- Under legacy pricing the seek is chosen and is strictly cheaper than a full scan. -/
+/-- Under work-only pricing the seek is chosen and is strictly cheaper than a full scan. -/
 private def chosenExact : AccessCandidate := selectAccessPath {} caps 1000 2 p
 /-- High `randIO` price makes the sequential scan win (price reversal). -/
 private def chosenScan : AccessCandidate :=
@@ -127,7 +127,7 @@ theorem exec_sound (path : AccessPath) (prebuilt : Option EquiIndex) (q : Pred) 
 
 set_option maxHeartbeats 2000000 in
 theorem concrete_regression :
-    -- positive: seek selected under legacy pricing and strictly cheaper than a scan
+    -- positive: seek selected under work-only pricing and strictly cheaper than a scan
     chosenExact.path = .pointLookup spec ∧
     chosenExact.estimatedCost < scanCostLegacy ∧
     chosenExact.estimatedCost = idxCostLegacy ∧

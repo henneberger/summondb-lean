@@ -1,4 +1,9 @@
 #include "candidate.hpp"
+#include "duckdb/storage/statistics/string_stats.hpp"
+#include "duckdb/storage/statistics/node_statistics.hpp"
+#include "duckdb/function/scalar/compressed_materialization_utils.hpp"
+#include "duckdb/execution/expression_executor.hpp"
+#include "duckdb/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "duckdb/function/aggregate/distributive_functions.hpp"
 #include "duckdb/planner/operator/logical_filter.hpp"
@@ -9,6 +14,9 @@
 #include "duckdb/execution/operator/join/physical_blockwise_nl_join.hpp"
 #include "duckdb/planner/expression/bound_case_expression.hpp"
 #include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "duckdb/parser/constraints/foreign_key_constraint.hpp"
+#include "duckdb/parser/constraints/not_null_constraint.hpp"
+#include "duckdb/parser/constraints/unique_constraint.hpp"
 #include "duckdb/execution/reservoir_sample.hpp"
 #include "duckdb/storage/statistics/numeric_stats.hpp"
 #include "duckdb/planner/planner.hpp"
@@ -529,7 +537,7 @@ void emitEvidenceBound(Code &out, const LogicalType &t, bool has_val, int64_t nu
     signedNumber(out, int64_t(scaled));
 }
 
-Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const string &path) {
+Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const string &path, Program &profiles) {
     auto &ids = g.GetColumnIds();
     Code out{90, id, ids.size()};
     const IcebergEvidence *ice = (g.GetTable() == nullptr) ? lookupIcebergEvidence(g) : nullptr;
@@ -565,6 +573,24 @@ Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const s
                 stats = g.function.statistics_extended(ctx, input);
             } else if (g.function.statistics)
                 stats = g.function.statistics(ctx, g.bind_data.get(), col.GetPrimaryIndex());
+        }
+        // Restrict the compact encoding to nonempty one-byte ASCII keys.
+        // Obtain the code range from the same encoder used by the aggregate.
+        if (stats && g.GetTable() && g.GetColumnType(col) == LogicalType::VARCHAR &&
+            stats->GetStatsType() == StatisticsType::STRING_STATS && StringStats::HasMinMax(*stats) &&
+            StringStats::HasMaxStringLength(*stats) && StringStats::MaxStringLength(*stats) == 1) {
+            auto lo = StringStats::Min(*stats), hi = StringStats::Max(*stats);
+            if (lo.size() == 1 && hi.size() == 1 && lo[0] > 0 && (unsigned char)hi[0] < 128) {
+                auto encoded = [&](const string &bound) {
+                    vector<Expr> args;
+                    args.push_back(make_uniq<BoundConstantExpression>(Value(bound)));
+                    BoundFunctionExpression expr(
+                        BoundScalarFunction(CMStringCompressFun::GetFunction(LogicalType::UTINYINT)),
+                        std::move(args), nullptr);
+                    return ExpressionExecutor::EvaluateScalar(ctx, expr).GetValue<uint8_t>();
+                };
+                profiles.push_back({95, id, idx_t(&col - &ids[0]), encoded(lo), encoded(hi)});
+            }
         }
         out.push_back(stats ? stats->GetDistinctCount() : 0);
         out.push_back(GetTypeIdSize(g.GetColumnType(col).InternalType()));
@@ -819,10 +845,11 @@ void aggregate(Code &out, LogicalAggregate &a, const Bindings &b) {
 }
 
 struct Import {
-    struct IcebergScanRecord {
+    struct ScanRecord {
         idx_t scan_id;
         const IcebergEvidence *ev;
         vector<ColumnIndex> col_ids;
+        const TableCatalogEntry *table = nullptr;
 
         idx_t findColPos(idx_t table_col) const {
             for (idx_t pos = 0; pos < col_ids.size(); ++pos) {
@@ -836,9 +863,57 @@ struct Import {
     string path;
     Program code, profiles;
     vector<LogicalOperator *> nodes;
-    vector<IcebergScanRecord> iceberg_scans;
+    vector<ScanRecord> iceberg_scans, native_scans;
     unordered_map<string, vector<idx_t>> iceberg_by_table;
     unordered_map<string, idx_t> scan_key_to_id;
+
+    // Only declared constraints on complete native table scans. Skip generated
+    // columns so logical, physical and scan column IDs share the same numbering.
+    // Neither an estimated cardinality nor a distinct count certifies a key.
+    void emitNativeConstraints() {
+        for (const auto &scan : native_scans) {
+            const auto &table = *scan.table;
+            // Query-local identity, independent of names and requested layout.
+            // Lean decides whether another layout covers this scan.
+            auto first = std::find_if(native_scans.begin(), native_scans.end(),
+                                      [&](const ScanRecord &s) { return s.table == scan.table; });
+            Code layout{94, scan.scan_id, first->scan_id};
+            for (const auto &col : scan.col_ids) layout.push_back(col.GetPrimaryIndex());
+            profiles.push_back(std::move(layout));
+            Code nonnull{97, scan.scan_id};
+            for (const auto &constraint : table.GetConstraints()) {
+                if (constraint->type == ConstraintType::NOT_NULL) {
+                    auto pos = scan.findColPos(constraint->Cast<NotNullConstraint>().index.index);
+                    if (pos != DConstants::INVALID_INDEX) nonnull.push_back(pos);
+                } else if (constraint->type == ConstraintType::UNIQUE) {
+                    auto &key = constraint->Cast<UniqueConstraint>();
+                    if (!key.IsPrimaryKey()) continue;
+                    auto cols = key.GetLogicalIndexes(table.GetColumns());
+                    Code pk{98, scan.scan_id};
+                    for (auto col : cols) {
+                        auto pos = scan.findColPos(col.index);
+                        if (pos != DConstants::INVALID_INDEX) pk.push_back(pos);
+                    }
+                    if (!cols.empty() && pk.size() == cols.size() + 2) profiles.push_back(std::move(pk));
+                } else if (constraint->type == ConstraintType::FOREIGN_KEY) {
+                    const auto &fk = constraint->Cast<ForeignKeyConstraint>().info;
+                    // A composite FK cannot be decomposed into independent nullable FKs.
+                    if (!fk.IsAppendConstraint() || fk.fk_keys.size() != 1 || fk.pk_keys.size() != 1) continue;
+                    auto child = scan.findColPos(fk.fk_keys.front().index);
+                    if (child == DConstants::INVALID_INDEX) continue;
+                    for (const auto &parent : native_scans) {
+                        const auto &target = *parent.table;
+                        if (&target.catalog != &table.catalog || target.schema.name != fk.schema ||
+                            target.name != fk.table) continue;
+                        auto pos = parent.findColPos(fk.pk_keys.front().index);
+                        if (pos != DConstants::INVALID_INDEX)
+                            profiles.push_back({99, scan.scan_id, child, parent.scan_id, pos});
+                    }
+                }
+            }
+            if (nonnull.size() > 2) profiles.push_back(std::move(nonnull));
+        }
+    }
 
     void emitIcebergForeignKeys() {
         for (const auto &child : iceberg_scans) {
@@ -895,10 +970,7 @@ struct Import {
                 if (!get.extra_info.sample_options && !get.table_filters.HasFilters() &&
                     get.projection_ids.empty()) {
                     string scan_key;
-                    if (auto table = get.GetTable()) {
-                        scan_key =
-                            "tbl:" + table->catalog.GetName() + "." + table->schema.name + "." + table->name;
-                    } else if (get.function.GetName() == "iceberg_scan" && !get.parameters.empty()) {
+                    if (!get.GetTable() && get.function.GetName() == "iceberg_scan" && !get.parameters.empty()) {
                         scan_key = "iceberg:" + get.parameters[0].ToString();
                     }
                     if (!scan_key.empty()) {
@@ -919,7 +991,7 @@ struct Import {
             c = {0, scan_id, op.EstimateCardinality(ctx)};
             if (op.type == Op::LOGICAL_GET && !reused) {
                 auto &get = op.Cast<LogicalGet>();
-                profiles.push_back(statistics(get, ctx, scan_id, c[2], path));
+                profiles.push_back(statistics(get, ctx, scan_id, c[2], path, profiles));
                 if ((get.GetTable() || get.function.GetName() == "iceberg_scan") &&
                     get.function.projection_pushdown)
                     profiles.push_back({93, scan_id});
@@ -928,6 +1000,17 @@ struct Import {
                     for (idx_t i = 0; i < op.types.size(); ++i)
                         if (op.types[i] == LogicalType::INTEGER) integers.push_back(i);
                 if (integers.size() > 2) profiles.push_back(std::move(integers));
+                if (auto table = get.GetTable()) {
+                    if (table->IsDuckTable() && !table->HasGeneratedColumns() && !get.at_clause &&
+                        get.function.projection_pushdown && get.bind_data &&
+                        !get.extra_info.sample_options && !get.table_filters.HasFilters() &&
+                        get.projection_ids.empty() && std::none_of(get.GetColumnIds().begin(),
+                            get.GetColumnIds().end(), [](const ColumnIndex &c) {
+                                return !c.HasPrimaryIndex() || c.IsVirtualColumn() ||
+                                       c.HasChildren() || c.IsPushdownExtract();
+                            }))
+                        native_scans.push_back({scan_id, nullptr, get.GetColumnIds(), &*table});
+                }
                 if (auto *ev = lookupIcebergEvidence(get)) {
                     idx_t has_exact =
                         (ev->delete_files == 0 && ev->equality_deletes == 0 && ev->position_deletes == 0)
@@ -936,7 +1019,7 @@ struct Import {
                     profiles.push_back({96, scan_id, has_exact, ev->total_records, idx_t(ev->snapshot_id),
                                         ev->format_version, ev->delete_files, ev->equality_deletes,
                                         ev->position_deletes});
-                    IcebergScanRecord rec{scan_id, ev, get.GetColumnIds()};
+                    ScanRecord rec{scan_id, ev, get.GetColumnIds()};
                     Code nonnull{97, scan_id};
                     for (const auto &col : ev->columns) {
                         if (col.null_count == 0) {
@@ -1170,6 +1253,20 @@ struct Reader {
             args.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(len)));
             return FunctionBinder(ctx).BindScalarFunction(DEFAULT_SCHEMA, "substring", std::move(args));
         }
+        case 40: {
+            auto literal = value(types), column = value(types), pattern = value(types);
+            vector<Expr> check, args;
+            check.push_back(column->Copy());
+            check.push_back(std::move(literal));
+            args.push_back(std::move(column));
+            args.push_back(std::move(pattern));
+            auto like = FunctionBinder(ctx).BindScalarFunction(DEFAULT_SCHEMA, "~~", std::move(args), true);
+            auto absent = make_uniq<BoundOperatorExpression>(E::OPERATOR_NOT, LogicalType::BOOLEAN);
+            absent->GetChildrenMutable().push_back(
+                FunctionBinder(ctx).BindScalarFunction(DEFAULT_SCHEMA, "contains", std::move(check)));
+            return make_uniq<BoundCaseExpression>(std::move(absent),
+                make_uniq<BoundConstantExpression>(Value::BOOLEAN(false)), std::move(like));
+        }
         case 15:
         case 16:
         case 17:
@@ -1230,6 +1327,13 @@ struct Reader {
         auto tag = next();
         if (tag < 2) return make_uniq<BoundConstantExpression>(Value::BOOLEAN(tag));
         if (tag == 11) return make_uniq<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
+        if (tag == 12) {
+            auto op = make_uniq<BoundOperatorExpression>(E::COMPARE_IN, LogicalType::BOOLEAN);
+            auto &args = op->GetChildrenMutable();
+            args.push_back(value(types));
+            for (auto n = next(); n; --n) args.push_back(value(types));
+            return op;
+        }
         if (tag <= 4) {
             auto left = value(types);
             auto right = value(types);
@@ -1323,10 +1427,27 @@ struct Lower {
         idx_t scan_col;
     };
 
-    unique_ptr<JoinFilterPushdownInfo> buildDynamicFilters(JoinType join_type,
-                                                           const vector<JoinCondition> &conditions,
-                                                           const vector<DynTarget> &targets,
-                                                           const vector<PhysicalOperator *> &built) {
+    static void collectScansForNode(PhysicalOperator &op, idx_t scan_node,
+                                    const unordered_map<const PhysicalOperator *, idx_t> &scan_origin,
+                                    vector<PhysicalTableScan *> &out) {
+        if (op.type == PhysicalOperatorType::TABLE_SCAN) {
+            auto it = scan_origin.find(&op);
+            if (it != scan_origin.end() && it->second == scan_node) {
+                out.push_back(&op.Cast<PhysicalTableScan>());
+            }
+            return;
+        }
+        // Do not cross materialized CTE scans into a shared producer table.
+        if (op.type == PhysicalOperatorType::CTE_SCAN) return;
+        for (auto &child : op.children) {
+            collectScansForNode(child.get(), scan_node, scan_origin, out);
+        }
+    }
+
+    unique_ptr<JoinFilterPushdownInfo>
+    buildDynamicFilters(JoinType join_type, const vector<JoinCondition> &conditions,
+                        const vector<DynTarget> &targets, PhysicalOperator &probe_root,
+                        const unordered_map<const PhysicalOperator *, idx_t> &scan_origin) {
         if (targets.empty() || !JoinFilterPushdownUtil::JoinTypeIsSupported(join_type)) return nullptr;
         auto info = make_uniq<JoinFilterPushdownInfo>();
         info->build_side_has_filter = true;
@@ -1336,32 +1457,40 @@ struct Lower {
         auto &max_entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
             ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, "max"));
         FunctionBinder binder(ctx);
+        auto is_supported = [](const LogicalType &ty) {
+            return ty.IsIntegral() || ty.id() == LogicalTypeId::DATE ||
+                   ty.id() == LogicalTypeId::TIMESTAMP || ty.id() == LogicalTypeId::TIMESTAMP_TZ ||
+                   ty.id() == LogicalTypeId::DECIMAL || ty.id() == LogicalTypeId::VARCHAR ||
+                   ty.id() == LogicalTypeId::FLOAT || ty.id() == LogicalTypeId::DOUBLE;
+        };
         unordered_map<PhysicalTableScan *, idx_t> scan_map;
         unordered_map<idx_t, idx_t> cond_to_filter;
         for (auto &t : targets) {
-            if (t.cond_idx >= conditions.size() || t.scan_node >= built.size() || !built[t.scan_node])
-                continue;
-            if (built[t.scan_node]->type != PhysicalOperatorType::TABLE_SCAN) continue;
-            auto &scan = built[t.scan_node]->Cast<PhysicalTableScan>();
+            if (t.cond_idx >= conditions.size()) continue;
+            vector<PhysicalTableScan *> matched_scans;
+            collectScansForNode(probe_root, t.scan_node, scan_origin, matched_scans);
+            if (matched_scans.size() != 1) continue;
+            auto &scan = *matched_scans[0];
             if (!scan.function.filter_pushdown || !scan.projection_ids.empty()) continue;
-            if (t.scan_col >= scan.GetTypes().size()) continue;
+            if (t.scan_col >= scan.GetTypes().size() || t.scan_col >= scan.column_ids.size()) continue;
+            if (scan.column_ids[t.scan_col].IsVirtualColumn()) continue;
             auto &cond = conditions[t.cond_idx];
-            if (!cond.IsComparison() || cond.GetComparisonType() != E::COMPARE_EQUAL) continue;
+            if (!cond.IsComparison()) continue;
+            auto cmp = cond.GetComparisonType();
+            if (cmp != E::COMPARE_EQUAL && cmp != E::COMPARE_NOT_DISTINCT_FROM) continue;
             auto col_type = scan.GetTypes()[t.scan_col];
-            if (!col_type.IsIntegral() && col_type.id() != LogicalTypeId::DATE &&
-                col_type.id() != LogicalTypeId::DECIMAL && col_type.id() != LogicalTypeId::VARCHAR)
-                continue;
-            if (col_type != cond.GetRHS().GetReturnType()) continue;
+            auto rhs_type = cond.GetRHS().GetReturnType();
+            if (!is_supported(col_type) || !is_supported(rhs_type)) continue;
             idx_t filter_idx;
             auto cit = cond_to_filter.find(t.cond_idx);
             if (cit == cond_to_filter.end()) {
                 filter_idx = info->join_condition.size();
                 info->join_condition.push_back(t.cond_idx);
                 vector<Expr> min_args, max_args;
-                min_args.push_back(make_uniq<BoundReferenceExpression>(col_type, filter_idx));
-                max_args.push_back(make_uniq<BoundReferenceExpression>(col_type, filter_idx));
-                auto min_fn = min_entry.functions.GetFunctionByArguments(ctx, {col_type});
-                auto max_fn = max_entry.functions.GetFunctionByArguments(ctx, {col_type});
+                min_args.push_back(make_uniq<BoundReferenceExpression>(rhs_type, filter_idx));
+                max_args.push_back(make_uniq<BoundReferenceExpression>(rhs_type, filter_idx));
+                auto min_fn = min_entry.functions.GetFunctionByArguments(ctx, {rhs_type});
+                auto max_fn = max_entry.functions.GetFunctionByArguments(ctx, {rhs_type});
                 info->min_max_aggregates.push_back(binder.BindAggregateFunction(min_fn, std::move(min_args)));
                 info->min_max_aggregates.push_back(binder.BindAggregateFunction(max_fn, std::move(max_args)));
                 cond_to_filter[t.cond_idx] = filter_idx;
@@ -1374,13 +1503,14 @@ struct Lower {
                 if (!scan.dynamic_filters) scan.dynamic_filters = make_shared_ptr<DynamicTableFilterSet>();
                 JoinFilterPushdownFilter pf;
                 pf.dynamic_filters = scan.dynamic_filters;
-                pf.estimated_scan_cardinality = scan.estimated_cardinality;
+                pf.estimated_scan_cardinality = std::max<idx_t>(scan.estimated_cardinality, 1);
                 probe_idx = info->probe_info.size();
                 info->probe_info.push_back(std::move(pf));
                 scan_map[&scan] = probe_idx;
             } else {
                 probe_idx = sit->second;
             }
+            if (col_type != rhs_type) continue;
             JoinFilterPushdownColumn col_info;
             col_info.join_filter_idx = filter_idx;
             col_info.probe_column_index = ColumnBinding(TableIndex(0), ProjectionIndex(t.scan_col));
@@ -1391,7 +1521,8 @@ struct Lower {
     }
 
     PhysicalOperator &join(Reader &in, PhysicalOperator &l, PhysicalOperator &r, idx_t hash, idx_t rows,
-                           const vector<PhysicalOperator *> &built) {
+                           const vector<PhysicalOperator *> &built,
+                           const unordered_map<const PhysicalOperator *, idx_t> &scan_origin) {
         auto selected = PhysicalOperatorType(in.next());
         if ((selected == PhysicalOperatorType::HASH_JOIN) != (hash != 0))
             throw Unsupported{"inconsistent hash policy"};
@@ -1448,7 +1579,7 @@ struct Lower {
                 both.insert(both.end(), rt.begin(), rt.end());
                 op.conditions.emplace_back(in.condition(both));
             }
-            auto pushdown = buildDynamicFilters(kind, op.conditions, dyn_targets, built);
+            auto pushdown = buildDynamicFilters(kind, op.conditions, dyn_targets, l, scan_origin);
             return planner.Make<PhysicalHashJoin>(op, l, r, std::move(op.conditions), kind,
                                                   vector<ProjectionIndex>{}, vector<ProjectionIndex>{},
                                                   vector<LogicalType>{}, rows, std::move(pushdown));
@@ -1520,9 +1651,16 @@ struct Lower {
         });
         return ok;
     }
+    // denominator is a one-based call slot selected by Lean, or zero for COUNT(arg).
+    struct SharedTotal {
+        idx_t avg, sum, denominator;
+    };
+
+    using PerfectKeys = vector<std::pair<idx_t, idx_t>>;
+
     PhysicalOperator &aggregate(LogicalOperator &op, PhysicalOperator &left, idx_t rows,
-                                const vector<std::pair<idx_t, idx_t>> &shared,
-                                const vector<Expr> *override_groups = nullptr) {
+                                const vector<SharedTotal> &shared,
+                                const vector<Expr> *override_groups, const PerfectKeys &perfect) {
         if (op.type == Op::LOGICAL_DISTINCT) return distinct(left, rows);
         if (op.type == Op::LOGICAL_WINDOW) {
             auto &window = planner.Make<PhysicalWindow>(op.types, std::move(op.expressions), rows);
@@ -1530,58 +1668,150 @@ struct Lower {
             return window;
         }
         auto &a = op.Cast<LogicalAggregate>();
+        vector<Expr> calls;
+        for (auto &call : a.expressions)
+            calls.push_back(call->Copy());
+        if (override_groups && !shared.empty() && shared.front().avg != calls.size()) throw Unsupported{"shared total on decorrelated aggregate"};
+        const auto &keys = override_groups ? *override_groups : a.groups;
+        vector<Expr> groupKeys;
+        for (auto &e : keys)
+            groupKeys.push_back(e->Copy());
+        Types output;
+        if (override_groups) {
+            for (auto &e : groupKeys) output.push_back(e->GetReturnType());
+            for (auto &e : calls) output.push_back(e->GetReturnType());
+        } else {
+            output = a.types;
+        }
+        return lowerAggregate(left, rows, shared, std::move(groupKeys), std::move(calls), output, perfect);
+    }
+
+    // Let the bound SUM specialize its accumulator from the actual storage
+    // bounds. Only filters and direct references preserve the scan bounds.
+    void bindSumStatistics(PhysicalOperator &left, BoundAggregateExpression &call) {
+        if (call.Function().GetName() != "sum" || !call.Function().HasStatisticsCallback() ||
+            call.IsDistinct() || call.GetChildren().size() != 1) return;
+        auto arg = call.GetChildren()[0].get();
+        auto source = &left;
+        while (source->type == PhysicalOperatorType::PROJECTION || source->type == PhysicalOperatorType::FILTER) {
+            if (source->type == PhysicalOperatorType::PROJECTION) {
+                if (arg->GetExpressionClass() != C::BOUND_REF) return;
+                auto col = arg->Cast<BoundReferenceExpression>().Index();
+                arg = source->Cast<PhysicalProjection>().select_list.at(col).get();
+            }
+            source = &(*source->children.begin()).get();
+        }
+        if (source->type != PhysicalOperatorType::TABLE_SCAN || arg->GetExpressionClass() != C::BOUND_REF) return;
+        auto &scan = source->Cast<PhysicalTableScan>();
+        if (!scan.function.cardinality || !scan.projection_ids.empty() || !scan.bind_data ||
+            scan.function.GetName() != "seq_scan") return;
+        auto bound = scan.function.cardinality(ctx, scan.bind_data.get());
+        if (!bound || !bound->has_max_cardinality) return;
+        auto &id = scan.column_ids.at(arg->Cast<BoundReferenceExpression>().Index());
+        if (id.IsVirtualColumn()) return;
+        unique_ptr<BaseStatistics> stats;
+        if (scan.function.statistics_extended) {
+            TableFunctionGetStatisticsInput request(scan.bind_data.get(), id);
+            stats = scan.function.statistics_extended(ctx, request);
+        } else if (scan.function.statistics)
+            stats = scan.function.statistics(ctx, scan.bind_data.get(), id.GetPrimaryIndex());
+        if (!stats || stats->GetType() != arg->GetReturnType()) return;
+        vector<BaseStatistics> columns;
+        columns.push_back(std::move(*stats));
+        AggregateStatisticsInput data(call.BindInfo().get(), columns, bound.get());
+        call.Function().GetStatisticsCallback()(ctx, call, data);
+    }
+
+    // Bound and remapped aggregates consume the same Lean-selected sharing instructions.
+    PhysicalOperator &lowerAggregate(PhysicalOperator &left, idx_t rows,
+                                     const vector<SharedTotal> &shared,
+                                     vector<Expr> groupKeys, vector<Expr> calls, const Types &result_types,
+                                     const PerfectKeys &perfect = {}) {
         vector<Expr> args;
         Types types;
         auto extract = [&](Expr &e) {
             if (!e) return;
+            // A repeated column reference is the same input vector. Do not
+            // deduplicate computed expressions or speculate volatile work.
+            if (e->GetExpressionClass() == C::BOUND_REF) {
+                for (idx_t i = 0; i < args.size(); ++i) {
+                    if (args[i]->GetExpressionClass() == C::BOUND_REF &&
+                        e->GetReturnType() == types[i] && e->Equals(*args[i])) {
+                        e = ref(types, i);
+                        return;
+                    }
+                }
+            }
             types.push_back(e->GetReturnType());
             args.push_back(std::move(e));
             e = ref(types, args.size() - 1);
         };
-        vector<Expr> calls;
-        for (auto &call : a.expressions)
-            calls.push_back(call->Copy());
-        if (override_groups) {
-            if (!shared.empty()) throw Unsupported{"shared total on decorrelated aggregate"};
-            Types output;
-            vector<Expr> groupKeys;
-            for (auto &e : *override_groups) {
-                output.push_back(e->GetReturnType());
-                groupKeys.push_back(e->Copy());
-                extract(groupKeys.back());
+        auto output = result_types;
+        const auto groups = groupKeys.size();
+        const auto original_calls = calls.size();
+        // Lean certifies that the retained keys determine these columns.
+        // FIRST therefore returns the same value (including NULL) for every
+        // row of a group. Restore the original schema before any parent runs.
+        if (!shared.empty() && shared.front().avg == original_calls) {
+            vector<bool> dependent(groups, false);
+            for (auto item : shared) dependent.at(item.sum) = true;
+            vector<Expr> keys;
+            Types reduced;
+            vector<idx_t> positions(groups);
+            for (idx_t i = 0; i < groups; ++i) {
+                if (dependent[i]) continue;
+                positions[i] = keys.size();
+                reduced.push_back(output.at(i));
+                keys.push_back(std::move(groupKeys[i]));
             }
-            for (auto &e : calls) {
-                output.push_back(e->GetReturnType());
-                auto &call = e->Cast<BoundAggregateExpression>();
-                for (auto &arg : call.GetChildrenMutable())
-                    extract(arg);
-                extract(call.GetFilterMutable());
+            if (keys.empty()) throw Unsupported{"missing grouping determinant"};
+            reduced.insert(reduced.end(), output.begin() + groups, output.end());
+            auto &catalog = Catalog::GetSystemCatalog(ctx);
+            auto &entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
+                ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, "first"));
+            for (auto item : shared) {
+                auto i = item.sum;
+                positions[i] = reduced.size();
+                vector<Expr> inputs;
+                inputs.push_back(std::move(groupKeys[i]));
+                auto fn = entry.functions.GetFunctionByArguments(ctx, {output.at(i)});
+                calls.push_back(FunctionBinder(ctx).BindAggregateFunction(fn, std::move(inputs)));
+                reduced.push_back(calls.back()->GetReturnType());
             }
-            PhysicalOperator *input_op = &left;
-            if (!args.empty()) {
-                input_op = &planner.Make<PhysicalProjection>(types, std::move(args), left.estimated_cardinality);
-                input_op->children.push_back(left);
-            }
-            auto &result = groupKeys.empty()
-                               ? planner.Make<PhysicalUngroupedAggregate>(
-                                     output, std::move(calls), rows, TupleDataValidityType::CAN_HAVE_NULL_VALUES)
-                               : planner.Make<PhysicalHashAggregate>(ctx, output, std::move(calls),
-                                                                     std::move(groupKeys), rows);
-            result.children.push_back(*input_op);
-            return result;
+            const auto kept = keys.size();
+            auto &agg = lowerAggregate(left, rows, {}, std::move(keys), std::move(calls), reduced);
+            vector<Expr> restore;
+            for (auto i : positions) restore.push_back(ref(reduced, i));
+            for (idx_t i = 0; i < original_calls; ++i) restore.push_back(ref(reduced, kept + i));
+            auto &proj = planner.Make<PhysicalProjection>(output, std::move(restore), rows);
+            proj.children.push_back(agg);
+            return proj;
         }
-        auto output = a.types;
-        auto groups = a.groups.size();
+        // Keep logical call indices stable during rewriting. Remove redundant
+        // count states only after constructing the final projection.
+        vector<bool> omit(original_calls, false);
+        for (auto item : shared)
+            if (item.denominator && item.denominator - 1 != item.avg) omit.at(item.avg) = true;
+        vector<idx_t> slots;
+        idx_t removed = 0;
+        for (idx_t i = 0; i < original_calls; ++i) {
+            slots.push_back(i - removed);
+            if (omit[i]) ++removed;
+        }
+        auto resultRef = [&](idx_t i) -> Expr {
+            auto slot = i < original_calls ? slots[i] : i - removed;
+            return make_uniq<BoundReferenceExpression>(output.at(groups + i), groups + slot);
+        };
         vector<Expr> finish;
-        for (idx_t i = 0; i < output.size(); ++i)
-            finish.push_back(ref(output, i));
+        for (idx_t i = 0; i < groups; ++i) finish.push_back(ref(output, i));
+        for (idx_t i = 0; i < original_calls; ++i) finish.push_back(resultRef(i));
         for (auto item : shared) {
-            idx_t avg = item.first, sum = item.second;
+            idx_t avg = item.avg, sum = item.sum;
             auto &v = calls.at(avg)->Cast<BoundAggregateExpression>();
 
             auto &arg = *v.GetChildren().at(0);
             auto type = arg.GetReturnType();
-            if (sum == a.expressions.size()) {
+            if (sum == original_calls) {
                 if (v.Function().GetName() != "sum" || v.IsDistinct() || v.GetFilter() ||
                     type != LogicalType::INTEGER || v.GetReturnType() != LogicalType::HUGEINT ||
                     arg.GetExpressionClass() != C::BOUND_FUNCTION)
@@ -1594,7 +1824,7 @@ struct Lower {
                     operands[1]->GetReturnType() != LogicalType::INTEGER)
                     throw Unsupported{"factored product shape"};
                 vector<Expr> factors;
-                factors.push_back(ref(output, groups + avg));
+                factors.push_back(resultRef(avg));
                 factors.push_back(
                     BoundCastExpression::AddCastToType(ctx, operands[1]->Copy(), LogicalType::HUGEINT));
                 finish[groups + avg] =
@@ -1621,25 +1851,60 @@ struct Lower {
                 u.IsDistinct() || v.GetFilter() || u.GetFilter() || !arg.Equals(*u.GetChildren().at(0)))
                 throw Unsupported{"incompatible shared total"};
             if (type.id() != LogicalTypeId::DECIMAL) throw Unsupported{"shared total type"};
-            auto count = CountFun::GetFunctions().GetFunctionByArguments(ctx, {type});
-            vector<Expr> arguments;
-            arguments.push_back(arg.Copy());
-            calls[avg] = FunctionBinder(ctx).BindAggregateFunction(count, std::move(arguments));
+            auto denom = item.denominator ? item.denominator - 1 : avg;
+            if (!item.denominator) {
+                auto count = CountFun::GetFunctions().GetFunctionByArguments(ctx, {type});
+                vector<Expr> arguments;
+                arguments.push_back(arg.Copy());
+                calls[avg] = FunctionBinder(ctx).BindAggregateFunction(count, std::move(arguments));
+            } else if (denom == avg) {
+                calls[avg] = FunctionBinder(ctx).BindAggregateFunction(CountStarFun::GetFunction(), {});
+            } else {
+                auto &count = calls.at(denom)->Cast<BoundAggregateExpression>();
+                if (count.Function().GetName() != "count_star" || count.GetFilter() || count.IsDistinct())
+                    throw Unsupported{"invalid shared denominator"};
+            }
             output[groups + avg] = LogicalType::BIGINT;
             vector<Expr> divide;
-            for (auto col : {sum, avg})
-                divide.push_back(
-                    BoundCastExpression::AddCastToType(ctx, ref(output, groups + col), LogicalType::DOUBLE));
+            for (auto col : {sum, denom})
+                divide.push_back(BoundCastExpression::AddCastToType(ctx, resultRef(col), LogicalType::DOUBLE));
             finish[groups + avg] =
                 FunctionBinder(ctx).BindScalarFunction(DEFAULT_SCHEMA, "/", std::move(divide), true);
         }
-        vector<Expr> groupKeys;
-        for (auto &e : a.groups) {
-            groupKeys.push_back(e->Copy());
-            extract(groupKeys.back());
+        if (removed) {
+            for (idx_t i = original_calls; i-- > 0;) {
+                if (!omit[i]) continue;
+                calls.erase(calls.begin() + i);
+                output.erase(output.begin() + groups + i);
+            }
         }
+        vector<unique_ptr<BaseStatistics>> key_stats;
+        vector<idx_t> bits;
+        if (!perfect.empty() && perfect.size() == groups &&
+            std::all_of(groupKeys.begin(), groupKeys.end(), [](const Expr &e) {
+                return e->GetExpressionClass() == C::BOUND_REF && e->GetReturnType() == LogicalType::VARCHAR;
+            })) {
+            for (idx_t i = 0; i < groups; ++i) {
+                auto [lo, width] = perfect[i];
+                vector<Expr> encode, decode;
+                encode.push_back(std::move(groupKeys[i]));
+                output[i] = LogicalType::UTINYINT;
+                groupKeys[i] = make_uniq<BoundFunctionExpression>(
+                    BoundScalarFunction(CMStringCompressFun::GetFunction(output[i])), std::move(encode), nullptr);
+                decode.push_back(ref(output, i));
+                finish[i] = make_uniq<BoundFunctionExpression>(
+                    BoundScalarFunction(CMStringDecompressFun::GetFunction(output[i])), std::move(decode), nullptr);
+                auto stats = NumericStats::CreateEmpty(output[i]);
+                NumericStats::SetMin(stats, Value::UTINYINT(lo));
+                NumericStats::SetMax(stats, Value::UTINYINT(lo + (idx_t(1) << width) - 2));
+                key_stats.push_back(make_uniq<BaseStatistics>(std::move(stats)));
+                bits.push_back(width);
+            }
+        }
+        for (auto &key : groupKeys) extract(key);
         for (auto &e : calls) {
             auto &call = e->Cast<BoundAggregateExpression>();
+            bindSumStatistics(left, call);
             for (auto &arg : call.GetChildrenMutable())
                 extract(arg);
             extract(call.GetFilterMutable());
@@ -1649,14 +1914,17 @@ struct Lower {
             input = &planner.Make<PhysicalProjection>(types, std::move(args), left.estimated_cardinality);
             input->children.push_back(left);
         }
-        auto &result = a.groups.empty()
+        auto &result = !bits.empty()
+                           ? planner.Make<PhysicalPerfectHashAggregate>(ctx, output, std::move(calls),
+                                                                        std::move(groupKeys), key_stats, bits, rows)
+                           : groupKeys.empty()
                            ? planner.Make<PhysicalUngroupedAggregate>(
                                  output, std::move(calls), rows, TupleDataValidityType::CAN_HAVE_NULL_VALUES)
                            : planner.Make<PhysicalHashAggregate>(ctx, output, std::move(calls),
                                                                  std::move(groupKeys), rows);
         result.children.push_back(*input);
-        if (shared.empty()) return result;
-        auto &projection = planner.Make<PhysicalProjection>(a.types, std::move(finish), rows);
+        if (shared.empty() && bits.empty()) return result;
+        auto &projection = planner.Make<PhysicalProjection>(result_types, std::move(finish), rows);
         projection.children.push_back(result);
         return projection;
     }
@@ -1669,6 +1937,7 @@ struct Lower {
             bool is_scan = false;
         };
         vector<ScanMeta> scan_meta(code.size());
+        unordered_map<const PhysicalOperator *, idx_t> scan_origin;
         vector<idx_t> cte_prods;
         unordered_set<idx_t> cte_set;
         if (info.metrics.size() >= 10) {
@@ -1690,12 +1959,20 @@ struct Lower {
             Reader in{code[i], ctx};
             auto hash = in.next();
             auto rows = in.next();
-            vector<std::pair<idx_t, idx_t>> shared;
+            vector<SharedTotal> shared;
             for (auto n = in.next(); n; --n) {
-                auto avg = in.next();
-                shared.emplace_back(avg, in.next());
+                shared.push_back({in.next(), in.next(), in.next()});
             }
             auto tag = in.next();
+            PerfectKeys perfect;
+            if (tag == 15) {
+                for (auto n = in.next(); n; --n) {
+                    auto lo = in.next(), width = in.next();
+                    perfect.emplace_back(lo, width);
+                }
+                tag = in.next();
+                if (tag != 5) throw Unsupported{"perfect hash grouping"};
+            }
             auto child = [&]() -> PhysicalOperator & {
                 auto target = i + 1 + in.next();
                 if (cte_tables.count(target)) {
@@ -1710,7 +1987,9 @@ struct Lower {
                 }
                 if (node_consumed[target] && scan_meta[target].is_scan) {
                     auto &sm = scan_meta[target];
-                    return scan(*input.nodes.at(sm.id), sm.rows, sm.cols, true);
+                    auto &cloned = scan(*input.nodes.at(sm.id), sm.rows, sm.cols, true);
+                    if (cloned.type == PhysicalOperatorType::TABLE_SCAN) scan_origin[&cloned] = target;
+                    return cloned;
                 }
                 node_consumed[target] = true;
                 return *built.at(target);
@@ -1730,6 +2009,7 @@ struct Lower {
                                 lg.Cast<LogicalGet>().bind_data &&
                                 !lg.Cast<LogicalGet>().extra_info.sample_options;
                 built[i] = &scan(lg, rows, cols, can_copy || (--scanUses.at(id) > 0));
+                if (built[i]->type == PhysicalOperatorType::TABLE_SCAN) scan_origin[built[i]] = i;
             } else if (tag == 8) {
                 auto n = in.next();
                 Types empty;
@@ -1885,6 +2165,10 @@ struct Lower {
                     // Lean fused this projection into the single-use table scan.
                     if (left.type != PhysicalOperatorType::TABLE_SCAN || in.next() != types.size())
                         throw Unsupported{"scan projection layout"};
+                    auto oit = scan_origin.find(&left);
+                    if (oit != scan_origin.end() && scan_meta[oit->second].is_scan) {
+                        scan_meta[i] = scan_meta[oit->second];
+                    }
                     ++info.pruned;
                 } else if (tag == 1 || tag == 7) {
                     vector<Expr> select;
@@ -1898,7 +2182,7 @@ struct Lower {
                     project.children.push_back(*plan);
                     plan = &project;
                 } else if (tag == 3) {
-                    plan = &join(in, left, child(), hash, rows, built);
+                    plan = &join(in, left, child(), hash, rows, built, scan_origin);
                 } else if (tag == 4) {
                     auto off = in.next(), fetch = in.next(), n = in.next();
                     if (n) {
@@ -2062,38 +2346,8 @@ struct Lower {
                             syn_calls.push_back(std::move(agg_expr));
                         }
                         if (in.pos != in.code.size()) throw Unsupported{"synthesized aggregate trailing bytes"};
-                        vector<Expr> pre_args;
-                        Types pre_types;
-                        auto extract_arg = [&](Expr &e) {
-                            if (!e) return;
-                            auto t = e->GetReturnType();
-                            pre_types.push_back(t);
-                            pre_args.push_back(std::move(e));
-                            e = ref(pre_types, pre_args.size() - 1);
-                        };
-                        for (auto &ge : syn_groups)
-                            extract_arg(ge);
-                        for (auto &ce : syn_calls) {
-                            auto &call = ce->Cast<BoundAggregateExpression>();
-                            for (auto &arg : call.GetChildrenMutable())
-                                extract_arg(arg);
-                            extract_arg(call.GetFilterMutable());
-                        }
-                        PhysicalOperator *agg_in = plan;
-                        if (!pre_args.empty()) {
-                            agg_in = &planner.Make<PhysicalProjection>(pre_types, std::move(pre_args),
-                                                                       left.estimated_cardinality);
-                            agg_in->children.push_back(*plan);
-                        }
-                        auto &agg_op = syn_groups.empty()
-                                           ? planner.Make<PhysicalUngroupedAggregate>(
-                                                 out_types, std::move(syn_calls), rows,
-                                                 TupleDataValidityType::CAN_HAVE_NULL_VALUES)
-                                           : planner.Make<PhysicalHashAggregate>(ctx, out_types,
-                                                                                 std::move(syn_calls),
-                                                                                 std::move(syn_groups), rows);
-                        agg_op.children.push_back(*agg_in);
-                        plan = &agg_op;
+                        plan = &lowerAggregate(*plan, rows, shared, std::move(syn_groups),
+                                               std::move(syn_calls), out_types, perfect);
                     } else if (!op && tag == 9) {
                         // Synthesized window with WindowFn.aggregate (unbounded frame):
                         // [9, child_rel,
@@ -2203,7 +2457,7 @@ struct Lower {
                     } else {
                         in.pos = in.code.size();
                         plan = &aggregate(*op, *plan, rows, shared,
-                                          has_override_groups ? &override_groups : nullptr);
+                                          has_override_groups ? &override_groups : nullptr, perfect);
                     }
                 } else if (tag == 6) {
                     auto &right = child();
@@ -2388,6 +2642,7 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
             info.binding = micros(start);
             start = Clock::now();
             tree.visit(plan, ctx);
+            tree.emitNativeConstraints();
             tree.emitIcebergForeignKeys();
             info.imported = tree.code.size();
             if (!info.path.empty()) {

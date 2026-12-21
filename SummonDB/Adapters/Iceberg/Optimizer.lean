@@ -15,7 +15,7 @@ and defaults to `Catalog.standard` unless a custom `registry` is supplied. -/
 def IcebergCatalog.toOptimizer (cat : IcebergCatalog)
     (defaultSource : Option String := none)
     (weights : Weights := {})
-    (prices : ResourceWeights := .legacy)
+    (prices : ResourceWeights := .execution)
     (sizing : RowSizing := {})
     (registry : Option Registry := none)
     (updates : Option UpdateWorkload := none)

@@ -45,11 +45,7 @@ private def w : Weights := {}
 
 private def capsOn : AggCapabilities := { inputKeyContiguous := true }
 
-/-- Explicit expected hash cost for our own arithmetic (work=1, bytes=1, memory=1,
-    startup=1, latency=1 weights from `Cost.ResourceWeights.legacy` are *not* used;
-    `ResourceWeights.balanced` is used via `AggCapabilities.prices` default `.legacy`).
-    With `prices = .legacy` only `work` is priced, so both algorithms tie. We therefore
-    price with explicit multi-resource weights so that peak memory and startup matter. -/
+/-- Explicitly price peak memory, startup and latency while holding byte prices at zero. -/
 private def prices : Cost.ResourceWeights :=
   { work := 1, peakMemory := 1, startup := 1, latency := 1, bytes := 0, seqIO := 0,
     randIO := 0, spillBytes := 0, materialization := 0, maintenance := 0 }

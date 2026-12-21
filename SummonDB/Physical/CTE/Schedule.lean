@@ -1,4 +1,8 @@
 import SummonDB.DAG.References
+import SummonDB.Cost.Accounting.Policy
+import SummonDB.Cost.Operators.Physical
+import SummonDB.Physical.Policy
+import SummonDB.DAG.Compaction.Dense
 
 namespace SummonDB.Physical
 
@@ -40,6 +44,108 @@ Because every dependency edge `src → dst` in `DAG.Graph` satisfies `src < dst`
 no CTE producer in this schedule can depend on any later CTE producer. -/
 def cteProducers (g : DAG.Graph) : List Nat :=
   (List.range g.length).reverse.filter (isCteProducer g)
+
+/-- A private scan can receive its own column layout and runtime filter. Keep
+    selective filters and expensive expressions shared. For two consumers,
+    also allow a simple column comparison when writing and rereading the
+    filtered rows would touch at least as many rows as another scan. -/
+private def inlineScan (g : DAG.Graph) (rows : Nat → Nat) (i readers : Nat) :
+    Option DAG.Graph := do
+  let rec walk : Nat → Nat → Bool → Option DAG.Graph
+    | 0, _, _ => none
+    | fuel+1, j, filtered => do
+      let n ← g[j]?
+      match n with
+      | .scan _ =>
+        guard (!filtered || (readers == 2 && rows i > 0 && rows j ≤ (readers+1) * rows i))
+        return [n]
+      | .project es c =>
+        guard (es.all isPureColExpr)
+        return .project es 0 :: (← walk fuel (j+1+c) filtered)
+      | .filter p c | .calc p _ c =>
+        guard (!filtered)
+        if let .calc _ es _ := n then guard (es.all isPureColExpr)
+        match p with
+        | .gt (.col _) (.col _) | .eq (.col _) (.col _) =>
+          return n.mapRefs (fun _ => 0) :: (← walk fuel (j+1+c) true)
+        | _ => none
+      | _ => none
+  walk (g.length-i) i false
+
+/-- Lower inline sharing before demand propagation. Give each independent
+    reader a distinct scan offset, even when both use the same bound scan ID.
+    Hash decisions follow their original node through the final compaction. -/
+def specializeScanConsumers (g : DAG.Graph) (policy : Policy) (rows : Nat → Nat)
+    (canProject : String → Bool) : DAG.Graph × Policy := Id.run do
+  let mut clones : List (Nat × DAG.Graph) := []
+  for i in List.range g.length do
+    let readers := DAG.refCount g [0] i
+    if readers ≤ 1 then continue
+    let some chain := inlineScan g rows i readers | continue
+    let some (.scan name) := chain.getLast? | continue
+    if canProject name then clones := (i, chain) :: clones
+  if clones.isEmpty then return (g,policy)
+  let mut b : DAG.Rebuild := ⟨[],id⟩
+  for (n,i) in g.zipIdx.reverse do
+    let copy := fun j => (clones.lookup (i+1+j)).getD []
+    let replacement := match n.refs with
+      | [l,r] =>
+        let a := copy l
+        let c := copy r
+        let shift := a.length + c.length
+        let left := if a.isEmpty then b.translate l + shift else 0
+        let right := if c.isEmpty then b.translate r + shift else a.length
+        let node := match n with
+          | .join k p _ _ => DAG.Node.join k p left right
+          | .union all _ _ => .union all left right
+          | .intersect all _ _ => .intersect all left right
+          | .minus all _ _ => .minus all left right
+          | _ => n.mapRefs (fun j => if j == l then left else right)
+        node :: (a ++ c)
+      | [j] =>
+        let chain := copy j
+        if chain.isEmpty then [n.mapRefs b.translate] else n.mapRefs (fun _ => 0) :: chain
+      | _ => [n.mapRefs b.translate]
+    b := b.prepend ⟨replacement,0⟩
+  let some compact := (DAG.MultiRoot.single b.graph).compactChecked | return (g,policy)
+  let decisions := policy.decisions.filterMap fun (i,d) =>
+    (compact.mapOffset (b.translate i)).map (·,d)
+  if decisions.length != policy.decisions.length then return (g,policy)
+  return (compact.plan.graph, {policy with decisions})
+
+/-- Charge each reachable producer once plus materialization or rescans. In graph
+    order every consumer contributes before its inputs. Inline projections
+    pass their full demand to the leaf, whereas a CTE executes its inputs once.
+    No references originating in a dead branch contribute to demand. -/
+def scheduledResources (w : Weights) (sz : Cost.RowSizing) (m : DAG.MultiRoot)
+    (entries : Array Cost.ResourceEstimate) (charge : Cost.Charge) : Cost.ResourceVector := Id.run do
+  let mut demand := Array.replicate m.graph.length 0
+  for root in m.roots do
+    demand := demand.modify root (· + 1)
+  let mut total := Cost.ResourceVector.zero
+  for (node, i) in m.graph.zipIdx do
+    let readers := demand[i]!
+    if readers == 0 then continue
+    let e := entries[i]!
+    let localCost := charge i node (fun j => entries[i + 1 + j]?.getD default) e
+    total := total.serial localCost
+    let inlineNode := readers > 1 && (isCheapCteCandidate m.graph i node ||
+      (inlineScan m.graph (fun j => entries[j]!.rows) i readers).isSome)
+    if readers > 1 then
+      let extra := if inlineNode then localCost.repeatSerial (readers - 1)
+        else
+          let spool := Cost.spoolResources w (sz.forStats e.stats) e.rows readers
+          match node with
+          | .tableSpool _ =>
+            -- Explicit spools already pay for their materialized output.
+            let work := readers * (e.rows * w.scan)
+            { work, latency := work, bytes := readers * spool.materialization }
+          | _ => spool
+      total := total.serial extra
+    let copies := if inlineNode then readers else 1
+    for j in node.refs do
+      demand := demand.modify (i + 1 + j) (· + copies)
+  return total
 
 theorem isCteProducer_lt_length (g : DAG.Graph) {i : Nat}
     (h : isCteProducer g i = true) : i < g.length := by

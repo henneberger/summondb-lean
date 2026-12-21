@@ -2026,4 +2026,391 @@ theorem matchAndRewrite_disabled (cfg : LeftJoinHistogramConfig)
     matchAndRewrite cfg g n = .keep n := by
   simp [matchAndRewrite, hdis]
 
+/-- Count before a left join. Unlike histogram elimination this keeps the
+    parent lookup, so neither exact cardinality nor a foreign key is needed. -/
+private def countProjection (kL lw : Nat) : List Expr :=
+  [.col kL, .call (.coalesce .number) (.col (lw + 1)) (.lit (.num 0))]
+
+private theorem groupedHits {R : Table} {l : Row} {lw kL kR rCol : Nat}
+    (hl : l.length = lw) (hk : kL < lw) (hn : NonNullOn R rCol) :
+    hitsOf lw kL 0 ((matchedCountGrouping kR rCol).run R) l =
+      if (hitsOf lw kL kR R l).isEmpty then []
+      else [[Row.atCol l kL, Cell.num ((hitsOf lw kL kR R l).length : ℚ)]] := by
+  rw [matchedCountGrouping_run_eq hn]
+  let keys := (R.map fun r => [Row.atCol r kR]).eraseDups
+  let val := Row.atCol l kL
+  let pack := fun k : Row => k ++ [Cell.num ((R.filter fun r => [Row.atCol r kR] == k).length : ℚ)]
+  let keep := fun k : Row => test (.eq (.col kL) (.col (lw + 0))) (l ++ pack k)
+  change (keys.map pack).filter _ = _
+  rw [List.filter_map]
+  have hmem (k : Row) : k ∈ keys ↔ ∃ r ∈ R, [Row.atCol r kR] = k := by
+    unfold keys
+    rw [SetEq.mem_eraseDups, List.mem_map]
+  have hkeep (k : Row) (h : k ∈ keys) : keep k = true ↔ val ≠ .null ∧ [val] = k := by
+    obtain ⟨r, _, rfl⟩ := (hmem k).mp h
+    unfold keep
+    rw [test_join_eq_iff hl hk]
+    simp [val, pack, Row.atCol]
+  split
+  · next hempty =>
+    have hnil : keys.filter keep = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro k h ht
+      obtain ⟨r,hr,he⟩ := (hmem k).mp h
+      obtain ⟨hnn,hv⟩ := (hkeep k h).mp ht
+      have hm : r ∈ hitsOf lw kL kR R l :=
+        List.mem_filter.mpr ⟨hr,(test_join_eq_iff hl hk).mpr ⟨hnn, by simpa using hv.trans he.symm⟩⟩
+      rw [List.isEmpty_iff.mp hempty] at hm
+      contradiction
+    exact (congrArg (List.map pack) hnil).trans rfl
+  · next hne =>
+    obtain ⟨r,hr⟩ := List.exists_mem_of_ne_nil _ (show hitsOf lw kL kR R l ≠ [] by
+      intro he; simp [he] at hne)
+    obtain ⟨hr, ht⟩ := List.mem_filter.mp hr
+    obtain ⟨hnn,hv⟩ := (test_join_eq_iff hl hk).mp ht
+    have hkval : [val] ∈ keys := (hmem _).mpr ⟨r,hr,by simp [val,hv]⟩
+    have hsingle : keys.filter keep = [[val]] := by
+      have hperm : (keys.filter keep).Perm [[val]] := by
+        apply (List.perm_ext_iff_of_nodup ((SetEq.nodup_eraseDups _).filter _) (by simp)).mpr
+        intro k
+        rw [List.mem_filter, List.mem_singleton]
+        constructor
+        · exact fun ⟨h,hk⟩ => ((hkeep _ h).mp hk).2.symm
+        · rintro rfl
+          exact ⟨hkval,(hkeep _ hkval).mpr ⟨hnn,rfl⟩⟩
+      simpa using hperm
+    have hfilter : R.filter (fun r => [Row.atCol r kR] == [val]) = hitsOf lw kL kR R l := by
+      apply List.filter_congr
+      intro x _
+      apply Bool.eq_iff_iff.mpr
+      rw [test_join_eq_iff hl hk]
+      simp [val, hnn]
+      exact eq_comm
+    change (keys.filter keep).map pack = _
+    rw [hsingle]
+    simp only [List.map_cons, List.map_nil, pack, hfilter]
+    rfl
+
+private theorem countBeforeJoin {L R : Table} {lw rw kL kR rCol : Nat}
+    (hL : ∀ l ∈ L, l.length = lw) (hk : kL < lw) (hpk : StrictKey L [kL])
+    (hn : NonNullOn R rCol) :
+    BagEq ((joinRows (.left 2) (.eq (.col kL) (.col (lw + 0))) L
+        ((matchedCountGrouping kR rCol).run R)).map (project (countProjection kL lw)))
+      ((innerCountGrouping kL (lw + rCol)).run
+        (joinRows (.left rw) (.eq (.col kL) (.col (lw + kR))) L R)) := by
+  apply BagEq.symm
+  apply BagEq.trans (innerCountGrouping_run_bagEq hL hk hpk hn)
+  suffices (joinRows (.left 2) (.eq (.col kL) (.col (lw + 0))) L
+        ((matchedCountGrouping kR rCol).run R)).map (project (countProjection kL lw)) =
+      L.map fun l => [Row.atCol l kL, Cell.num ((hitsOf lw kL kR R l).length : ℚ)] by
+    rw [this]; exact BagEq.refl _
+  simp only [joinRows, limitRows, List.map_flatMap]
+  have hmap (xs : Table) (f : Row → Row) : xs.map f = xs.flatMap (fun x => [f x]) := by
+    induction xs <;> simp_all only [List.map_nil, List.flatMap_nil, List.map_cons, List.flatMap_cons,
+      List.cons_append, List.nil_append]
+  rw [hmap L]
+  apply List.flatMap_congr
+  intro l hl
+  have hll := hL l hl
+  have hkey : ∀ r, Row.atCol (l ++ r) kL = Row.atCol l kL :=
+    fun _ => row_atCol_append_left (hll.symm ▸ hk)
+  change (extend l (some 2) (hitsOf lw kL 0 ((matchedCountGrouping kR rCol).run R) l)).map _ = _
+  rw [groupedHits hll hk hn]
+  cases hitsOf lw kL kR R l with
+  | nil =>
+    simp only [List.isEmpty_nil, ↓reduceIte, extend, List.map_cons, List.map_nil,
+      countProjection, project, Expr.eval, hkey, row_atCol_append_right hll]
+    rfl
+  | cons r rs =>
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, extend, List.map_cons,
+      List.map_nil, countProjection, project, Expr.eval, hkey, row_atCol_append_right hll]
+    rfl
+
+private def preCount (cfg : LeftJoinHistogramConfig) (g : Graph) (n : Node) : Replacement :=
+  match n with
+  | .aggregate spec i =>
+    match matchInnerCountGrouping spec with
+    | some (k,c) =>
+      match resolveInnerInput g k c i (g.length + 1) with
+      | some (kL,rc,j) =>
+        match prior g j with
+        | .join (.left _) pred l r =>
+          match resolveLeftScan cfg.sources g l kL (g.length + 1) with
+          | some (src,lw,base) =>
+            match matchLeftJoinEq lw kL pred with
+            | some (kR,_) =>
+              match resolveRightScan g r kR (rc-lw) (g.length + 1) with
+              | some (rhs,_,col) =>
+                if decide (lw ≤ rc) && hasStrictPK cfg.constraints src base &&
+                   (cfg.constraints.nonNull rhs).contains col then
+                  ⟨[.project (countProjection kL lw) 0,
+                    .join (.left 2) (.eq (.col kL) (.col (lw + 0))) (l+1) 0,
+                    .aggregate (matchedCountGrouping kR (rc-lw)) r], 0⟩
+                else .keep n
+              | none => .keep n
+            | none => .keep n
+          | none => .keep n
+        | _ => .keep n
+      | none => .keep n
+    | none => .keep n
+  | _ => .keep n
+
+/-- Fallback after histogram elimination for a unique left key and non-null counted column. -/
+def preCountExpansion (cfg : LeftJoinHistogramConfig) : ConditionalBagExpansion cfg.holds where
+  apply := preCount cfg
+  sound := by
+    intro db hcfg g n
+    unfold preCount
+    cases n with
+    | aggregate spec i =>
+      dsimp only
+      cases hm : matchInnerCountGrouping spec with
+      | none => exact keep_result_bagEq db g _
+      | some kc =>
+        obtain ⟨k,c⟩ := kc
+        dsimp only
+        cases hi : resolveInnerInput g k c i (g.length + 1) with
+        | none => exact keep_result_bagEq db g _
+        | some triple =>
+          obtain ⟨kL,rc,j⟩ := triple
+          dsimp only
+          cases hj : prior g j with
+          | join kind pred l r =>
+            cases kind with
+            | left rw =>
+              dsimp only
+              cases hl : resolveLeftScan cfg.sources g l kL (g.length + 1) with
+              | none => exact keep_result_bagEq db g _
+              | some leftInfo =>
+                obtain ⟨src,lw,base⟩ := leftInfo
+                dsimp only
+                cases he : matchLeftJoinEq lw kL pred with
+                | none => exact keep_result_bagEq db g _
+                | some keyInfo =>
+                  obtain ⟨kR,sw⟩ := keyInfo
+                  dsimp only
+                  cases hr : resolveRightScan g r kR (rc-lw) (g.length + 1) with
+                  | none => exact keep_result_bagEq db g _
+                  | some rightInfo =>
+                    obtain ⟨rhs,kb,col⟩ := rightInfo
+                    dsimp only
+                    split
+                    · next h =>
+                      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+                      obtain ⟨⟨hshift,hpk⟩,hn⟩ := h
+                      obtain ⟨_,hlen,hmap,_⟩ := resolveLeftScan_sound hcfg.1 g _ _ _ _ _ _ hl
+                      have hkey : StrictKey (DAG.read (tables db g) l) [kL] := by
+                        unfold StrictKey
+                        simpa [hmap] using hasStrictPK_sound hcfg.2.1 hpk
+                      have hnn : NonNullOn (DAG.read (tables db g) r) (rc-lw) := by
+                        intro x hx
+                        obtain ⟨y,hy,_,hcol⟩ := resolveRightScan_sound db g _ _ _ _ _ _ _ hr x hx
+                        rw [hcol]
+                        exact hcfg.2.1.2.1 rhs col (List.contains_iff_mem.mp hn) y hy
+                      obtain ⟨hk,hpred⟩ := matchLeftJoinEq_sound he
+                      have hj' := (prior_exec db g j).symm
+                      rw [hj] at hj'
+                      have hproof := countBeforeJoin (rw := rw) (kR := kR) hlen hk hkey hnn
+                      rw [Nat.add_sub_of_le hshift] at hproof
+                      change BagEq _ (spec.run (DAG.read (tables db g) i))
+                      rw [matchInnerCountGrouping_sound hm, resolveInnerInput_sound db g _ _ _ _ _ _ _ hi, hj']
+                      simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+                        Node.exec, DAG.read]
+                      rcases hpred with rfl | rfl
+                      · exact hproof
+                      · rw [joinRows_left_eq_comm rw (.col (lw + kR)) (.col kL)]; exact hproof
+                    · exact keep_result_bagEq db g _
+            | _ => exact keep_result_bagEq db g _
+          | _ => exact keep_result_bagEq db g _
+    | _ => exact keep_result_bagEq db g _
+
+/-- With no key constraint, preserve duplicate left rows by retaining their
+    multiplicity. The right input counts only non-null measure rows. -/
+private def parentMultiplicity (k : Nat) : Grouping :=
+  { keys := [.col k], calls := [{ fn := .count }] }
+
+private def weightedCount : List Expr :=
+  [.col 0, .mul (.col 1) (.call (.coalesce .number) (.col 3) (.lit (.num 0)))]
+
+private def counted (R : Table) (c : Nat) := R.filter (test (.neg (.isNull (.col c))))
+
+private theorem countedNN (R : Table) (c : Nat) : NonNullOn (counted R c) c := by
+  intro x hx
+  have h := (List.mem_filter.mp hx).2
+  rw [test_not_isNull_col] at h
+  exact bne_iff_ne.mp h
+
+private theorem presentHits {l : Row} (R : Table) (rw k r c : Nat) :
+    ((extend l (some rw) (hitsOf l.length k r R l)).filter
+      (fun row => Row.atCol row (l.length + c) != .null)).length =
+      (hitsOf l.length k r (counted R c) l).length := by
+  have he : hitsOf l.length k r (counted R c) l =
+      (hitsOf l.length k r R l).filter (fun y => Row.atCol y c != .null) := by
+    simp only [hitsOf, counted, List.filter_filter]
+    apply List.filter_congr
+    intro y _
+    rw [test_not_isNull_col, Bool.and_comm]
+  rw [he]
+  cases hitsOf l.length k r R l with
+  | nil => simp [extend, row_atCol_append_replicate_null (show l.length = l.length from rfl)]
+  | cons r rs =>
+    simp only [extend,List.filter_map,Function.comp_def,
+      row_atCol_append_right (show l.length = l.length from rfl),List.length_map]
+
+private theorem weightedLength {L R : Table} {lw k : Nat} (rw r c : Nat) (v : Cell)
+    (hk : k < lw) (hL : ∀ l ∈ L, l.length = lw) :
+    (((joinRows (.left rw) (.eq (.col k) (.col (lw + r))) L R).filter
+        (fun x => [Row.atCol x k] == [v])).filter
+        (fun x => Row.atCol x (lw + c) != .null)).length =
+      (L.filter fun l => [Row.atCol l k] == [v]).length *
+        (hitsOf 2 0 r (counted R c) [v,.num 0]).length := by
+  induction L with
+  | nil => simp [joinRows]
+  | cons l ls ih =>
+    have hl := hL l (by simp)
+    have hi := ih (fun x hx => hL x (by simp [hx]))
+    let rows := extend l (some rw) (hitsOf lw k r R l)
+    have hf : rows.filter (fun x => [Row.atCol x k] == [v]) =
+        rows.filter (fun _ => [Row.atCol l k] == [v]) := by
+      apply List.filter_congr
+      intro y hy
+      rw [extend_left_atCol_left hl hk hy]
+    change (((rows ++ joinRows (.left rw) (.eq (.col k) (.col (lw + r))) ls R).filter
+        (fun x => [Row.atCol x k] == [v])).filter _).length = _
+    rw [List.filter_append, List.filter_append, List.length_append, hi, hf, List.filter_cons]
+    by_cases he : Row.atCol l k = v
+    · have hh : hitsOf lw k r (counted R c) l = hitsOf 2 0 r (counted R c) [v,.num 0] := by
+        apply List.filter_congr
+        intro x _
+        apply Bool.eq_iff_iff.mpr
+        rw [test_join_eq_iff hl hk, test_join_eq_iff (by rfl) (by decide), he]
+        rfl
+      have hc : (rows.filter (fun x => Row.atCol x (lw+c) != .null)).length =
+          (hitsOf 2 0 r (counted R c) [v,.num 0]).length := by
+        rw [← hh]
+        unfold rows
+        subst lw
+        exact presentHits R rw k r c
+      simp [he, hc, Nat.succ_mul, Nat.add_comm, Nat.add_mul]
+    · simp [he]
+
+private theorem weightedPreCount {L R : Table} {lw k : Nat} (rw r c : Nat)
+    (hk : k < lw) (hL : ∀ l ∈ L, l.length = lw) :
+    BagEq ((joinRows (.left 2) (.eq (.col 0) (.col 2)) ((parentMultiplicity k).run L)
+      ((matchedCountGrouping r c).run (counted R c))).map (project weightedCount))
+      ((innerCountGrouping k (lw + c)).run
+        (joinRows (.left rw) (.eq (.col k) (.col (lw+r))) L R)) := by
+  let joined := joinRows (.left rw) (.eq (.col k) (.col (lw+r))) L R
+  let ks := (L.map fun l => [Row.atCol l k]).eraseDups
+  have hperm : ks.Perm ((joined.map fun x => [Row.atCol x k]).eraseDups) := by
+    apply (List.perm_ext_iff_of_nodup (SetEq.nodup_eraseDups _) (SetEq.nodup_eraseDups _)).mpr
+    intro key
+    simp only [ks, SetEq.mem_eraseDups, List.mem_map, joined, joinRows, limitRows, List.mem_flatMap]
+    constructor
+    · rintro ⟨l,hl,rfl⟩
+      obtain ⟨y,hy⟩ := extend_left_nonempty l rw (hitsOf lw k r R l)
+      exact ⟨y,⟨l,hl,hy⟩, by rw [extend_left_atCol_left (hL l hl) hk hy]⟩
+    · rintro ⟨y,⟨l,hl,hy⟩,rfl⟩
+      exact ⟨l,hl,by rw [extend_left_atCol_left (hL l hl) hk hy]⟩
+  rw [innerCountGrouping, singleKey_grouping_run]
+  apply BagEq.symm
+  apply BagEq.trans (hperm.symm.map _)
+  simp only [parentMultiplicity, singleKey_grouping_run, joinRows, limitRows, List.map_flatMap,
+    List.flatMap_map]
+  have hmap (xs : Table) (f : Row → Row) : xs.map f = xs.flatMap (fun x => [f x]) := by
+    induction xs <;> simp_all only [List.map_nil, List.flatMap_nil, List.map_cons, List.flatMap_cons,
+      List.cons_append, List.nil_append]
+  rw [hmap ks]
+  apply List.Perm.of_eq
+  apply List.flatMap_congr
+  intro a ha
+  obtain ⟨l,hl,rfl⟩ := List.mem_map.mp (SetEq.mem_eraseDups.mp ha)
+  let v := Row.atCol l k
+  let n := (L.filter fun x => [Row.atCol x k] == [v]).length
+  rw [countExpr_agg_run, count_agg_run]
+  simp only [Expr.eval]
+  have hw := weightedLength (R := R) rw r c v hk hL
+  simp only [joinRows, limitRows, v] at hw
+  rw [hw]
+  let z : Row := [v,.num (n : ℚ)]
+  have hs := groupedHits (l := z) (lw := 2) (kL := 0) (kR := r) rfl (by decide) (countedNN R c)
+  have hh : hitsOf 2 0 r (counted R c) z = hitsOf 2 0 r (counted R c) [v,.num 0] := by
+    apply List.filter_congr
+    intro x _
+    apply Bool.eq_iff_iff.mpr
+    rw [test_join_eq_iff (l := z) (lw := 2) (kL := 0) rfl (by decide),
+      test_join_eq_iff (l := [v,.num 0]) (lw := 2) (kL := 0) rfl (by decide)]
+    rfl
+  rw [hh] at hs
+  change [[v,.num ((n * (hitsOf 2 0 r (counted R c) [v,.num 0]).length : Nat) : ℚ)]] =
+    (extend z (some 2) (hitsOf 2 0 0 ((matchedCountGrouping r c).run (counted R c)) z)).map _
+  rw [hs, Nat.cast_mul]
+  cases hitsOf 2 0 r (counted R c) [v,.num 0] <;> rfl
+
+
+/-- A costed alternative for ordinary tables with no uniqueness or not-null
+    evidence. Group each input once and multiply counts of matching keys. -/
+def weightedCountExpansion : BagExpansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match matchInnerCountGrouping spec with
+      | some (k,c) =>
+        match resolveInnerInput g k c i (g.length + 1) with
+        | some (kL,rc,j) =>
+          match prior g j with
+          | .join (.left _) pred l r =>
+            match DAG.read (tabulate rowWidthProperty.derive g) l with
+            | some lw =>
+              match matchLeftJoinEq lw kL pred with
+              | some (kR,_) =>
+                if lw ≤ rc then
+                  ⟨[.project weightedCount 0,
+                    .join (.left 2) (.eq (.col 0) (.col 2)) 0 1,
+                    .aggregate (parentMultiplicity kL) (l+2),
+                    .aggregate (matchedCountGrouping kR (rc-lw)) 0,
+                    .filter (.neg (.isNull (.col (rc-lw)))) r], 0⟩
+                else .keep n
+              | none => .keep n
+            | none => .keep n
+          | _ => .keep n
+        | none => .keep n
+      | none => .keep n
+    | _ => .keep n
+  sound db g n := by
+    cases n <;> try exact keep_result_bagEq db g _
+    case aggregate spec i =>
+      dsimp only
+      split
+      · next k c hm =>
+        split
+        · next kL rc j hi =>
+          split
+          · next rw pred l r hj =>
+            split
+            · next lw hw =>
+              split
+              · next kR _ he =>
+                split
+                · next hshift =>
+                  obtain ⟨hk,hpred⟩ := matchLeftJoinEq_sound he
+                  have hlen := rowWidthProperty.correct db trivial g l lw hw
+                  have hj' := (prior_exec db g j).symm
+                  rw [hj] at hj'
+                  have hproof := weightedPreCount (R := DAG.read (tables db g) r)
+                    rw kR (rc-lw) hk hlen
+                  rw [Nat.add_sub_of_le hshift] at hproof
+                  change BagEq _ (spec.run (DAG.read (tables db g) i))
+                  rw [matchInnerCountGrouping_sound hm, resolveInnerInput_sound db g _ _ _ _ _ _ _ hi, hj']
+                  simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+                    Node.exec, DAG.read]
+                  rcases hpred with rfl | rfl
+                  · exact hproof
+                  · rw [joinRows_left_eq_comm rw (.col (lw + kR)) (.col kL)]; exact hproof
+                · exact keep_result_bagEq db g _
+              · exact keep_result_bagEq db g _
+            · exact keep_result_bagEq db g _
+          · exact keep_result_bagEq db g _
+        · exact keep_result_bagEq db g _
+      · exact keep_result_bagEq db g _
+
 end SummonDB.Factorization.LeftJoinHistogram

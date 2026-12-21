@@ -14,6 +14,7 @@ import SummonDB.Factorization.LeftJoinHistogram
 import SummonDB.Rules.Join.SplitPred
 import SummonDB.Rules.Aggregate.DimJoinPushdown
 import SummonDB.Rules.Sort.TopKJoinPush
+import SummonDB.Rules.Sort.Limit
 import SummonDB.DAG.Compaction.Dense
 
 /-!
@@ -664,15 +665,17 @@ def sortLimitExpansion (ev : EvidenceBundle) (sources : Schemas) :
 
 /-- Certified identity-projection elimination:
     Replaces `.project es i` with `.bypass i` whenever `Node.schema sources` infers
-    schema `s` for `i` and `es == (List.range s.length).map Expr.col`. -/
+    schema `s` for `i` and `es == (List.range s.length).map Expr.col`.
+    Preserve a width witness for join enumeration when the child has no
+    structural width, including filters pushed directly onto a scan. -/
 def identityProjectExpansion (sources : Schemas) :
     ConditionalExpansion (fun db => db.Conforms sources) where
   apply g n :=
     match n with
     | .project es i =>
-      match prior g i with
-      | .scan _ => .keep n
-      | _ =>
+      match read (tabulate rowWidthProperty.derive g) i with
+      | none => .keep n
+      | some _ =>
         match read (tabulate (Node.schema sources) g) i with
         | some s =>
           if es == (List.range s.length).map Expr.col then .bypass i else .keep n
@@ -683,9 +686,9 @@ def identityProjectExpansion (sources : Schemas) :
     cases n with
     | project es i =>
       dsimp only
-      cases prior g i with
-      | scan _ => rfl
-      | _ =>
+      cases read (tabulate rowWidthProperty.derive g) i with
+      | none => rfl
+      | some _ =>
         cases hs : read (tabulate (Node.schema sources) g) i with
       | none => rfl
       | some s =>
@@ -721,7 +724,9 @@ def EvidenceBundle.toLeftJoinHistogramConfig (ev : EvidenceBundle) (sources : Sc
   foreignKeys := ev.fks
   exactCounts := ev.toExactRowCounts
   useExactCounts := ev.useExactCounts
-  allowDynamicLeftCount := false
+  -- A constraint-only catalog supplies no snapshot counts. In exact-count
+  -- mode use the certified COUNT(*) branch, never an estimated row count.
+  allowDynamicLeftCount := ev.base.isEmpty
 
 theorem EvidenceBundle.toLeftJoinHistogramConfig_holds {ev : EvidenceBundle}
     {sources : Schemas} {db : DB} (h : db.Conforms sources ∧ ev.holds db) :
@@ -736,11 +741,11 @@ def topKSemiEligibilityExpansion (sources : Schemas) :
   apply := Rules.Sort.TopKJoinPush.topKSemiEligibilityApply sources
   sound := Rules.Sort.TopKJoinPush.topKSemiEligibilityApply_sound sources
 
-private theorem projectionCompose_refines_bag (P : DB → Prop) (m : MultiRoot) :
-    Refines P .bag ((projectionCompose {}).run m) m := by
-  have heq : ∀ db, ((projectionCompose {}).run m).eval db = m.eval db :=
-    fun db => (projectionCompose {}).preserves db m
-  have hlen : ((projectionCompose {}).run m).roots.length = m.roots.length := by
+private theorem pass_refines_bag (pass : Pass) (P : DB → Prop) (m : MultiRoot) :
+    Refines P .bag (pass.run m) m := by
+  have heq : ∀ db, (pass.run m).eval db = m.eval db :=
+    fun db => pass.preserves db m
+  have hlen : (pass.run m).roots.length = m.roots.length := by
     have h := congrArg List.length (heq (fun _ => []))
     simpa [MultiRoot.eval_length] using h
   refine Refines.of_roots_rel hlen fun k ha hb db _ => ?_
@@ -750,6 +755,19 @@ private theorem projectionCompose_refines_bag (P : DB → Prop) (m : MultiRoot) 
   dsimp only
   rw [hk]
   exact BagEq.refl _
+
+private theorem projectionCompose_refines_bag (P : DB → Prop) (m : MultiRoot) :
+    Refines P .bag ((projectionCompose {}).run m) m :=
+  pass_refines_bag _ _ _
+
+-- Binding emits separate LIMIT and ORDER BY nodes. Expose the ordered slice
+-- before evidence-backed dimension lookup, including intervening projections.
+private def exposeTopK (m : MultiRoot) : MultiRoot :=
+  composeLimits.run ((limitThroughProjectRule.toPass "sort.limit-proj-push").run m)
+
+private theorem exposeTopK_refines_bag (P : DB → Prop) (m : MultiRoot) :
+    Refines P .bag (exposeTopK m) m :=
+  (pass_refines_bag _ _ _).trans (pass_refines_bag _ _ _)
 
 /-- Snapshot-scoped preprocessing pipeline applying:
     1. bounded forward + reverse worklist filter-identity elimination (`filterIdentityByBounds`),
@@ -765,7 +783,8 @@ private theorem projectionCompose_refines_bag (P : DB → Prop) (m : MultiRoot) 
     9. projection composition, identity-projection elimination, & Top-K dimension-join pushdown
        (`topKJoinPushFix`),
     10. opt-in `LeftJoinHistogram` factorization (when `ev.useExactCounts == true`), and
-    11. dense compaction of dead scans. -/
+    11. pre-group counts on remaining left joins with unique left keys,
+    12. dense compaction of dead scans. -/
 def specializeWithEvidence (ev : EvidenceBundle) (sources : Schemas) (plan : MultiRoot) :
     MultiRoot :=
   let p0 := (projectionCompose {}).run plan
@@ -789,13 +808,14 @@ def specializeWithEvidence (ev : EvidenceBundle) (sources : Schemas) (plan : Mul
   let p6e := Rules.Aggregate.DimJoinPushdown.dimJoinPushdownEvFix 4 ev sources p6d
   let p6e1 := (projectionCompose {}).run p6e
   let p6e2 := (identityProjectExpansion sources).rebuild none p6e1
-  let p6f := Rules.Sort.TopKJoinPush.topKJoinPushFix 4 ev sources p6e2
+  let p6f := Rules.Sort.TopKJoinPush.topKJoinPushFix 4 ev sources (exposeTopK p6e2)
   let p7 :=
     if ev.useExactCounts then
       Factorization.LeftJoinHistogram.factorLeftJoinHistogram
         (ev.toLeftJoinHistogramConfig sources) p6f
     else p6f
-  p7.compact
+  ((Factorization.LeftJoinHistogram.preCountExpansion
+    (ev.toLeftJoinHistogramConfig sources)).rebuild none p7).compact
 
 /-- Multi-root bag-refinement soundness of `specializeWithEvidence` under
     `db.Conforms sources ∧ ev.holds db`. -/
@@ -825,7 +845,7 @@ theorem specializeWithEvidence_sound (ev : EvidenceBundle) (sources : Schemas) (
   set p6e := Rules.Aggregate.DimJoinPushdown.dimJoinPushdownEvFix 4 ev sources p6d
   set p6e1 := (projectionCompose {}).run p6e
   set p6e2 := (identityProjectExpansion sources).rebuild none p6e1
-  set p6f := Rules.Sort.TopKJoinPush.topKJoinPushFix 4 ev sources p6e2
+  set p6f := Rules.Sort.TopKJoinPush.topKJoinPushFix 4 ev sources (exposeTopK p6e2)
   set p7 :=
     if ev.useExactCounts then
       Factorization.LeftJoinHistogram.factorLeftJoinHistogram
@@ -876,7 +896,8 @@ theorem specializeWithEvidence_sound (ev : EvidenceBundle) (sources : Schemas) (
     Refines.weaken_assumption (fun _ h => h.1)
       ((identityProjectExpansion sources).rebuild_refines_bag none p6e1)
   have h6f : Refines (fun db => db.Conforms sources ∧ ev.holds db) .bag p6f p6e2 :=
-    Rules.Sort.TopKJoinPush.topKJoinPushFix_refines_bag 4 ev sources p6e2
+    (Rules.Sort.TopKJoinPush.topKJoinPushFix_refines_bag 4 ev sources (exposeTopK p6e2)).trans
+      (exposeTopK_refines_bag _ _)
   have h7 : Refines (fun db => db.Conforms sources ∧ ev.holds db) .bag p7 p6f := by
     unfold p7
     split
@@ -885,8 +906,11 @@ theorem specializeWithEvidence_sound (ev : EvidenceBundle) (sources : Schemas) (
         (Factorization.LeftJoinHistogram.factorLeftJoinHistogram_refines
           (ev.toLeftJoinHistogramConfig sources) p6f none)
     · exact Refines.refl _ _ _
-  have h8 : Refines (fun db => db.Conforms sources ∧ ev.holds db) .bag p7.compact p7 :=
-    Refines.compact_left _ _ _
+  let pre := Factorization.LeftJoinHistogram.preCountExpansion (ev.toLeftJoinHistogramConfig sources)
+  have h8 : Refines (fun db => db.Conforms sources ∧ ev.holds db) .bag
+      (pre.rebuild none p7).compact p7 :=
+    (Refines.compact_left _ _ _).trans (Refines.weaken_assumption
+      (fun _ h => ev.toLeftJoinHistogramConfig_holds h) (pre.rebuild_refines none p7))
   exact h8.trans (h7.trans (h6f.trans (h6e2.trans (h6e1.trans (h6e.trans (h6d.trans (h6c2.trans (h6c1.trans (h6c.trans (h6b.trans (h6a.trans (h6.trans (h5.trans (h4.trans (h3.trans (h2.trans (h1.trans h0)))))))))))))))))
 
 /-! ## 3. Conditional Optimization Result & Revalidating Prepared Plan -/

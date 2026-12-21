@@ -114,6 +114,25 @@ def columnRows (cols : Nat → ColumnStats) (p : Pred) (rows : Nat) : Option Nat
   let estimate := rows * (← conjunction cols (DAG.splitConjuncts p))
   return if estimate ≤ 0 then 0 else min rows (max 1 (estimate.num.toNat / estimate.den))
 
+/-- A residual such as a column-to-column comparison need not erase a useful
+    range estimate on a projected column. Intersect both cuts on each column.
+    Take the most selective estimate rather than multiplying correlated cuts
+    inferred through the residual. This only refines the costing fallback. -/
+private def StatsProvider.partialRangeRows (sp : StatsProvider) (input : PlanStats)
+    (p : Pred) (fallback : Nat) : Nat := Id.run do
+  let .and .. := p | return fallback
+  let cuts := (DAG.splitConjuncts p).filterMap fun q => do
+    let (i, _) ← cut q
+    return (i, q)
+  let mut estimate := fallback
+  for i in (cuts.map Prod.fst).eraseDups do
+    let some (name, c) := input.origin i | continue
+    let ps := (cuts.filter (·.1 == i)).map Prod.snd
+    let some fraction := conjunction (fun _ => sp.base.columns name c) ps | continue
+    let n := input.rows * fraction
+    estimate := min estimate (max 1 (n.num.toNat / n.den))
+  return estimate
+
 def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
     (fallback : Nat) : Nat := Id.run do
   if input.rows == 0 then return 0
@@ -122,12 +141,13 @@ def StatsProvider.filtered (sp : StatsProvider) (input : PlanStats) (p : Pred)
     | .const true => input.rows
     | .const false | .unknown => 0
     | _ => min input.rows (max 1 fallback)
-  let some (name, q) := sourcePredicate input p | return nonEmptyFallback
+  let some (name, q) := sourcePredicate input p |
+    return sp.partialRangeRows input p nonEmptyFallback
   if let some bp := sp.support.selectivityBp? q then
     return if bp == 0 then 0 else min input.rows (max 1 (input.rows * bp / 10000))
   let fallback := match columnRows (sp.base.columns name) q input.rows with
     | some rows => rows
-    | none => nonEmptyFallback
+    | none => sp.partialRangeRows input p nonEmptyFallback
   let total := sp.rows name
   if total == 0 then return fallback
   let parts := sp.fragments name

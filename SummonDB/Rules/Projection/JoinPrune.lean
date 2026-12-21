@@ -481,10 +481,11 @@ def joinPruneExpansion : Expansion where
     | _ => rfl
 
 /-- Certified `Rule` for `proj.prune-join`: pushes column pruning through `.inner` and
-`.left` joins across normalize, explore, and cleanup phases. -/
+`.left` joins after join enumeration. Intermediate projections are opaque
+leaves to the join collector, so inserting them earlier can hide join edges. -/
 def joinPruneRule : Rule :=
   .ofExpansion
-    ⟨"proj.prune-join", "projection", [.normalize, .explore, .cleanup], 42,
+    ⟨"proj.prune-join", "projection", [.explore, .cleanup], 42,
       fun | .project .. => true | _ => false⟩
     joinPruneExpansion
 

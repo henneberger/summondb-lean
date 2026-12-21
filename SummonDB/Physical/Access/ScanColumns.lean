@@ -1,3 +1,8 @@
+import SummonDB.Statistics.Distributions
+import SummonDB.DAG.Traversal.Indexed
+import SummonDB.Rules.Join.SplitPred
+import SummonDB.Metadata.Schema
+import SummonDB.Rules.Projection.Common
 import SummonDB.Physical.Access.ScanFilter
 import SummonDB.Physical.Policy
 import SummonDB.Semantics.Aggregates
@@ -451,6 +456,188 @@ private def isColExpr : Expr → Bool
   | .col _ => true
   | _ => false
 
+/-- Columns in original coordinates at each producer. All parents precede a producer,
+so its demand is final when we visit it. Keep input layouts intact for operators
+whose positional semantics cannot be remapped (including set and window nodes). -/
+private def demandedLayouts (g : DAG.Graph) (roots : List Nat) (widths : List Nat) :
+    Array (List Nat) := Id.run do
+  let full := fun i => List.range (DAG.read widths i)
+  let mut cols := Array.replicate g.length ([] : List Nat)
+  for i in roots do
+    cols := cols.set! i (full i)
+  for (n,i) in g.zipIdx do
+    let need := cols[i]!
+    -- Even an unreferenced input may determine multiplicity. Do not introduce
+    -- zero-width physical scans or drop evaluation of computed expressions.
+    let computed := match n with
+      | .project es _ | .calc _ es _ => es.zipIdx.filterMap fun (e,k) =>
+          if isColExpr e then none else some k
+      | _ => []
+    let out := if need.isEmpty then full i else (need ++ computed).eraseDups.mergeSort (· ≤ ·)
+    cols := cols.set! i out
+    let child := fun j => i + 1 + j
+    let used := fun (es : List Expr) => (out.filterMap fun k => es[k]?).flatMap exprCols
+    let inputs : List (Nat × List Nat) := match n with
+      | .project es j => [(j, used es)]
+      | .calc p es j => [(j, predCols p ++ used es)]
+      | .filter p j => [(j, predCols p ++ out)]
+      | .sort ks _ _ j => [(j, ks.map (·.col) ++ out)]
+      | .aggregate spec j =>
+          [(j, if canRemapGrouping spec then groupingCols spec else full (child j))]
+      | .join _ p l r =>
+          let w := DAG.read widths (child l)
+          let refs := out ++ predCols p
+          [(l, refs.filter (· < w)), (r, (refs.filter (w ≤ ·)).map (· - w))]
+      | _ => n.refs.map fun j => (j, full (child j))
+    for (j,cs) in inputs do
+      let k := child j
+      -- The existing scan planner already handles these consumers. Keep the
+      -- filter adjacent to its scan so it can still become a table filter.
+      let direct := match n, g[k]? with
+        | .filter .., some (.scan _) | .project .., some (.scan _)
+        | .calc .., some (.scan _) | .aggregate .., some (.scan _) =>
+          DAG.refCount g roots k == 1
+        | _, _ => false
+      cols := cols.modify k fun old => if direct then full k else cs ++ old
+  return cols
+
+/-- Estimate the output payload after physical pruning, without changing the
+    logical graph or any positional statistics. Ask the same statistics provider
+    to price the retained projection so wide columns are charged individually.
+    As in pruning, fall back to the original layout if widths are unknown. -/
+def retainedRowBytes (s : Stats) (m : DAG.MultiRoot) (get : Nat → PlanStats) :
+    Array (Option Nat) := Id.run do
+  let entries := (Array.range m.graph.length).map get
+  let original := entries.map (·.rowBytes)
+  let some refine := s.refine | return original
+  if !m.valid then return original
+  let ws := DAG.tabulateAt (fun i child n => match n with
+    | .scan _ => entries[i]!.origins.map List.length
+    | _ => DAG.rowWidthProperty.derive child n) m.graph 0
+  let some widths := ws.mapM id | return original
+  let layouts := demandedLayouts m.graph m.roots widths
+  let mut sizes := original
+  for (cols,i) in layouts.toList.zipIdx do
+    let w := DAG.read widths i
+    if cols.any (· ≥ w) then return original
+    if cols.isEmpty || cols.length == w then continue
+    let input := entries[i]!
+    if input.origins.any (·.length != w) then continue
+    let projected := refine (fun _ => input) (.project (cols.map Expr.col) 0) input.rows
+    if let some bytes := projected.rowBytes then
+      sizes := sizes.set! i (some bytes)
+  return sizes
+
+/-- Only lift an expression already evaluated unconditionally as an entire
+    SUM argument. In particular, never speculate a CASE branch or filtered call.
+    Compute after layout selection so subsequent composition cannot duplicate it. -/
+def factorSumInputs (spec : Grouping) : Option (Grouping × List Expr) := do
+  guard (canRemapGrouping spec)
+  let args := spec.calls.filterMap fun c => do
+    let .sum e := c.fn | none
+    guard (c == { fn := .sum e })
+    return e
+  guard (args.length > 1)
+  let shared := (DAG.maximalRepeatedSubexprs args).filter (args.contains ·)
+  guard (!shared.isEmpty)
+  let inputs := spec.calls.flatMap fun c =>
+    match c.fn with
+    | .sum e => DAG.unsharedCols shared e ++ predCols c.filter
+    | _ => aggCallCols c
+  let cols := (spec.keys.flatMap exprCols ++ inputs).eraseDups.mergeSort (· ≤ ·)
+  let calls := spec.calls.map fun c =>
+    let c' := remapAggCall cols c
+    match c.fn with
+    | .sum e => { c' with fn := .sum (DAG.rewriteSubexpr cols shared e) }
+    | _ => c'
+  return ({ spec with keys := spec.keys.map (remapExpr cols), calls }, cols.map Expr.col ++ shared)
+
+/-- Rebuild in dependency order, using the producer's union layout at every
+consumer. A projection above a join releases predicate-only columns immediately. -/
+private def narrowNode (n : DAG.Node) (out : List Nat) (input : Nat → List Nat)
+    (width : Nat → Nat) (translate : Nat → Nat) (ownWidth : Nat) : DAG.Replacement :=
+  let trim := fun (node : DAG.Node) (layout : List Nat) =>
+    if layout == out then DAG.Replacement.keep node
+    else ⟨[.project (out.map fun k => .col (layout.idxOf k)) 0, node], 0⟩
+  let select := fun (es : List Expr) j =>
+    (out.filterMap fun k => es[k]?).map (remapExpr (input j))
+  match n with
+  | .project es j => .keep (.project (select es j) (translate j))
+  | .calc p es j => .keep (.calc (remapPred (input j) p.addTransitiveBounds) (select es j) (translate j))
+  | .filter p j => trim (.filter (remapPred (input j) p.addTransitiveBounds) (translate j)) (input j)
+  | .sort ks off len j =>
+    let keys := ks.map fun k => { k with col := (input j).idxOf k.col }
+    trim (.sort keys off len (translate j)) (input j)
+  | .aggregate spec j =>
+    let spec' := if canRemapGrouping spec then remapGrouping (input j) spec else spec
+    match factorSumInputs spec' with
+    | some (reduced, es) =>
+      let a := trim (.aggregate reduced 0) (List.range ownWidth)
+      { a with nodes := a.nodes ++ [.project es (translate j)] }
+    | none => trim (.aggregate spec' (translate j)) (List.range ownWidth)
+  | .join kind p l r =>
+    let lc := input l
+    let rc := input r
+    let k := match kind with
+      | .left _ => JoinKind.left rc.length
+      | .right _ => .right lc.length
+      | .full .. => .full lc.length rc.length
+      | _ => kind
+    let layout := match kind with
+      | .semi | .anti => lc
+      | _ => lc ++ rc.map (width l + ·)
+    let q := DAG.remapJoinPred (width l) lc rc p
+    let node := DAG.Node.join k q (translate l) (translate r)
+    -- Enumeration can expose new single-side conditions after logical pushdown.
+    -- Split these before orientation, keeping the join at the same output slot.
+    let a := trim node layout
+    if k != .inner then a else
+      let split := DAG.splitInnerJoinWithWidth lc.length node q (translate l) (translate r) false
+      { a with nodes := a.nodes.dropLast ++ split.nodes }
+  | _ => trim (n.mapRefs translate) (List.range ownWidth)
+
+/-- Propagate demand from every root before narrowing shared inputs. Retain the
+original physical plan if a positional layout is unavailable. -/
+def pruneDemandedPlan (sources : Schemas) (m : DAG.MultiRoot) (policy : Policy) :
+    DAG.MultiRoot × Policy := Id.run do
+  if !m.valid then return (m, policy)
+  let g := m.graph
+  let ws := DAG.tabulate (fun get n => match n with
+    | .scan name => (sources name).map List.length
+    | _ => DAG.rowWidthProperty.derive get n) g
+  let some widths := ws.mapM id | return (m, policy)
+  let layouts := demandedLayouts g m.roots widths
+  let mut b : DAG.Rebuild := ⟨[],id⟩
+  let mut ds : List (Nat × Decision) := []
+  for (n,i) in g.zipIdx.reverse do
+    let child := fun j => i + 1 + j
+    let input := fun j => layouts[child j]!
+    let width := fun j => DAG.read widths (child j)
+    let out := layouts[i]!
+    if out.any (· ≥ DAG.read widths i) then return (m, policy)
+    let a := narrowNode n out input width b.translate (DAG.read widths i)
+    ds := ds.map fun (off,d) => (off + a.nodes.length,d)
+    if let some d := policy.decisionAt i then
+      let d' := match d, n with
+        | .hashJoin _, .join _ _ l _ => Decision.hashJoin (input l).length
+        | _, _ => d
+      let pos := match d with
+        | .hashJoin _ => a.nodes.findIdx fun | .join .. => true | _ => false
+        | .streamAgg => a.nodes.findIdx fun | .aggregate .. => true | _ => false
+        | .indexFilter => a.nodes.findIdx fun | .filter .. => true | _ => false
+      if pos ≥ a.nodes.length then return (m, policy)
+      ds := (pos, d') :: ds
+    b := b.prepend a
+  let result : DAG.MultiRoot := ⟨b.graph,m.roots.map b.translate⟩
+  let some expected := m.validate sources | return (m, policy)
+  if result.validate sources != some expected then return (m, policy)
+  return (result, {policy with decisions := ds})
+
+def pruneDemandedColumns (sources : Schemas) (g : DAG.Graph) (policy : Policy) :
+    DAG.Graph × Policy :=
+  let (m,p) := pruneDemandedPlan sources ⟨g,[0]⟩ policy
+  (m.graph,p)
+
 private def pruneJoinKindPhys (k : JoinKind) (rWidth : Nat) : JoinKind :=
   match k with
   | .left _ => .left rWidth
@@ -494,23 +681,30 @@ private def pruneJoinStep (origGraph : DAG.Graph) (policy : Policy)
   | .project es iOrig =>
     let i := b.translate iOrig
     let singleUse := DAG.refCount origGraph [0] (origIdx + 1 + iOrig) == 1
-    let childIsScan := match DAG.prior b.graph i with | .scan _ => true | _ => false
+    let childIsScanOrProjScan := match DAG.prior b.graph i with
+      | .scan _ => true
+      | .project _ j => match DAG.prior b.graph j with | .scan _ => true | _ => false
+      | _ => false
     let isIdentity := match DAG.read st.widths i with
       | some w => es == DAG.identityExprs w
       | none => false
-    if isIdentity && !childIsScan then
+    if isIdentity && !childIsScanOrProjScan then
       ⟨b.prepend (.bypass i), st.decisions, st.widths⟩
     else
     match DAG.prior b.graph i with
     | .project es₁ j =>
-      if es.all isColExpr || es₁.all isColExpr then
-        let node' : DAG.Node := .project (es.map (Lineage.projection es₁).substitute) j
+      let childIsJoin := match DAG.prior b.graph j with | .join .. => true | _ => false
+      let merged := es.map (Lineage.projection es₁).substitute
+      if singleUse && (childIsJoin || es.length < es₁.length) && (es.all isColExpr || es₁.all isColExpr)
+          && DAG.preservesScalarWork es₁ es merged then
+        let node' : DAG.Node := .project merged j
         let shifted := st.decisions.map fun (off, d) => (off + 1, d)
         ⟨b.prepend (.keep node'), shifted, pushWidth st.widths node'⟩
       else keepStep
     | .calc p₁ es₁ j =>
-      if es.all isColExpr || es₁.all isColExpr then
-        let node' : DAG.Node := .calc p₁ (es.map (Lineage.projection es₁).substitute) j
+      let merged := es.map (Lineage.projection es₁).substitute
+      if singleUse && (es.all isColExpr || es₁.all isColExpr) && DAG.preservesScalarWork es₁ es merged then
+        let node' : DAG.Node := .calc p₁ merged j
         let shifted := st.decisions.map fun (off, d) => (off + 1, d)
         ⟨b.prepend (.keep node'), shifted, pushWidth st.widths node'⟩
       else keepStep
@@ -643,6 +837,29 @@ private def pruneJoinStep (origGraph : DAG.Graph) (policy : Policy)
         else keepStep
       | none => keepStep
     else keepStep
+  | .join k p lOrig rOrig =>
+    match k with
+    | .semi | .anti =>
+      let l := b.translate lOrig
+      let r := b.translate rOrig
+      match DAG.read st.widths l, DAG.read st.widths r with
+      | some wl, some wr =>
+        let rCols := (((predCols p).eraseDups.filter (fun c => decide (wl ≤ c))).map (· - wl)).mergeSort (· ≤ ·)
+        if !rCols.isEmpty && rCols.length < wr && rCols.all (fun c => decide (c < wr)) then
+          let lEff := List.range wl
+          let p' := DAG.remapJoinPred wl lEff rCols p
+          let nR : DAG.Node := .project (rCols.map .col) r
+          let nJ : DAG.Node := .join k p' (l + 1) 0
+          let shifted := st.decisions.map fun (off, d) => (off + 2, d)
+          let decisions' := match policy.decisionAt origIdx with
+            | some d => (0, d) :: shifted
+            | none => shifted
+          let ws1 := pushWidth st.widths nR
+          let ws2 := pushWidth ws1 nJ
+          ⟨b.prepend ⟨[nJ, nR], 0⟩, decisions', ws2⟩
+        else keepStep
+      | _, _ => keepStep
+    | _ => keepStep
   | _ => keepStep
 
 private def pruneJoinGo (origGraph : DAG.Graph) (policy : Policy) :

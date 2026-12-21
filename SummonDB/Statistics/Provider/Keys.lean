@@ -234,6 +234,17 @@ theorem uniqueKeyClamp_le_right {lRows rRows : Nat} {leftNdv? rightNdv? : Option
     simp only [↓reduceIte]
     split <;> omega
 
+/-- Prefer observed joint distinct counts. Marginal counts give only a
+    ceiling on combinations, bounded by the number of input rows. -/
+private def StatsProvider.keyNdv (sp : StatsProvider) (s : Stats) (input : PlanStats)
+    (cols : List Nat) : Option Nat := do
+  let cols := cols.eraseDups
+  let counts := cols.mapM fun i => sp.ndv s input i false
+  if cols.length < 2 then return (← counts).prod
+  let joint := (sp.freshComposite input cols).map (·.ndv)
+  guard (joint.isSome || counts.isSome)
+  return min input.rows (min (joint.getD input.rows) ((counts.map List.prod).getD input.rows))
+
 /-- Exact key frequencies account for duplicate fanout and unmatched keys separately.
     After a restriction the scaled inner product is only a cost estimate. -/
 private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanStats)
@@ -241,10 +252,8 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
   let lc := keys.map Prod.fst
   let rc := keys.map Prod.snd
   let pairs := l.rows * r.rows
-  let left? := lc.mapM fun i => sp.ndv s l i false
-  let right? := rc.mapM fun i => sp.ndv s r i false
-  let leftNdv? := left?.map List.prod
-  let rightNdv? := right?.map List.prod
+  let leftNdv? := sp.keyNdv s l lc
+  let rightNdv? := sp.keyNdv s r rc
   if let [(i,j)] := keys then
     if let some v := l.bindings.lookup i then
       let hits := sp.keyHits r j v
@@ -285,16 +294,15 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
             (freqSemiCount b.frequencies a.frequencies)
         let est := joinOutput k l.rows r.rows n n n
         return match k with
-          | .semi => min est (semiUpperBound l.rows r.rows a.ndv)
+          | .semi => min est (semiUpperBound l.rows r.rows (effLeftNdv?.getD a.ndv))
           | .anti => antiFloor l.rows r.rows est
           | _ => est
-  match left?, right? with
-  | some left, some right =>
-    let leftNdv := left.prod
-    let rightNdv := right.prod
+  match leftNdv?, rightNdv? with
+  | some leftNdv, some rightNdv =>
     let denom :=
       if keys.length ≥ 2 && l.rows ≤ leftNdv && r.rows ≤ rightNdv then
-        let maxSingle := max (left.foldl max 1) (right.foldl max 1)
+        let maxSingle := (lc.filterMap fun i => sp.ndv s l i false).foldl max 1
+        let maxSingle := (rc.filterMap fun i => sp.ndv s r i false).foldl max maxSingle
         max maxSingle (min l.rows r.rows)
       else
         max (min l.rows leftNdv) (min r.rows rightNdv)
@@ -306,8 +314,7 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
       | .semi => min est (semiUpperBound l.rows r.rows leftNdv)
       | .anti => antiFloor l.rows r.rows est
       | _ => est
-  | some left, none =>
-    let leftNdv := left.prod
+  | some leftNdv, none =>
     match k with
     | .semi => return semiUpperBound l.rows r.rows leftNdv
     | .anti =>
@@ -323,8 +330,7 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
         let hitL := min n (semiUpperBound l.rows r.rows leftNdv)
         return joinOutput k l.rows r.rows n hitL n
       else none
-  | none, some right =>
-    let rightNdv := right.prod
+  | none, some rightNdv =>
     if l.rows == 0 || r.rows == 0 then
       return joinOutput k l.rows r.rows 0 0 0
     else if l.rows ≤ 1 || r.rows ≤ 1 || rightNdv ≥ r.rows then
@@ -381,8 +387,8 @@ def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
     (restrict (min pairs l.rows)) (restrict (min pairs r.rows))
   return match k with
     | .semi =>
-      match (keys.map Prod.fst).mapM (fun i => sp.ndv s l i false) with
-      | some left => min est (semiUpperBound l.rows r.rows left.prod)
+      match sp.keyNdv s l (keys.map Prod.fst) with
+      | some ndv => min est (semiUpperBound l.rows r.rows ndv)
       | none => min est l.rows
     | .anti => antiFloor l.rows r.rows est
     | _ => est

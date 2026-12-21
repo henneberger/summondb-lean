@@ -39,6 +39,8 @@ def joinCandidateRules : List Rule :=
       fun | .join .semi .. | .join .anti .. => true | _ => false⟩ dropExistenceDistinct,
    .ofExpansion ⟨"join.semi-below-inner", "join", [.explore], 32,
       fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiBelowInnerExpansion,
+   .ofPass ⟨"join.projected-semi-push", "join", [.explore], 32,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ (fun _ => projectedSemiPush),
    .ofExpansion ⟨"join.inner-below-semi", "join", [.explore], 33,
       fun | .join .inner .. => true | _ => false⟩ innerBelowSemiExpansion,
    semiReduceRule]

@@ -1,3 +1,4 @@
+import SummonDB.Metadata.Properties.Equivalence
 import SummonDB.Statistics.Provider.Keys
 import SummonDB.Statistics.Provider.Storage
 import SummonDB.Metadata.Width
@@ -28,6 +29,31 @@ private def projection (sp : StatsProvider) (s : Stats) (input : PlanStats)
     | _ => (sp.exprNdv s input e true).map (j, ·)
   {origins := some (projected input es), bindings := values, colNdvs := ndvs}
 
+/-- An inner equality restricts both output keys to their common domain.
+    Keep the estimate across fanout and subsequent projections. It is never
+    used as a key or a certificate of referential integrity. -/
+private def matchedNdvs (s : Stats) (l r : PlanStats) (p : Pred)
+    (ndvs : List (Nat × Nat)) : List (Nat × Nat) := Id.run do
+  let some left := l.origins | return ndvs
+  let some right := r.origins | return ndvs
+  let origins := left ++ right
+  let pairs := predEqPairs p
+  let domain := fun i => (ndvs.lookup i).orElse fun _ => do
+    let (name, c) ← origins[i]?.join
+    (s.columns name c).distinct
+  let mut seen := []
+  let mut result := ndvs
+  for (a, _) in pairs do
+    if seen.contains a then continue
+    let keys := EqClasses.closureGo pairs pairs.length [a]
+    seen := keys ++ seen
+    let d :: ds := keys.filterMap domain | continue
+    let common := ds.foldl min d
+    for k in keys do
+      if domain k != some common then
+        result := (k, common) :: result.filter (·.1 != k)
+  return result
+
 private def StatsProvider.layout (sp : StatsProvider) (s : Stats) (get : Nat → PlanStats)
     (n : Node) : PlanStats :=
   match n with
@@ -41,7 +67,7 @@ private def StatsProvider.layout (sp : StatsProvider) (s : Stats) (get : Nat →
   | .correlate .semi _ _ i _ | .correlate .anti _ _ i _ => get i
   | .project es i => projection sp s (get i) es
   | .calc p es i => projection sp s (restricted (get i) p) es
-  | .join k _ i j | .correlate k _ _ i j =>
+  | .join k p i j | .correlate k p _ i j =>
     let l := get i
     let r := get j
     let leftPad := match k with | .right _ | .full .. => 1 | _ => 0
@@ -51,7 +77,7 @@ private def StatsProvider.layout (sp : StatsProvider) (s : Stats) (get : Nat →
       | some lo => r.colNdvs.map fun (c, v) => (lo.length + c, v + rightPad)
       | none => []
     {origins := do return (← l.origins) ++ (← r.origins)
-     colNdvs := lNdvs ++ rNdvs}
+     colNdvs := if k == .inner then matchedNdvs s l r p (lNdvs ++ rNdvs) else lNdvs ++ rNdvs}
   | .asofJoin _ i j =>
     let l := get i
     let r := get j

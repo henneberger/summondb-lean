@@ -18,7 +18,7 @@ private def Optimizer.updateCharge (o : Optimizer) (u : UpdateWorkload)
     | .inner, .join _ _ i j =>
       o.weights.pair * u.changes * ((get i).rows + (get j).rows + u.changes)
     | .hashRefresh, .join k pred i j =>
-      (Physical.hashCharge o.weights o.sizing k pred i j
+      (Physical.hashCharge o.stats o.weights o.sizing k pred i j
         ((p.widthAt offset).getD 0) get e).work + e.rows
     | .constant, _ => 0
     | .source, _ | .filter, _ | .forward, _ | .unionAll, _ => u.changes
@@ -52,8 +52,7 @@ def Optimizer.objective (o : Optimizer) (m : DAG.MultiRoot) (p : Physical.Policy
 
 theorem Optimizer.baseline (o : Optimizer) (m : DAG.MultiRoot) (h : o.feedback = none)
     (hu : o.updates = none) :
-    o.objective m = Cost.weightedScore .allNodes o.stats o.weights o.sizing o.prices [] m.graph := by
+    o.objective m = o.prices.price (Physical.baselineResources o.stats o.weights o.sizing m) := by
   rw [objective, Physical.resources_default, adjustResources, h, withUpdates, hu]
-  rfl
 
 end SummonDB

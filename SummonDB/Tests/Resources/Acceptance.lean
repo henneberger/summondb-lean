@@ -39,18 +39,18 @@ def diamondQ : Graph := .union true 0 1 :: q
 def measures : List Aggregate := [.count, .sum (.col 0), .avg (.col 0)]
 def legacyStats : Stats := { rows := fun _ => 100, selectivity := fun _ => 1000 }
 
-#guard weightedScore .allNodes legacyStats {} {} .legacy [] q == DAG.score legacyStats {} [] q
-#guard weightedScore .allNodes legacyStats {} {} .legacy [] pushed == DAG.score legacyStats {} [] pushed
-#guard weightedScore .allNodes legacyStats {} {} .legacy [] diamondQ == DAG.score legacyStats {} [] diamondQ
-#guard weightedScore .allNodes legacyStats {} {} .legacy [] sharedScan == DAG.score legacyStats {} [] sharedScan
-#guard weightedScore .allNodes legacyStats {} {} .legacy measures sharedScan == DAG.score legacyStats {} measures sharedScan
+#guard weightedScore .allNodes legacyStats {} {} { work := 1 } [] q == DAG.score legacyStats {} [] q
+#guard weightedScore .allNodes legacyStats {} {} { work := 1 } [] pushed == DAG.score legacyStats {} [] pushed
+#guard weightedScore .allNodes legacyStats {} {} { work := 1 } [] diamondQ == DAG.score legacyStats {} [] diamondQ
+#guard weightedScore .allNodes legacyStats {} {} { work := 1 } [] sharedScan == DAG.score legacyStats {} [] sharedScan
+#guard weightedScore .allNodes legacyStats {} {} { work := 1 } measures sharedScan == DAG.score legacyStats {} measures sharedScan
 #guard DAG.score legacyStats {} [] q == 800
 #guard DAG.score legacyStats {} [] pushed == 640
 #guard DAG.score legacyStats {} measures sharedScan == 1301
 
 theorem legacy_score_preserved (fs : List Aggregate) (g : Graph) :
-    weightedScore .allNodes legacyStats {} {} .legacy fs g = DAG.score legacyStats {} fs g :=
-  weightedScore_legacy_eq_score legacyStats {} {} fs g
+    weightedScore .allNodes legacyStats {} {} { work := 1 } fs g = DAG.score legacyStats {} fs g :=
+  weightedScore_work_only_eq_score legacyStats {} {} fs g
 
 theorem cardinality_alignment (g : Graph) (i : Nat) :
     (DAG.read (tabulate (Node.resourceEstimate testStats {} {}) g) i).rows =
@@ -440,8 +440,8 @@ def nlSharedRes : ResourceVector :=
 def hjSharedRes : ResourceVector :=
   chargeMultiRootPlan testStats {} {} defaultOverhead twoRootsSharedJoin (hashJoinChargeAt 2)
 
--- Under legacy (work-only) and balanced pricing, hash join beats nested-loop join.
-#guard ResourceWeights.legacy.price hjSharedRes < ResourceWeights.legacy.price nlSharedRes
+-- Under work-only and balanced pricing, hash join beats nested-loop join.
+#guard ({ work := 1 } : ResourceWeights).price hjSharedRes < ({ work := 1 } : ResourceWeights).price nlSharedRes
 #guard ResourceWeights.balanced.price hjSharedRes < ResourceWeights.balanced.price nlSharedRes
 
 -- Memory-price reversal: under high peakMemory pricing, nested-loop beats hash join!
@@ -660,8 +660,8 @@ def lateMatBig : ResourceVector := lateMatFetchResources {} {} 10000 100 4 64
 /-! ### 19. Feedback-aware lower bounds (Owner 07) & policy-reversal weight matrix -/
 
 -- Sound lower bound under feedback snapshot (when latency=0, peakMemory=0, e.g., legacy weights).
-#guard multiRootPriceLowerBound testStats {} {} ResourceWeights.legacy twoRootsSharedJoin ≤
-       snapBase.pricePolicy 42 testStats {} {} defaultOverhead ResourceWeights.legacy
+#guard multiRootPriceLowerBound testStats {} {} { work := 1 } twoRootsSharedJoin ≤
+       snapBase.pricePolicy 42 testStats {} {} defaultOverhead { work := 1 }
          twoRootsSharedJoin defaultCharge
 
 -- Sound lower bound for ALL weights (including balanced) via `applyEnv_price_lowerBound`.
@@ -682,9 +682,9 @@ def idxSharedRes : ResourceVector :=
   chargeMultiRootPlan testStats {} {} defaultOverhead twoRootsSharedJoin (indexLookupChargeAt 2)
 def randIOHeavyRW : ResourceWeights := { work := 1, randIO := 500 }
 
--- 1. Legacy (work-only): index-lookup < hash < nested-loop
-#guard ResourceWeights.legacy.price idxSharedRes < ResourceWeights.legacy.price hjSharedRes
-#guard ResourceWeights.legacy.price hjSharedRes < ResourceWeights.legacy.price nlSharedRes
+-- 1. Work-only: index-lookup < hash < nested-loop
+#guard ({ work := 1 } : ResourceWeights).price idxSharedRes < ({ work := 1 } : ResourceWeights).price hjSharedRes
+#guard ({ work := 1 } : ResourceWeights).price hjSharedRes < ({ work := 1 } : ResourceWeights).price nlSharedRes
 -- 2. Random-I/O-heavy: hash < index-lookup (reverses index-lookup vs hash!)
 #guard randIOHeavyRW.price hjSharedRes < randIOHeavyRW.price idxSharedRes
 -- 3. Memory-heavy: nested-loop < hash (reverses hash vs nested-loop!)

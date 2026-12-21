@@ -92,11 +92,11 @@ theorem non_covering_pays_heap :
 theorem covering_dominates : Cost.ResourceVector.le coveringResources fullResources := by
   exact Cost.coveringIndexScan_le_indexScan {} {} 3 ({} : Cost.RowSizing).hashEntryBytes
 
-/-- With legacy (work-only) pricing the two are indistinguishable; the gap only
+/-- With work-only pricing the two are indistinguishable; the gap only
 appears once `randIO` is priced, which is why the covering path is cheaper. -/
 theorem covering_cheaper_priced :
-    (Cost.ResourceWeights.legacy).price coveringResources <
-      (Cost.ResourceWeights.legacy).price fullResources ∧
+    ({ work := 1 } : Cost.ResourceWeights).price coveringResources <
+      ({ work := 1 } : Cost.ResourceWeights).price fullResources ∧
     Cost.ResourceWeights.balanced.price coveringResources <
       Cost.ResourceWeights.balanced.price fullResources := by decide +kernel
 

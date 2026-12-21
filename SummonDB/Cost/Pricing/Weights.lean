@@ -18,8 +18,13 @@ structure ResourceWeights where
 
 namespace ResourceWeights
 
-/-- Legacy scalar pricing: prices only `work` at unit weight, matching `DAG.cost`. -/
-def legacy : ResourceWeights := { work := 1 }
+/-- Price a unit of execution work at 64 bytes and include the retained state
+    and materialization costs of candidate plans. -/
+def execution : ResourceWeights where
+  work := 64
+  bytes := 1
+  peakMemory := 1
+  materialization := 1
 
 /-- Balanced multi-resource pricing sensitive to CPU work, I/O, bytes, memory, spill, and latency. -/
 def balanced : ResourceWeights where
@@ -75,8 +80,9 @@ def scale (k : Nat) (rw : ResourceWeights) : ResourceWeights where
 theorem price_zero (rw : ResourceWeights) : rw.price ResourceVector.zero = 0 := by
   simp [price, ResourceVector.zero]
 
-theorem price_legacy (r : ResourceVector) : legacy.price r = r.work := by
-  simp [price, legacy]
+theorem price_work_only (r : ResourceVector) :
+    ({ work := 1 } : ResourceWeights).price r = r.work := by
+  simp [price]
 
 theorem price_mono_resource (rw : ResourceWeights) {r₁ r₂ : ResourceVector} (h : r₁ ≤ r₂) :
     rw.price r₁ ≤ rw.price r₂ := by

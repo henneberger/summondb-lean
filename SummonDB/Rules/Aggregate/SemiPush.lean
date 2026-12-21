@@ -44,7 +44,7 @@ private theorem zipIdx_map_range_contains (xs : List Cell) :
     simp only [List.getElem_map, List.getElem_zipIdx, Nat.zero_add,
       List.contains_iff_mem, List.mem_range, hi2, ↓reduceIte]
 
-private theorem grouping_run_none_nonempty (grp : Grouping)
+theorem semiGrouping_run_none_nonempty (grp : Grouping)
     (hsets : grp.sets = none) (hne : grp.keys ≠ []) (t : Table) :
     grp.run t =
       (t.map (project grp.keys)).eraseDups.map fun gk =>
@@ -156,8 +156,8 @@ theorem grouping_semi_push (grp : Grouping) (p : Pred) (A R : Table)
         (R.filter fun b => ((Row.atCol r k).sqlEq (Row.atCol b c)).accept) :=
       List.filter_congr (fun b _ => semiPred_test hk (hwA r hr))
     simp [keepKey, keepCell, hkey_at, hfilt]
-  rw [hA', grouping_run_none_nonempty grp hsets hne (A.filter fun r => keepKey (key r)),
-      grouping_run_none_nonempty grp hsets hne A]
+  rw [hA', semiGrouping_run_none_nonempty grp hsets hne (A.filter fun r => keepKey (key r)),
+      semiGrouping_run_none_nonempty grp hsets hne A]
   simp only [joinRows, limitRows, List.filter_map, Function.comp_def]
   have hkeys_eq :
       ((A.filter fun r => keepKey (key r)).map key).eraseDups =

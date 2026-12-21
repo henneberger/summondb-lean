@@ -170,7 +170,7 @@ def orientInnerStep (statsTable : List PlanStats) (policy : Policy)
           | none => (psL.rows, psR.rows)
         if lw' == lw &&
            !(extractEquiSpec lw p).keys.isEmpty &&
-           decide (lRows < rRows) then
+           decide (smallerBuild { psL with rows := lRows } { psR with rows := rRows }) then
           let joinNode : DAG.Node := .join .inner (swapJoinPred lw' rw' p) r' l'
           let projNode : DAG.Node := .project (restoreCols lw' rw') 0
           let a : DAG.Replacement := ⟨[projNode, joinNode], 0⟩

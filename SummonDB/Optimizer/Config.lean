@@ -14,7 +14,7 @@ structure Optimizer where
   stats : Stats
   registry : DAG.Registry
   weights : Weights := {}
-  prices : Cost.ResourceWeights := .legacy
+  prices : Cost.ResourceWeights := .execution
   sizing : Cost.RowSizing := {}
   updates : Option UpdateWorkload := none
   feedback : Option Cost.FeedbackSnapshot := none

@@ -10,7 +10,7 @@ def Optimizer.registryFor (stats : Stats) : DAG.Registry :=
 /-- Build the standard optimizer with the complete rule catalog and statistics-aware join ordering. -/
 def Optimizer.standard (stats : Stats)
     (weights : Weights := {})
-    (prices : Cost.ResourceWeights := .legacy)
+    (prices : Cost.ResourceWeights := .execution)
     (sizing : Cost.RowSizing := {})
     (updates : Option UpdateWorkload := none)
     (feedback : Option Cost.FeedbackSnapshot := none) : Optimizer :=

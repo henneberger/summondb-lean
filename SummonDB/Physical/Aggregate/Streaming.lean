@@ -309,7 +309,7 @@ inductive PhysicalAggAlgo where
 
 /-- Capabilities and pricing for physical aggregation selection. -/
 structure AggCapabilities where
-  prices : Cost.ResourceWeights := .legacy
+  prices : Cost.ResourceWeights := .execution
   rowBytes : Nat := 64
   hashEntryBytes : Nat := 32
   /-- Whether the input is known to be key-contiguous / sorted on the grouping keys. -/
@@ -336,7 +336,7 @@ def aggResources (w : Weights) (rowBytes hashEntryBytes : Nat) (inputRows outRow
     { work := work, bytes := bytes, peakMemory := mem, startup := 0, latency := work }
 
 def estimateAggCost (w : Weights) (inputRows outRows : Nat) (algo : PhysicalAggAlgo)
-    (prices : Cost.ResourceWeights := .legacy) (rowBytes : Nat := 64)
+    (prices : Cost.ResourceWeights := .execution) (rowBytes : Nat := 64)
     (hashEntryBytes : Nat := 32) : Nat :=
   prices.price (aggResources w rowBytes hashEntryBytes inputRows outRows algo)
 
