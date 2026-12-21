@@ -1,0 +1,117 @@
+import SummonDB.DAG.References
+
+namespace SummonDB.Physical
+
+/-- Leaf nodes that are cheap to re-scan inline rather than materializing as a CTE. -/
+def isCheapLeaf : DAG.Node → Bool
+  | .scan _ => true
+  | .values _ _ => true
+  | _ => false
+
+/-- Whether offset `i` in a compacted single-root graph `g` (with root `0`) should be
+materialized as a CTE producer: it must be an in-bounds non-root, non-cheap-leaf node
+with structural reference count strictly greater than `1`. -/
+def isCteProducer (g : DAG.Graph) (i : Nat) : Bool :=
+  match g[i]? with
+  | none => false
+  | some n => decide (0 < i) && !isCheapLeaf n && decide (DAG.refCount g [0] i > 1)
+
+/-- Ordered list of CTE producer offsets for a compacted single-root graph `g` (with root `0`),
+in bottom-up topological order (largest offset first, strictly descending).
+Because every dependency edge `src → dst` in `DAG.Graph` satisfies `src < dst`,
+no CTE producer in this schedule can depend on any later CTE producer. -/
+def cteProducers (g : DAG.Graph) : List Nat :=
+  (List.range g.length).reverse.filter (isCteProducer g)
+
+theorem isCteProducer_lt_length (g : DAG.Graph) {i : Nat}
+    (h : isCteProducer g i = true) : i < g.length := by
+  unfold isCteProducer at h
+  cases hget : g[i]? with
+  | none => simp [hget] at h
+  | some n => exact (List.getElem?_eq_some_iff.mp hget).1
+
+theorem isCteProducer_pos (g : DAG.Graph) {i : Nat}
+    (h : isCteProducer g i = true) : 0 < i := by
+  unfold isCteProducer at h
+  cases hget : g[i]? with
+  | none => simp [hget] at h
+  | some n =>
+    simp only [hget, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.1.1
+
+theorem isCteProducer_refCount_gt_one (g : DAG.Graph) {i : Nat}
+    (h : isCteProducer g i = true) : DAG.refCount g [0] i > 1 := by
+  unfold isCteProducer at h
+  cases hget : g[i]? with
+  | none => simp [hget] at h
+  | some n =>
+    simp only [hget, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.2
+
+theorem isCteProducer_not_cheapLeaf (g : DAG.Graph) {i : Nat} {n : DAG.Node}
+    (hget : g[i]? = some n) (h : isCteProducer g i = true) : isCheapLeaf n = false := by
+  unfold isCteProducer at h
+  simp only [hget, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2
+
+theorem mem_cteProducers_iff (g : DAG.Graph) (i : Nat) :
+    i ∈ cteProducers g ↔ isCteProducer g i = true := by
+  unfold cteProducers
+  simp only [List.mem_filter, List.mem_reverse, List.mem_range]
+  constructor
+  · intro h
+    exact h.2
+  · intro h
+    exact ⟨isCteProducer_lt_length g h, h⟩
+
+private theorem range_pairwise_lt (n : Nat) : (List.range n).Pairwise (· < ·) := by
+  induction n with
+  | zero => exact .nil
+  | succ n ih =>
+    rw [List.range_succ, List.pairwise_append]
+    refine ⟨ih, List.pairwise_singleton _ _, ?_⟩
+    intro a ha b hb
+    simp only [List.mem_range] at ha
+    simp only [List.mem_singleton] at hb
+    subst hb
+    exact ha
+
+/-- `cteProducers g` is strictly descending in graph offset (largest offset / deepest node first). -/
+theorem cteProducers_pairwise_gt (g : DAG.Graph) :
+    (cteProducers g).Pairwise (· > ·) := by
+  unfold cteProducers
+  apply List.Pairwise.filter
+  rw [List.pairwise_reverse]
+  exact (range_pairwise_lt g.length).imp (fun h => h)
+
+/-- Every CTE producer offset appears at most once in `cteProducers g`. -/
+theorem cteProducers_nodup (g : DAG.Graph) : (cteProducers g).Nodup :=
+  (cteProducers_pairwise_gt g).imp (fun h => Nat.ne_of_gt h)
+
+/-- Every offset in `cteProducers g` has structural reference count `> 1` and is strictly `< g.length`. -/
+theorem cteProducers_refCount_gt_one (g : DAG.Graph) {i : Nat}
+    (hi : i ∈ cteProducers g) : DAG.refCount g [0] i > 1 ∧ i < g.length := by
+  have hprod := (mem_cteProducers_iff g i).mp hi
+  exact ⟨isCteProducer_refCount_gt_one g hprod, isCteProducer_lt_length g hprod⟩
+
+/-- Every offset in `cteProducers g` is strictly positive (never the root `0`). -/
+theorem cteProducers_pos (g : DAG.Graph) {i : Nat}
+    (hi : i ∈ cteProducers g) : 0 < i :=
+  isCteProducer_pos g ((mem_cteProducers_iff g i).mp hi)
+
+/-- Bottom-up topological property: no CTE producer in `cteProducers g` can transitively
+depend on any later CTE producer in the list. -/
+theorem cteProducers_topological (g : DAG.Graph) :
+    (cteProducers g).Pairwise (fun a b => ¬ DAG.Reach g a b) :=
+  (cteProducers_pairwise_gt g).imp fun hgt hreach => by
+    have hle := DAG.reach_le hreach
+    omega
+
+/-- No CTE producer in `cteProducers g` has a direct input edge to any later CTE producer. -/
+theorem cteProducers_no_forward_edge (g : DAG.Graph) :
+    (cteProducers g).Pairwise (fun a b => ¬ DAG.DirectEdge g a b) :=
+  (cteProducers_pairwise_gt g).imp fun hgt hedge => by
+    have hlt := DAG.directEdge_lt hedge
+    omega
+
+end SummonDB.Physical

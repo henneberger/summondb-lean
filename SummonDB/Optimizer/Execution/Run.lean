@@ -36,7 +36,8 @@ theorem execute_eq_eval (r : OptimizationResult o q) (db : DB) (backend : Execut
   rw [Execution.materialize_correct]
   rfl
 
-theorem execute_correct (r : OptimizationResult o q) (db : DB) (backend : Execution := {}) :
+theorem execute_correct (r : OptimizationResult o q) {db : DB}
+    (hdb : db.Conforms q.sources) (backend : Execution := {}) :
     List.Forall₂ BagEq (r.execute db backend) (q.plan.eval db) := by
   rw [r.execute_eq_eval db backend]
   have hsound := r.sound
@@ -44,7 +45,7 @@ theorem execute_correct (r : OptimizationResult o q) (db : DB) (backend : Execut
   rw [List.forall₂_iff_get]
   refine ⟨by simp [MultiRoot.eval, evalRoots, hlen], fun i hi₁ hi₂ => ?_⟩
   have hi : i < r.plan.roots.length := by simpa [MultiRoot.eval_length] using hi₁
-  have hrel := hsound.output_rel hi db trivial
+  have hrel := hsound.output_rel hi db hdb
   change BagEq (r.plan.output i db) (q.plan.output i db) at hrel
   rw [r.plan.output_eq_read_root hi db, q.plan.output_eq_read_root (hlen ▸ hi) db] at hrel
   simpa [MultiRoot.eval, evalRoots] using hrel
@@ -63,7 +64,7 @@ private theorem forall₂_bag_conforms {ts₁ ts₂ : List Table} {ss : List Sch
 theorem execute_typed (r : OptimizationResult o q) {db : DB}
     (hdb : db.Conforms q.sources) (backend : Execution := {}) :
     List.Forall₂ Table.Conforms (r.execute db backend) r.input.schemas := by
-  refine forall₂_bag_conforms (r.execute_correct db backend) ?_
+  refine forall₂_bag_conforms (r.execute_correct hdb backend) ?_
   rw [← r.original]
   exact r.input.eval_sound hdb
 

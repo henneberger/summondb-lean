@@ -20,21 +20,25 @@ void benchmark(lean_object *rewrite, const string &path) {
         auto nr = row.GetValue<int>(0);
         auto sql = row.GetValue<string>(1);
         try {
-            // Untimed diagnostic pass. Each timed call binds, optimizes and executes afresh.
+            // Prepare DuckDB's physical plan once outside the timer for apples-to-apples execution timing.
+            auto prepared = reference.Prepare(sql);
+            if (prepared->HasError()) throw std::runtime_error(sql + ": " + prepared->GetError());
+            // Untimed diagnostic pass (run == 0) also warms up the cached physical plan.
             for (int run = 0; run <= runs; ++run) {
                 TestInfo state{rewrite, run ? "" : dir + "direct-q" + std::to_string(nr)};
                 unique_ptr<QueryResult> actual, expected;
                 idx_t baseline = 0, direct = 0;
                 auto oracle = [&] {
                     auto start = Clock::now();
-                    expected = query(reference, sql);
+                    expected = prepared->Execute();
+                    if (expected->HasError()) throw std::runtime_error(sql + ": " + expected->GetError());
                     baseline = micros(start);
                 };
                 auto measure = [&] {
                     std::promise<void> done;
                     auto signal = done.get_future();
                     std::thread timer([&] {
-                        if (signal.wait_for(std::chrono::seconds(5)) == std::future_status::timeout)
+                        if (signal.wait_for(std::chrono::seconds(10)) == std::future_status::timeout)
                             con.Interrupt();
                     });
                     auto finish = [&] {

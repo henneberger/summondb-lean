@@ -2,21 +2,24 @@ import SummonDB.DAG.BagReplacement
 import SummonDB.Metadata.Width
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.JoinOrder.Algebra
+import SummonDB.Rules.JoinOrder.Strategies
+import SummonDB.Statistics.Cardinality
 
 /-!
 # Predicate-Aware Equi-Join Graph DP Ordering (`order.equi-dp`)
 
 Verified `BagExpansion` that matches:
 1. `.filter p i` over an inner-join tree/chain (2–8 leaves with certified widths), OR
-2. `.join .inner p a b` over an inner-join subtree with ≥ 3 leaves (3–8 leaves with certified widths).
+2. `.calc p es i` over an inner-join tree/chain (2–8 leaves with certified widths), OR
+3. `.join .inner p a b` over an inner-join subtree with ≥ 2 leaves (2–8 leaves with certified widths).
 
 It extracts all leaf node IDs and conjuncts from the outer filter and internal inner joins,
 pushes single-leaf conjuncts directly onto their leaves, attaches multi-leaf conjuncts onto
 the lowest `.join .inner` node whose combined leaf set covers all referenced columns, runs
-connected subset-DP (for ≤ 6 leaves) or a connected-first greedy fallback (for > 6 leaves)
-parameterized by `rows : Graph → List (Option Nat)`, places the smaller-estimated side on
-the right (build side) at every join, and wraps with a column-restoring `.project` only when
-the leaf order changes.
+connected subset-DP (for ≤ 8 leaves) or a connected-first greedy fallback (for > 8 leaves)
+parameterized by an `EquiCostModel` (supporting full `Stats` / `Node.planStats` reservoir-sample,
+histogram, and NDV estimation), places the smaller-estimated side on the right (build side) at
+every join, and wraps with a column-restoring `.project` only when the leaf order changes.
 -/
 
 namespace SummonDB.DAG
@@ -80,6 +83,177 @@ private theorem testAll_eq_of_same_set {ps qs : List Pred}
   simp only [testAll, List.all_eq_true]
   exact ⟨fun h q hq => h q (h2 q hq), fun h p hp => h p (h1 p hp)⟩
 
+/-- Direct column-to-column equality edges `(x, y)` extracted from a predicate list. -/
+private def colEqEdges (ps : List Pred) : List (Nat × Nat) :=
+  ps.filterMap fun
+    | .eq (.col x) (.col y) => some (x, y)
+    | _ => none
+
+/-- One undirected BFS expansion step along column-equality edges. -/
+private def eqStep (edges : List (Nat × Nat)) (reached : List Nat) : List Nat :=
+  edges.foldl (fun acc e =>
+    if acc.contains e.1 && !acc.contains e.2 then e.2 :: acc
+    else if acc.contains e.2 && !acc.contains e.1 then e.1 :: acc
+    else acc) reached
+
+/-- All columns reachable from `src` by a non-empty undirected path in `edges`. -/
+private def eqNeighbors (edges : List (Nat × Nat)) (src : Nat) : List Nat :=
+  let init := edges.filterMap fun (a, b) =>
+    if a == src then some b else if b == src then some a else none
+  let rec go : Nat → List Nat → List Nat
+    | 0, acc => acc
+    | fuel + 1, acc =>
+      let next := eqStep edges acc
+      if next.length == acc.length then acc else go fuel next
+  go edges.length init
+
+private def eqReachable (ps : List Pred) (x y : Nat) : Bool :=
+  (eqNeighbors (colEqEdges ps) x).contains y
+
+private def predImpliedBy (ps : List Pred) (q : Pred) : Bool :=
+  ps.contains q ||
+  match q with
+  | .eq (.col x) (.col y) => eqReachable ps x y
+  | _ => false
+
+private theorem test_eq_col_iff (r : Row) (a b : Nat) :
+    test (.eq (.col a) (.col b)) r = true ↔
+      Row.atCol r a ≠ .null ∧ Row.atCol r a = Row.atCol r b := by
+  have h : test (.eq (.col a) (.col b)) r = true ↔
+      Pred.eval r (.eq (.col a) (.col b)) = some true := by
+    unfold test Truth.accept
+    cases Pred.eval r (.eq (.col a) (.col b)) with
+    | none => simp
+    | some b => cases b <;> simp
+  rw [h, Pred.eq_spec]
+  rfl
+
+private theorem mem_colEqEdges_sound {ps : List Pred} {r : Row}
+    (ht : testAll ps r = true) {a b : Nat} (he : (a, b) ∈ colEqEdges ps) :
+    Row.atCol r a ≠ .null ∧ Row.atCol r a = Row.atCol r b := by
+  simp only [colEqEdges, List.mem_filterMap] at he
+  rcases he with ⟨p, hp, hmap⟩
+  have htp : test p r = true := (List.all_eq_true.mp ht) p hp
+  cases p with
+  | eq e1 e2 =>
+    cases e1 with
+    | col x =>
+      cases e2 with
+      | col y =>
+        simp only [Option.some.injEq, Prod.mk.injEq] at hmap
+        rcases hmap with ⟨rfl, rfl⟩
+        exact (test_eq_col_iff r x y).mp htp
+      | _ => simp at hmap
+    | _ => simp at hmap
+  | _ => simp at hmap
+
+private theorem eqStep_sound {edges : List (Nat × Nat)} {r : Row} {src : Nat}
+    (hedges : ∀ e ∈ edges, Row.atCol r e.1 ≠ .null ∧ Row.atCol r e.1 = Row.atCol r e.2)
+    {acc : List Nat}
+    (hacc : ∀ z ∈ acc, Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r z) :
+    ∀ z ∈ eqStep edges acc, Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r z := by
+  unfold eqStep
+  induction edges generalizing acc with
+  | nil => exact hacc
+  | cons e es ih =>
+    simp only [List.foldl_cons]
+    have he := hedges e (List.mem_cons_self ..)
+    have hes : ∀ e' ∈ es, Row.atCol r e'.1 ≠ .null ∧ Row.atCol r e'.1 = Row.atCol r e'.2 :=
+      fun e' h => hedges e' (List.mem_cons_of_mem e h)
+    apply ih hes
+    split
+    · next hcond =>
+      simp only [Bool.and_eq_true, List.contains_iff_mem] at hcond
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl | hz'
+      · have h1 := hacc e.1 hcond.1
+        exact ⟨h1.1, h1.2.trans he.2⟩
+      · exact hacc z hz'
+    · split
+      · next hcond =>
+        simp only [Bool.and_eq_true, List.contains_iff_mem] at hcond
+        intro z hz
+        rcases List.mem_cons.mp hz with rfl | hz'
+        · have h2 := hacc e.2 hcond.1
+          exact ⟨h2.1, h2.2.trans he.2.symm⟩
+        · exact hacc z hz'
+      · exact hacc
+
+private theorem eqNeighbors_go_sound {edges : List (Nat × Nat)} {r : Row} {src : Nat}
+    (hedges : ∀ e ∈ edges, Row.atCol r e.1 ≠ .null ∧ Row.atCol r e.1 = Row.atCol r e.2) :
+    ∀ (fuel : Nat) (acc : List Nat),
+      (∀ z ∈ acc, Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r z) →
+      ∀ z ∈ eqNeighbors.go edges fuel acc,
+        Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r z
+  | 0, _, hacc => hacc
+  | fuel + 1, acc, hacc => by
+    unfold eqNeighbors.go
+    dsimp only
+    split
+    · exact hacc
+    · exact eqNeighbors_go_sound hedges fuel (eqStep edges acc) (eqStep_sound hedges hacc)
+
+private theorem eqNeighbors_sound {ps : List Pred} {r : Row}
+    (ht : testAll ps r = true) {src z : Nat}
+    (hz : z ∈ eqNeighbors (colEqEdges ps) src) :
+    Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r z := by
+  have hedges : ∀ e ∈ colEqEdges ps,
+      Row.atCol r e.1 ≠ .null ∧ Row.atCol r e.1 = Row.atCol r e.2 :=
+    fun e he => mem_colEqEdges_sound ht he
+  have hinit : ∀ w ∈ (colEqEdges ps).filterMap (fun (a, b) =>
+      if a == src then some b else if b == src then some a else none),
+      Row.atCol r src ≠ .null ∧ Row.atCol r src = Row.atCol r w := by
+    intro w hw
+    simp only [List.mem_filterMap] at hw
+    rcases hw with ⟨⟨a, b⟩, hab, hmap⟩
+    have he := hedges (a, b) hab
+    dsimp only at he
+    split at hmap
+    · next ha =>
+      have ha' : a = src := eq_of_beq ha
+      subst ha'
+      simp only [Option.some.injEq] at hmap
+      subst hmap
+      exact he
+    · split at hmap
+      · next hb =>
+        have hb' : b = src := eq_of_beq hb
+        subst hb'
+        simp only [Option.some.injEq] at hmap
+        subst hmap
+        exact ⟨he.2 ▸ he.1, he.2.symm⟩
+      · cases hmap
+  exact eqNeighbors_go_sound hedges (colEqEdges ps).length _ hinit z hz
+
+private theorem predImpliedBy_sound {ps : List Pred} {r : Row}
+    (ht : testAll ps r = true) {q : Pred} (hq : predImpliedBy ps q = true) :
+    test q r = true := by
+  unfold predImpliedBy at hq
+  rcases Bool.or_eq_true_iff.mp hq with hmem | hreach
+  · exact (List.all_eq_true.mp ht) q (List.contains_iff_mem.mp hmem)
+  · cases q with
+    | eq e1 e2 =>
+      cases e1 with
+      | col x =>
+        cases e2 with
+        | col y =>
+          simp only [eqReachable, List.contains_iff_mem] at hreach
+          exact (test_eq_col_iff r x y).mpr (eqNeighbors_sound ht hreach)
+        | _ => simp at hreach
+      | _ => simp at hreach
+    | _ => simp at hreach
+
+private theorem testAll_eq_of_mutual_implied {ps qs : List Pred}
+    (h1 : ∀ p ∈ ps, predImpliedBy qs p = true)
+    (h2 : ∀ q ∈ qs, predImpliedBy ps q = true) (r : Row) :
+    testAll ps r = testAll qs r := by
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro hps
+    exact List.all_eq_true.mpr fun q hq => predImpliedBy_sound hps (h2 q hq)
+  · intro hqs
+    exact List.all_eq_true.mpr fun p hp => predImpliedBy_sound hqs (h1 p hp)
+
 private def splitConjuncts : Pred → List Pred
   | .and a b => splitConjuncts a ++ splitConjuncts b
   | .const true => []
@@ -94,7 +268,7 @@ private theorem testAll_splitConjuncts (p : Pred) (r : Row) :
     cases v <;> rfl
   | _ => simp [splitConjuncts, testAll]
 
-private def conjPred : List Pred → Pred
+def conjPred : List Pred → Pred
   | [] => .const true
   | [p] => p
   | p :: q :: ps => .and p (conjPred (q :: ps))
@@ -452,18 +626,18 @@ private def extractJoinRoot (g : Graph) (widths : List (Option Nat)) (n : Node) 
     Option Collected :=
   match n with
   | .filter p i =>
-    match collectInner g widths 16 7 i with
+    match collectInner g widths 16 8 i with
     | some (c, _) =>
       if c.ids.length ≥ 2 && predColsBelow c.width p then
         some ⟨c.ids, c.preds ++ splitConjuncts p, c.width⟩
       else none
     | none => none
   | .join .inner p a b =>
-    match collectInner g widths 16 6 a with
+    match collectInner g widths 16 7 a with
     | some (ca, rem1) =>
       match collectInner g widths 16 rem1 b with
       | some (cb, _) =>
-        if ca.ids.length + cb.ids.length ≥ 3 && predColsBelow (ca.width + cb.width) p then
+        if ca.ids.length + cb.ids.length ≥ 2 && predColsBelow (ca.width + cb.width) p then
           some ⟨ca.ids ++ cb.ids,
                 ca.preds ++ cb.preds.map (predShiftCols ca.width) ++ splitConjuncts p,
                 ca.width + cb.width⟩
@@ -479,7 +653,7 @@ private theorem extractJoinRoot_sound (db : DB) (g : Graph) (n : Node) {c : Coll
   cases n with
   | filter p i =>
     unfold extractJoinRoot at h
-    cases hc : collectInner g (tabulate rowWidthProperty.derive g) 16 7 i with
+    cases hc : collectInner g (tabulate rowWidthProperty.derive g) 16 8 i with
     | none => simp [hc] at h
     | some pc =>
       rcases pc with ⟨ci, _⟩
@@ -488,7 +662,7 @@ private theorem extractJoinRoot_sound (db : DB) (g : Graph) (n : Node) {c : Coll
       · next hok =>
         simp only [Option.some.injEq] at h
         subst h
-        obtain ⟨hi1, hi2, _, _⟩ := collectInner_sound db g 16 7 i hc
+        obtain ⟨hi1, hi2, _, _⟩ := collectInner_sound db g 16 8 i hc
         refine ⟨?_, hi2⟩
         simp only [Node.exec, hi1, List.filter_filter]
         apply List.filter_congr
@@ -499,7 +673,7 @@ private theorem extractJoinRoot_sound (db : DB) (g : Graph) (n : Node) {c : Coll
     cases k with
     | inner =>
       unfold extractJoinRoot at h
-      cases ha : collectInner g (tabulate rowWidthProperty.derive g) 16 6 a with
+      cases ha : collectInner g (tabulate rowWidthProperty.derive g) 16 7 a with
       | none => simp [ha] at h
       | some pa =>
         rcases pa with ⟨ca, rem1⟩
@@ -514,7 +688,7 @@ private theorem extractJoinRoot_sound (db : DB) (g : Graph) (n : Node) {c : Coll
             simp only [Bool.and_eq_true] at hok
             simp only [Option.some.injEq] at h
             subst h
-            obtain ⟨ha1, ha2, ha3, ha4⟩ := collectInner_sound db g 16 6 a ha
+            obtain ⟨ha1, ha2, ha3, ha4⟩ := collectInner_sound db g 16 7 a ha
             obtain ⟨hb1, hb2, hb3, hb4⟩ := collectInner_sound db g 16 rem1 b hb
             have hcomb := collectInner_join_combine db g ca cb p a b
               ha1 ha2 ha3 ha4 hb1 hb2 hb3 hb4 hok.2
@@ -1281,8 +1455,8 @@ private theorem evalPlan_perm_bag (f : Nat → Table) (w : Nat → Nat)
     (hperm : t.positions.Perm target)
     (hw : ∀ k ∈ target, ∀ r ∈ f k, r.length = w k)
     (hcov : t.predsCovered w target = true)
-    (h1 : ∀ p ∈ allPreds, p ∈ t.allApplied)
-    (h2 : ∀ p ∈ t.allApplied, p ∈ allPreds) :
+    (h1 : ∀ p ∈ allPreds, predImpliedBy t.allApplied p = true)
+    (h2 : ∀ p ∈ t.allApplied, predImpliedBy allPreds p = true) :
     BagEq
       ((evalPlan f w target t).map (SummonDB.project (restoreFor w t.positions target)))
       ((prodAt f target).filter (testAll allPreds)) := by
@@ -1305,7 +1479,7 @@ private theorem evalPlan_perm_bag (f : Nat → Table) (w : Nat → Nat)
       simp only [Function.comp_def, remapPred, remapCols_eq_restoreFor w target t.positions hsub_target]
       exact Pred.test_substCols (restoreFor w t.positions target) p r
     rw [hmap]
-    exact testAll_eq_of_same_set h2 h1 _
+    exact testAll_eq_of_mutual_implied h2 h1 _
   rw [hfilt_eq]
   have hcomp :
       (fun r => testAll allPreds (SummonDB.project (restoreFor w t.positions target) r)) =
@@ -1320,8 +1494,8 @@ private theorem evalPlan_same_order_eq (f : Nat → Table) (w : Nat → Nat)
     (hpos : t.positions = target)
     (hw : ∀ k ∈ target, ∀ r ∈ f k, r.length = w k)
     (hcov : t.predsCovered w target = true)
-    (h1 : ∀ p ∈ allPreds, p ∈ t.allApplied)
-    (h2 : ∀ p ∈ t.allApplied, p ∈ allPreds) :
+    (h1 : ∀ p ∈ allPreds, predImpliedBy t.allApplied p = true)
+    (h2 : ∀ p ∈ t.allApplied, predImpliedBy allPreds p = true) :
     evalPlan f w target t = (prodAt f target).filter (testAll allPreds) := by
   have hnd : t.positions.Nodup := hpos ▸ htarget_nd
   have hw_pos : ∀ k ∈ t.positions, ∀ r ∈ f k, r.length = w k :=
@@ -1340,7 +1514,7 @@ private theorem evalPlan_same_order_eq (f : Nat → Table) (w : Nat → Nat)
       remapCols_eq_restoreFor w target target (fun _ hi => hi),
       Pred.test_substCols, hself]
   rw [hmap]
-  exact testAll_eq_of_same_set h2 h1 r
+  exact testAll_eq_of_mutual_implied h2 h1 r
 
 /-! ## 6. Predicate-Aware Connected Subset-DP and Greedy Fallback -/
 
@@ -1374,14 +1548,14 @@ private def singleBitIndex (mask n : Nat) : Option Nat :=
   (List.range n).find? fun k => mask == (1 <<< k)
 
 /-- Adjust leaf row estimate for single-leaf predicates pushed onto the leaf. -/
-private def estFilteredRows (base : Nat) (ps : List Pred) : Nat :=
+def estFilteredRows (base : Nat) (ps : List Pred) : Nat :=
   ps.foldl (fun r p =>
     let d := if isEquiPred p then 4 else 2
     max 1 (r / d)) base
 
 /-- Conservative cardinality estimate for joining two subplans of estimated row counts `r1, r2`
     under `connecting` join predicates. -/
-private def estJoinRows (r1 r2 : Nat) (connecting : List Pred) : Nat :=
+def estJoinRows (r1 r2 : Nat) (connecting : List Pred) : Nat :=
   if connecting.isEmpty then
     r1 * r2
   else
@@ -1397,6 +1571,49 @@ private def estJoinRows (r1 r2 : Nat) (connecting : List Pred) : Nat :=
       let thetaDiv := 3 * (1 <<< (nOther - 1))
       max 1 ((r1 * r2) / max 1 thetaDiv)
 
+end EquiDP
+
+/-- Cost model parameterizing `order.equi-dp` base leaf counts, leaf-filter cardinality
+    estimation, and join output estimation. -/
+structure EquiCostModel where
+  /-- Per-node base row estimates on `g` (indexed by DAG node ID). -/
+  baseRows : Graph → List (Option Nat)
+  /-- Estimate output rows after pushing leaf-local predicates `ps` onto DAG node `leafId`
+      in `g`. -/
+  filterRows : Graph → Nat → List Pred → Nat
+  /-- Estimate output rows of joining two subplans of estimated sizes `r1, r2` under
+      `connecting` join predicates. -/
+  joinRows : Nat → Nat → List Pred → Nat := EquiDP.estJoinRows
+  /-- Optional `Stats` enabling single-pass `tabulate (Node.planStats s) g` for both
+      sampled/histogram leaf filtering and NDV/histogram join cardinality estimation. -/
+  stats : Option Stats := none
+
+/-- Build an `EquiCostModel` from a base-row estimator with structural filter/join heuristics. -/
+def EquiCostModel.ofRows (rows : Graph → List (Option Nat)) : EquiCostModel where
+  baseRows := rows
+  filterRows := fun g leafId ps =>
+    let base := max 1 ((rows g)[leafId]?.join.getD 1)
+    EquiDP.estFilteredRows base ps
+  joinRows := EquiDP.estJoinRows
+  stats := none
+
+/-- Default structural cost model using `JoinOrder.structuralRows`. -/
+def structuralCostModel : EquiCostModel :=
+  EquiCostModel.ofRows JoinOrder.structuralRows
+
+/-- Build a statistics- and sample-aware `EquiCostModel` driven by `Node.planStats stats`
+    (invoking `stats.refine` with reservoir samples, histograms, MCVs, and column NDVs). -/
+def EquiCostModel.ofStats (s : Stats) : EquiCostModel where
+  baseRows := fun g => (tabulate (Node.planStats s) g).map (some ·.rows)
+  filterRows := fun g leafId ps =>
+    let cache := tabulate (Node.planStats s) g
+    if ps.isEmpty then (read cache leafId).rows
+    else (Node.planStats s (read cache) (.filter (EquiDP.conjPred ps) leafId)).rows
+  joinRows := EquiDP.estJoinRows
+  stats := some s
+
+namespace EquiDP
+
 private structure DPEntry where
   plan : JoinPlan
   mask : Nat
@@ -1404,36 +1621,150 @@ private structure DPEntry where
   crossCount : Nat
   cost : Nat
   firstPos : Nat
+  planStats : Option PlanStats := none
 
-/-- Combine two disjoint DP entries, placing the smaller-estimated side on the RIGHT (build side)
-    and attaching all newly covered join predicates directly onto the `.join .inner` node. -/
-private def combineEntries (joinPreds : List (Pred × Nat)) (e1 e2 : DPEntry) : DPEntry :=
-  let combinedMask := e1.mask ||| e2.mask
-  let connecting := (joinPreds.filter fun (_, m) =>
-    (m &&& combinedMask) == m && (m &&& e1.mask) != 0 && (m &&& e2.mask) != 0).map Prod.fst
-  let (left, right) :=
-    if e1.rows < e2.rows then (e2, e1)
-    else if e2.rows < e1.rows then (e1, e2)
-    else if e1.firstPos ≤ e2.firstPos then (e1, e2)
-    else (e2, e1)
-  let outRows := estJoinRows left.rows right.rows connecting
+/-- Close cross-leaf column equalities transitively across distinct leaves, tagging each
+    equality edge with its canonical equivalence-class representative (when every leaf
+    contributes at most one column to the class) so `combineExact` emits at most one
+    spanning equality per equivalence class at each join. -/
+private def expandJoinPreds (w : Nat → Nat) (target : List Nat)
+    (allPreds : List Pred) (rawJoinPreds : List (Pred × Nat)) :
+    List (Pred × Nat × Option Nat) := Id.run do
+  let edges := (colEqEdges allPreds).filter fun (x, y) =>
+    (colOwner w target x).isSome && (colOwner w target y).isSome
+  if edges.isEmpty then
+    return rawJoinPreds.map fun (p, m) => (p, m, none)
+  let cols := (edges.flatMap fun (a, b) => [a, b]).eraseDups
+  let mut colClass : List (Nat × Nat) := []
+  let mut classMembers : List (Nat × List Nat) := []
+  for c in cols do
+    if (colClass.lookup c).isNone then
+      let members := (c :: eqNeighbors edges c).eraseDups
+      let owners := members.filterMap (colOwner w target)
+      let distinctLeaves := owners.length == members.length &&
+        owners.eraseDups.length == owners.length
+      if members.length ≥ 2 && members.length ≤ 8 && distinctLeaves then
+        let rep := members.foldl min c
+        for m in members do
+          colClass := (m, rep) :: colClass
+        classMembers := (rep, members) :: classMembers
+  let mut out : List (Pred × Nat × Option Nat) := rawJoinPreds.map fun (p, m) =>
+    let cid? := match p with
+      | .eq (.col x) (.col y) =>
+        match colClass.lookup x, colClass.lookup y with
+        | some cx, some cy => if cx == cy then some cx else none
+        | _, _ => none
+      | _ => none
+    (p, m, cid?)
+  let mut seenPairs : List (Nat × Nat) := rawJoinPreds.filterMap fun (p, _) =>
+    match p with
+    | .eq (.col x) (.col y) => some (min x y, max x y)
+    | _ => none
+  for (rep, members) in classMembers do
+    if members.length ≥ 3 then
+      for x in members do
+        for y in members do
+          if x < y then
+            let pair := (x, y)
+            if !seenPairs.contains pair then
+              match colOwner w target x, colOwner w target y with
+              | some lx, some ly =>
+                if lx != ly then
+                  seenPairs := pair :: seenPairs
+                  out := out ++ [(.eq (.col x) (.col y), (1 <<< lx) ||| (1 <<< ly), some rep)]
+              | _, _ => pure ()
+  return out
+
+/-- Combine two disjoint DP entries keeping `left` on the left and `right` on the right
+    (preserving exact leaf order), attaching all newly covered join predicates directly onto
+    the `.join .inner` node and scoring with the `EquiCostModel` / `Stats` cost model. -/
+private def combineExact (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
+    (joinPreds : List (Pred × Nat × Option Nat)) (left right : DPEntry) : DPEntry :=
+  let combinedMask := left.mask ||| right.mask
+  let rawConnecting := joinPreds.filter fun (_, m, _) =>
+    (m &&& combinedMask) == m && (m &&& left.mask) != 0 && (m &&& right.mask) != 0
+  let connecting := (rawConnecting.foldl (fun (acc : List Pred × List Nat) (p, _, cid?) =>
+    match cid? with
+    | none => (acc.1 ++ [p], acc.2)
+    | some cid =>
+      if acc.2.contains cid then acc
+      else (acc.1 ++ [p], cid :: acc.2)) ([], [])).1
+  let (outRows, outStats) :=
+    if connecting.isEmpty then
+      let r := max 1 (model.joinRows left.rows right.rows connecting)
+      let st := match left.planStats, right.planStats with
+        | some psL, some psR =>
+          some { rows := r, origins := do return (← psL.origins) ++ (← psR.origins) }
+        | _, _ => none
+      (r, st)
+    else
+      let fallback := max 1 (model.joinRows left.rows right.rows connecting)
+      match model.stats.bind (·.refine), left.planStats, right.planStats with
+      | some step, some psL, some psR =>
+        let lPos := left.plan.positions
+        let rPos := right.plan.positions
+        let lWidth := sumWidths w lPos
+        if psL.origins.all (·.length == lWidth) then
+          let combinedPos := lPos ++ rPos
+          let q := conjPred (connecting.map (remapPred w target combinedPos))
+          let get : Nat → PlanStats := fun | 0 => psL | _ => psR
+          let joined := step get (.join .inner q 0 1) fallback
+          let r := max 1 joined.rows
+          (r, some { joined with rows := r })
+        else
+          let st := some { rows := fallback,
+                           origins := do return (← psL.origins) ++ (← psR.origins) }
+          (fallback, st)
+      | _, psL?, psR? =>
+        let st := match psL?, psR? with
+          | some psL, some psR =>
+            some { rows := fallback,
+                   origins := do return (← psL.origins) ++ (← psR.origins) }
+          | _, _ => none
+        (fallback, st)
   let isCross := if connecting.isEmpty then 1 else 0
-  let stepCost := outRows + 2 * right.rows + left.rows
+  let nEqui := (connecting.filter isEquiPred).length
+  let stepCost :=
+    if connecting.isEmpty then
+      2 * outRows + 2 * right.rows + left.rows
+    else if nEqui == 0 then
+      -- Non-equi (theta) join cannot use a simple hash build/probe.
+      3 * outRows + 4 * right.rows + 2 * left.rows
+    else if connecting.length == 1 then
+      -- Pure single-key equijoin: hash build + probe + output materialization.
+      2 * outRows + 2 * right.rows + left.rows
+    else
+      -- Multi-key or residual equijoin: modest per-extra-predicate build overhead.
+      let extraPreds := connecting.length - 1
+      2 * outRows + 2 * right.rows + left.rows + (extraPreds * right.rows) / 4
   { plan := .join left.plan right.plan connecting
     mask := combinedMask
     rows := outRows
     crossCount := left.crossCount + right.crossCount + isCross
     cost := left.cost + right.cost + stepCost
-    firstPos := left.firstPos }
+    firstPos := left.firstPos
+    planStats := outStats }
+
+/-- Combine two disjoint DP entries, placing the smaller-estimated side on the RIGHT (build side)
+    and attaching all newly covered join predicates directly onto the `.join .inner` node. -/
+private def combineEntries (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
+    (joinPreds : List (Pred × Nat × Option Nat)) (e1 e2 : DPEntry) : DPEntry :=
+  let (left, right) :=
+    if e1.rows < e2.rows then (e2, e1)
+    else if e2.rows < e1.rows then (e1, e2)
+    else if e1.firstPos ≤ e2.firstPos then (e1, e2)
+    else (e2, e1)
+  combineExact model w target joinPreds left right
 
 private def betterEntry (cand cur : DPEntry) : Bool :=
   cand.crossCount < cur.crossCount ||
     (cand.crossCount == cur.crossCount && cand.cost < cur.cost)
 
-/-- Connected subset-DP for `n ≤ 6` leaves: prefers connected joins (zero cross products)
+/-- Connected subset-DP for `n ≤ 8` leaves: prefers connected joins (zero cross products)
     first and minimizes cumulative join cost, falling back to minimum cross products only
     for disconnected components or hyperedges. -/
-private def subsetDP (singletons : Array DPEntry) (joinPreds : List (Pred × Nat)) :
+private def subsetDP (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
+    (singletons : Array DPEntry) (joinPreds : List (Pred × Nat × Option Nat)) :
     Option JoinPlan := Id.run do
   let n := singletons.size
   if n == 0 then return none
@@ -1453,10 +1784,14 @@ private def subsetDP (singletons : Array DPEntry) (joinPreds : List (Pred × Nat
           if sub < comp then
             match dp[sub]?, dp[comp]? with
             | some (some e1), some (some e2) =>
-              let cand := combineEntries joinPreds e1 e2
-              best := match best with
-                | none => some cand
-                | some cur => if betterEntry cand cur then some cand else some cur
+              let skip := match best with
+                | some cur => cur.crossCount == 0 && e1.crossCount + e2.crossCount > 0
+                | none => false
+              if !skip then
+                let cand := combineEntries model w target joinPreds e1 e2
+                best := match best with
+                  | none => some cand
+                  | some cur => if betterEntry cand cur then some cand else some cur
             | _, _ => pure ()
           sub := (sub - 1) &&& mask
         dp := dp.set! mask best
@@ -1464,8 +1799,9 @@ private def subsetDP (singletons : Array DPEntry) (joinPreds : List (Pred × Nat
   | some (some e) => return some e.plan
   | _ => return none
 
-/-- Connected-first greedy fallback for `n > 6` leaves. -/
-private def greedyJoin (singletons : List DPEntry) (joinPreds : List (Pred × Nat)) :
+/-- Connected-first greedy fallback for `n > 8` leaves. -/
+private def greedyJoin (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
+    (singletons : List DPEntry) (joinPreds : List (Pred × Nat × Option Nat)) :
     Option JoinPlan :=
   let rec go : Nat → List DPEntry → Option JoinPlan
     | _, [] => none
@@ -1476,7 +1812,7 @@ private def greedyJoin (singletons : List DPEntry) (joinPreds : List (Pred × Na
         (List.range es.length).filterMap fun j =>
           if i < j then
             match es[i]?, es[j]? with
-            | some e1, some e2 => some (i, j, combineEntries joinPreds e1 e2)
+            | some e1, some e2 => some (i, j, combineEntries model w target joinPreds e1 e2)
             | _, _ => none
           else none
       let picked := pairs.foldl (fun best cur =>
@@ -1491,18 +1827,57 @@ private def greedyJoin (singletons : List DPEntry) (joinPreds : List (Pred × Na
         go fuel (merged :: rest)
   go singletons.length singletons
 
-/-- Build the predicate-aware join plan for `ids` and `allPreds`. -/
-private def planJoin (rows : Graph → List (Option Nat)) (g : Graph) (ids : List Nat)
-    (w : Nat → Nat) (target : List Nat) (allPreds : List Pred) : Option JoinPlan :=
+/-- Order-preserving $O(n^3)$ matrix-chain interval DP over contiguous leaf ranges `[lo, hi)`.
+    Because every merge keeps `[lo..mid)` before `[mid..hi)`, the resulting `plan.positions`
+    is always `List.range n = target`, enabling exact list-equality rewrites even under `LIMIT`. -/
+private def intervalDP (model : EquiCostModel) (w : Nat → Nat) (target : List Nat)
+    (singletons : Array DPEntry) (joinPreds : List (Pred × Nat × Option Nat)) :
+    Option JoinPlan := Id.run do
+  let n := singletons.size
+  if n == 0 then return none
+  let stride := n + 1
+  let mut dp : Array (Option DPEntry) := Array.replicate (stride * stride) none
+  for h : lo in [0:n] do
+    dp := dp.set! (lo * stride + (lo + 1)) (some singletons[lo])
+  for len in [2:n+1] do
+    for lo in [0:n - len + 1] do
+      let hi := lo + len
+      let mut best : Option DPEntry := none
+      for mid in [lo + 1:hi] do
+        match dp[lo * stride + mid]?, dp[mid * stride + hi]? with
+        | some (some eL), some (some eR) =>
+          let skip := match best with
+            | some cur => cur.crossCount == 0 && eL.crossCount + eR.crossCount > 0
+            | none => false
+          if !skip then
+            let cand := combineExact model w target joinPreds eL eR
+            best := match best with
+              | none => some cand
+              | some cur => if betterEntry cand cur then some cand else some cur
+        | _, _ => pure ()
+      dp := dp.set! (lo * stride + hi) best
+  match dp[n]? with
+  | some (some e) => return some e.plan
+  | _ => return none
+
+/-- Partition `allPreds` into leaf-local predicates and multi-leaf join predicates, and build
+    costed singleton `DPEntry` leaves using `model` (`EquiCostModel` / `Stats`). -/
+private def prepareSingletons (model : EquiCostModel) (g : Graph) (ids : List Nat)
+    (w : Nat → Nat) (target : List Nat) (allPreds : List Pred) :
+    Array DPEntry × List (Pred × Nat × Option Nat) :=
   let n := ids.length
-  let estimates := rows g
+  let (planCache?, estimates) := match model.stats with
+    | some s =>
+      let cache := tabulate (Node.planStats s) g
+      (some cache, cache.map fun (st : PlanStats) => some st.rows)
+    | none => (none, model.baseRows g)
   let baseRows : Array Nat := (ids.map fun id => max 1 (estimates[id]?.join.getD 1)).toArray
   -- Pick the smallest-estimated leaf as host for zero-column constant predicates.
   let constHost : Nat :=
     (List.range n).foldl (fun best k =>
       if baseRows[k]?.getD 1 < baseRows[best]?.getD 1 then k else best) 0
   -- Partition `allPreds` into single-leaf predicates and multi-leaf join predicates.
-  let (leafPredsArr, joinPreds) := Id.run do
+  let (leafPredsArr, rawJoinPreds) := Id.run do
     let mut lp : Array (List Pred) := Array.replicate n []
     let mut jp : List (Pred × Nat) := []
     for p in allPreds do
@@ -1514,66 +1889,100 @@ private def planJoin (rows : Graph → List (Option Nat)) (g : Graph) (ids : Lis
         | some k => lp := lp.set! k (lp[k]?.getD [] ++ [p])
         | none => jp := jp ++ [(p, m)]
     return (lp, jp)
+  let joinPreds := expandJoinPreds w target allPreds rawJoinPreds
   let singletons : Array DPEntry := (List.range n).toArray.map fun k =>
+    let leafId := ids[k]?.getD 0
     let ps := leafPredsArr[k]?.getD []
-    let est := estFilteredRows (baseRows[k]?.getD 1) ps
+    let localPreds := ps.map (remapPred w target [k])
+    let (est, leafStats?) := match model.stats, planCache? with
+      | some s, some cache =>
+        let st :=
+          if localPreds.isEmpty then read cache leafId
+          else Node.planStats s (read cache) (.filter (conjPred localPreds) leafId)
+        let r := max 1 st.rows
+        (r, some { st with rows := r })
+      | _, _ =>
+        let r :=
+          if localPreds.isEmpty then baseRows[k]?.getD 1
+          else max 1 (model.filterRows g leafId localPreds)
+        (r, none)
     { plan := .leaf k ps
       mask := 1 <<< k
       rows := est
       crossCount := 0
       cost := 0
-      firstPos := k }
-  if n ≤ 6 then
-    subsetDP singletons joinPreds
+      firstPos := k
+      planStats := leafStats? }
+  (singletons, joinPreds)
+
+/-- Build the predicate-aware join plan for `ids` and `allPreds`. -/
+private def planJoin (model : EquiCostModel) (g : Graph) (ids : List Nat)
+    (w : Nat → Nat) (target : List Nat) (allPreds : List Pred) : Option JoinPlan :=
+  let (singletons, joinPreds) := prepareSingletons model g ids w target allPreds
+  if ids.length ≤ 8 then
+    subsetDP model w target singletons joinPreds
   else
-    greedyJoin singletons.toList joinPreds
+    greedyJoin model w target singletons.toList joinPreds
+
+/-- Build an order-preserving predicate-aware join plan for `ids` and `allPreds` via interval DP. -/
+private def planJoinExact (model : EquiCostModel) (g : Graph) (ids : List Nat)
+    (w : Nat → Nat) (target : List Nat) (allPreds : List Pred) : Option JoinPlan :=
+  let (singletons, joinPreds) := prepareSingletons model g ids w target allPreds
+  intervalDP model w target singletons joinPreds
 
 /-! ## 7. Verified `BagExpansion` and `Rule` Export -/
 
-private def applyEquiDP (rows : Graph → List (Option Nat)) (g : Graph) (n : Node) : Replacement :=
+private def applyEquiDPCore (model : EquiCostModel) (g : Graph) (n : Node) :
+    Option Replacement :=
   let widths := tabulate rowWidthProperty.derive g
   match extractJoinRoot g widths n with
-  | none => .keep n
+  | none => none
   | some c =>
     let ids := c.ids
     let allPreds := c.preds
     let target := List.range ids.length
     let w : Nat → Nat := fun k => (read widths (ids[k]?.getD 0)).getD 0
-    match planJoin rows g ids w target allPreds with
-    | none => .keep n
+    match planJoin model g ids w target allPreds with
+    | none => none
     | some plan =>
       if permCheck plan.positions target &&
           plan.predsCovered w target &&
-          allPreds.all (fun p => plan.allApplied.contains p) &&
-          plan.allApplied.all (fun p => allPreds.contains p) then
+          allPreds.all (predImpliedBy plan.allApplied) &&
+          plan.allApplied.all (predImpliedBy allPreds) then
         let body := emitPlan ids w target plan []
-        if plan.positions == target then
-          body
-        else
-          ⟨.project (restoreFor w plan.positions target) body.output :: body.nodes, 0⟩
-      else .keep n
+        some <|
+          if plan.positions == target then
+            body
+          else
+            ⟨.project (restoreFor w plan.positions target) body.output :: body.nodes, 0⟩
+      else none
 
-private theorem applyEquiDP_sound (rows : Graph → List (Option Nat)) (db : DB) (g : Graph)
-    (n : Node) :
-    BagEq ((applyEquiDP rows g n).result db g) (n.exec db (read (tables db g))) := by
-  unfold applyEquiDP
-  dsimp only
+private theorem applyEquiDPCore_sound (model : EquiCostModel) (db : DB) (g : Graph)
+    (n : Node) {rep : Replacement} (h : applyEquiDPCore model g n = some rep) :
+    BagEq (rep.result db g) (n.exec db (read (tables db g))) := by
+  unfold applyEquiDPCore at h
+  dsimp only at h
   cases hex : extractJoinRoot g (tabulate rowWidthProperty.derive g) n with
-  | none => exact BagEq.refl _
+  | none => simp [hex] at h
   | some c =>
-    dsimp only
+    simp only [hex] at h
     obtain ⟨hroot_eq, hwidths⟩ := extractJoinRoot_sound db g n hex
     let widths := tabulate rowWidthProperty.derive g
     let target := List.range c.ids.length
     let w : Nat → Nat := fun k => (read widths (c.ids[k]?.getD 0)).getD 0
     let f : Nat → Table := fun k => read (tables db g) (c.ids[k]?.getD 0)
-    cases hplan : planJoin rows g c.ids w target c.preds with
-    | none => exact BagEq.refl _
+    cases hplan : planJoin model g c.ids w target c.preds with
+    | none =>
+      change (match planJoin model g c.ids w target c.preds with | none => _ | some _ => _) = some rep at h
+      simp [hplan] at h
     | some plan =>
-      dsimp only
-      split
+      change (match planJoin model g c.ids w target c.preds with | none => _ | some _ => _) = some rep at h
+      simp only [hplan] at h
+      split at h
       · next hok =>
-        simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at hok
+        simp only [Option.some.injEq] at h
+        subst h
+        simp only [Bool.and_eq_true, List.all_eq_true] at hok
         rcases hok with ⟨⟨⟨hpermB, hcov⟩, h1⟩, h2⟩
         have hperm : plan.positions.Perm target := permCheck_sound hpermB
         have htarget_nd : target.Nodup := List.nodup_range ..
@@ -1603,18 +2012,168 @@ private theorem applyEquiDP_sound (rows : Graph → List (Option Nat)) (db : DB)
           exact BagEq.refl _
         · rw [result_project_cons, hemit, ← hprod_eq]
           exact evalPlan_perm_bag f w target c.preds plan htarget_nd hperm hw hcov h1 h2
-      · exact BagEq.refl _
+      · cases h
+
+private def applyEquiDP (model : EquiCostModel) (g : Graph) (n : Node) : Replacement :=
+  match n with
+  | .calc p es i =>
+    match applyEquiDPCore model g (.filter p i) with
+    | some body => ⟨.project es body.output :: body.nodes, 0⟩
+    | none => .keep n
+  | _ => (applyEquiDPCore model g n).getD (.keep n)
+
+private theorem applyEquiDP_sound (model : EquiCostModel) (db : DB) (g : Graph)
+    (n : Node) :
+    BagEq ((applyEquiDP model g n).result db g) (n.exec db (read (tables db g))) := by
+  unfold applyEquiDP
+  split
+  · next p es i =>
+    cases h : applyEquiDPCore model g (.filter p i) with
+    | none => exact BagEq.refl _
+    | some body =>
+      rw [result_project_cons]
+      exact BagEq.map (SummonDB.project es) (applyEquiDPCore_sound model db g (.filter p i) h)
+  · cases h : applyEquiDPCore model g n with
+    | none => exact BagEq.refl _
+    | some body => exact applyEquiDPCore_sound model db g n h
+
+private def applyEquiDPExactCore (model : EquiCostModel) (g : Graph) (n : Node) :
+    Option Replacement :=
+  let widths := tabulate rowWidthProperty.derive g
+  match extractJoinRoot g widths n with
+  | none => none
+  | some c =>
+    let ids := c.ids
+    let allPreds := c.preds
+    let target := List.range ids.length
+    let w : Nat → Nat := fun k => (read widths (ids[k]?.getD 0)).getD 0
+    match planJoinExact model g ids w target allPreds with
+    | none => none
+    | some plan =>
+      if plan.positions == target &&
+          plan.predsCovered w target &&
+          allPreds.all (predImpliedBy plan.allApplied) &&
+          plan.allApplied.all (predImpliedBy allPreds) then
+        some (emitPlan ids w target plan [])
+      else none
+
+private theorem applyEquiDPExactCore_sound (model : EquiCostModel) (db : DB) (g : Graph)
+    (n : Node) {rep : Replacement} (h : applyEquiDPExactCore model g n = some rep) :
+    rep.result db g = n.exec db (read (tables db g)) := by
+  unfold applyEquiDPExactCore at h
+  dsimp only at h
+  cases hex : extractJoinRoot g (tabulate rowWidthProperty.derive g) n with
+  | none => simp [hex] at h
+  | some c =>
+    simp only [hex] at h
+    obtain ⟨hroot_eq, hwidths⟩ := extractJoinRoot_sound db g n hex
+    let widths := tabulate rowWidthProperty.derive g
+    let target := List.range c.ids.length
+    let w : Nat → Nat := fun k => (read widths (c.ids[k]?.getD 0)).getD 0
+    let f : Nat → Table := fun k => read (tables db g) (c.ids[k]?.getD 0)
+    cases hplan : planJoinExact model g c.ids w target c.preds with
+    | none =>
+      change (match planJoinExact model g c.ids w target c.preds with | none => _ | some _ => _) = some rep at h
+      simp [hplan] at h
+    | some plan =>
+      change (match planJoinExact model g c.ids w target c.preds with | none => _ | some _ => _) = some rep at h
+      simp only [hplan] at h
+      split at h
+      · next hok =>
+        simp only [Option.some.injEq] at h
+        subst h
+        simp only [Bool.and_eq_true, List.all_eq_true] at hok
+        rcases hok with ⟨⟨⟨hsame, hcov⟩, h1⟩, h2⟩
+        have hpos : plan.positions = target := eq_of_beq hsame
+        have htarget_nd : target.Nodup := List.nodup_range ..
+        have hw : ∀ k ∈ target, ∀ r ∈ f k, r.length = w k := by
+          intro k hk_mem r hr
+          have hk : k < c.ids.length := List.mem_range.mp hk_mem
+          have hget : c.ids[k]?.getD 0 = c.ids[k] := by simp [List.getElem?_eq_getElem hk]
+          have hsome : (read widths c.ids[k]).isSome = true := hwidths c.ids[k] (List.getElem_mem hk)
+          cases hwopt : read widths c.ids[k] with
+          | none => simp [hwopt] at hsome
+          | some wk =>
+            change r ∈ read (tables db g) (c.ids[k]?.getD 0) at hr
+            change r.length = (read widths (c.ids[k]?.getD 0)).getD 0
+            rw [hget] at hr ⊢
+            rw [hwopt]
+            exact rowWidthProperty.correct db trivial g c.ids[k] wk hwopt r hr
+        have hprod_eq : (prodAt f target).filter (testAll c.preds) =
+            n.exec db (read (tables db g)) := by
+          rw [hroot_eq, prodAt_eq_product, map_getD_range]
+        have hemit := emitPlan_sound db g c.ids w target plan []
+        rw [List.nil_append] at hemit
+        rw [hemit, evalPlan_same_order_eq f w target c.preds plan htarget_nd hpos hw hcov h1 h2,
+          hprod_eq]
+      · cases h
+
+private def applyEquiDPExact (model : EquiCostModel) (g : Graph) (n : Node) : Replacement :=
+  match n with
+  | .calc p es i =>
+    match applyEquiDPExactCore model g (.filter p i) with
+    | some body => ⟨.project es body.output :: body.nodes, 0⟩
+    | none => .keep n
+  | _ => (applyEquiDPExactCore model g n).getD (.keep n)
+
+private theorem applyEquiDPExact_sound (model : EquiCostModel) (db : DB) (g : Graph)
+    (n : Node) :
+    (applyEquiDPExact model g n).result db g = n.exec db (read (tables db g)) := by
+  unfold applyEquiDPExact
+  split
+  · next p es i =>
+    cases h : applyEquiDPExactCore model g (.filter p i) with
+    | none => rfl
+    | some body =>
+      rw [result_project_cons]
+      exact congrArg (List.map (SummonDB.project es))
+        (applyEquiDPExactCore_sound model db g (.filter p i) h)
+  · cases h : applyEquiDPExactCore model g n with
+    | none => rfl
+    | some body => exact applyEquiDPExactCore_sound model db g n h
 
 end EquiDP
 
+/-- Verified exact-list-equality `Expansion` for order-preserving predicate-aware equi-join
+    interval DP (`order.equi-dp-exact`) parameterized by an `EquiCostModel`. -/
+def equiDpExactExpansionWith (model : EquiCostModel) : Expansion where
+  apply := EquiDP.applyEquiDPExact model
+  sound := EquiDP.applyEquiDPExact_sound model
+
+/-- Verified exact-list-equality `Expansion` for order-preserving predicate-aware equi-join
+    interval DP (`order.equi-dp-exact`). -/
+def equiDpExactExpansion (rows : Graph → List (Option Nat)) : Expansion :=
+  equiDpExactExpansionWith (EquiCostModel.ofRows rows)
+
+/-- Exact-list-equality order-preserving predicate-aware equi-join interval DP rule
+    (`order.equi-dp-exact`) parameterized by an `EquiCostModel`. -/
+def equiDpExactRuleWith (model : EquiCostModel) : Rule :=
+  .ofExpansion ⟨"order.equi-dp-exact", "join-order", [.explore], 30,
+    fun | .filter .. | .calc .. | .join .inner .. => true | _ => false⟩ (equiDpExactExpansionWith model)
+
+/-- Exact-list-equality order-preserving predicate-aware equi-join interval DP rule
+    (`order.equi-dp-exact`). -/
+def equiDpExactRule (rows : Graph → List (Option Nat)) : Rule :=
+  equiDpExactRuleWith (EquiCostModel.ofRows rows)
+
+/-- Verified `BagExpansion` for predicate-aware equi-join graph DP ordering (`order.equi-dp`)
+    parameterized by an `EquiCostModel`. -/
+def equiDpBagExpansionWith (model : EquiCostModel) : BagExpansion where
+  apply := EquiDP.applyEquiDP model
+  sound := EquiDP.applyEquiDP_sound model
+
 /-- Verified `BagExpansion` for predicate-aware equi-join graph DP ordering (`order.equi-dp`). -/
-def equiDpBagExpansion (rows : Graph → List (Option Nat)) : BagExpansion where
-  apply := EquiDP.applyEquiDP rows
-  sound := EquiDP.applyEquiDP_sound rows
+def equiDpBagExpansion (rows : Graph → List (Option Nat)) : BagExpansion :=
+  equiDpBagExpansionWith (EquiCostModel.ofRows rows)
+
+/-- Bag-preserving predicate-aware equi-join graph DP join ordering rule (`order.equi-dp`)
+    parameterized by an `EquiCostModel`. -/
+def equiDpRuleWith (model : EquiCostModel) : Rule :=
+  .ofBagExpansion ⟨"order.equi-dp", "join-order", [.explore], 31,
+    fun | .filter .. | .calc .. | .join .inner .. => true | _ => false⟩ (equiDpBagExpansionWith model)
 
 /-- Bag-preserving predicate-aware equi-join graph DP join ordering rule (`order.equi-dp`). -/
 def equiDpRule (rows : Graph → List (Option Nat)) : Rule :=
-  .ofBagExpansion ⟨"order.equi-dp", "join-order", [.explore], 31,
-    fun | .filter .. | .join .inner .. => true | _ => false⟩ (equiDpBagExpansion rows)
+  equiDpRuleWith (EquiCostModel.ofRows rows)
 
 end SummonDB.DAG

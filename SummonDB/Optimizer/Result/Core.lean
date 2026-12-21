@@ -31,12 +31,12 @@ theorem statsAt_eq (i : Nat) :
   rw [statsAt, r.selected.estimates.correct, Cost.resourceEstimate_stats]
   rfl
 
-theorem sound : Refines (fun _ => True) .bag r.plan q.plan := by
+theorem sound : Refines (fun db => db.Conforms q.sources) .bag r.plan q.plan := by
   rw [← r.original]
   exact r.selected.logical.preserves
 
 /-- Retain the selected logical and physical plans, with no rows or stale estimates. -/
-def preparedPlan (binding : Option Cell := none) : PreparedPlan :=
+def preparedPlan (binding : Option Cell := none) : PreparedPlan q.sources :=
   ⟨q.plan, r.plan, r.sound, binding, q.disabled, o.registry.rules.map (·.id), r.policy⟩
 
 theorem valid : r.plan.valid := r.selected.logical.output.valid

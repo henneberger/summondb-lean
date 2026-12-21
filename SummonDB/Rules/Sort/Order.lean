@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.Ring.Rat
 import SummonDB.Rewrite.Expansion
 import SummonDB.Semantics.CellOrder
 import SummonDB.Semantics.Ordering

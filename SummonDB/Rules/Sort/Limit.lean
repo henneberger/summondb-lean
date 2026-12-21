@@ -1,4 +1,6 @@
 import SummonDB.Rewrite.Schema
+import SummonDB.Metadata.Properties.Keys
+import SummonDB.Semantics.Laws.Order
 
 namespace SummonDB.DAG
 
@@ -195,6 +197,8 @@ def composeUnorderedLimit (g : Graph) (o₂ : Nat) (f₂ : Option Nat) (i : Nat)
       if o == 0 && f.isNone then .bypass j
       else if o == o₁ && f == f₁ then .bypass i
       else .keep (.sort [] o f j)
+    | .sort (k :: ks) 0 none j =>
+      .keep (.sort (k :: ks) o₂ f₂ j)
     | _ => limitFallback o₂ f₂ i
 
 private theorem exec_sort_nil (db : DB) (get : Nat → Table) (o : Nat) (f : Option Nat) (i : Nat) :
@@ -230,7 +234,18 @@ private theorem composeUnorderedLimit_sound (db : DB) (g : Graph) (o₂ : Nat) (
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks => exact limitFallback_sound db g o₂ f₂ i
+      | cons k ks =>
+        cases o₁ with
+        | zero =>
+          cases f₁ with
+          | none =>
+            have hinner : read (tables db g) i = orderRows (k :: ks) (read (tables db g) j) := by
+              rw [← prior_exec db g i, hp]
+              rfl
+            rw [keep_result, exec_sort_nil, hinner]
+            rfl
+          | some _ => exact limitFallback_sound db g o₂ f₂ i
+        | succ _ => exact limitFallback_sound db g o₂ f₂ i
       | nil =>
         have hinner : read (tables db g) i = limitRows f₁ ((read (tables db g) j).drop o₁) := by
           rw [← prior_exec db g i, hp]
@@ -251,7 +266,8 @@ private theorem composeUnorderedLimit_sound (db : DB) (g : Graph) (o₂ : Nat) (
           · rw [keep_result, exec_sort_nil, exec_sort_nil, hinner, hcomp]
     | _ => exact limitFallback_sound db g o₂ f₂ i
 
-/-- Verified expansion rule composing adjacent unordered offset and fetch limits. -/
+/-- Verified expansion rule composing adjacent unordered offset and fetch limits
+and fusing an unordered limit/offset directly onto an unbounded ordered sort. -/
 def composeLimitsRule : Expansion where
   apply g n := match n with
     | .sort [] o₂ f₂ i => composeUnorderedLimit g o₂ f₂ i
@@ -263,6 +279,49 @@ def composeLimitsRule : Expansion where
       cases keys with
       | nil => exact composeUnorderedLimit_sound db g o₂ f₂ i
       | cons k ks => rfl
+    | _ => rfl
+
+/-- Verified expansion pushing a bounded unordered limit `.sort [] off (some len)` below a
+`.project es` node when the projection sits directly over an ordered sort `.sort (_ :: _) ...`,
+exposing the limit directly above the ordered sort so `composeLimitsRule` fuses them. -/
+def limitThroughProjectRule : Expansion where
+  apply g n := match n with
+    | .sort [] off (some len) i =>
+      match prior g i with
+      | .project es j =>
+        match prior g j with
+        | .sort (_ :: _) _ _ _ =>
+          ⟨[.project es 0, .sort [] off (some len) j], 0⟩
+        | _ => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound := by
+    intro db g n
+    cases n with
+    | sort keys off fetch i =>
+      cases keys with
+      | cons _ _ => rfl
+      | nil =>
+        cases fetch with
+        | none => rfl
+        | some len =>
+          dsimp only
+          cases hp : prior g i with
+          | project es j =>
+            dsimp only
+            cases hpj : prior g j with
+            | sort ks₁ o₁ f₁ k =>
+              cases ks₁ with
+              | nil => rfl
+              | cons _ _ =>
+                have hinner : read (tables db g) i = (read (tables db g) j).map (SummonDB.project es) := by
+                  rw [← prior_exec db g i, hp]
+                  rfl
+                change (((read (tables db g) j).drop off).take len).map (SummonDB.project es) =
+                  ((read (tables db g) i).drop off).take len
+                rw [hinner, List.map_take, List.map_drop]
+            | _ => rfl
+          | _ => rfl
     | _ => rfl
 
 /-- Single verified pass composing adjacent unordered offset and fetch limits. -/
@@ -363,7 +422,18 @@ private theorem composeUnorderedLimit_valid (g : Graph) (hg : valid g = true)
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks => exact limitFallback_valid g hg o₂ f₂ i hi
+      | cons k ks =>
+        cases o₁ with
+        | zero =>
+          cases f₁ with
+          | none =>
+            have hj : j < g.length := by
+              have hpr := prior_refs_lt g hg i hi
+              rw [hp] at hpr
+              simpa [Node.refs] using hpr
+            simp [Replacement.keep, valid, hg, hj, Node.refs]
+          | some _ => exact limitFallback_valid g hg o₂ f₂ i hi
+        | succ _ => exact limitFallback_valid g hg o₂ f₂ i hi
       | nil =>
         have hj : j < g.length := by
           have hpr := prior_refs_lt g hg i hi
@@ -419,7 +489,21 @@ private theorem composeUnorderedLimit_schema (sources : Schemas) (g : Graph)
   · cases hp : prior g i with
     | sort ks₁ o₁ f₁ j =>
       cases ks₁ with
-      | cons k ks => exact limitFallback_schema sources g hgs o₂ f₂ i his
+      | cons k ks =>
+        cases o₁ with
+        | zero =>
+          cases f₁ with
+          | none =>
+            have hsch :
+                (Node.sort (k :: ks) o₂ f₂ j).schema sources (read (tabulate (Node.schema sources) g)) =
+                  read (tabulate (Node.schema sources) g) i := by
+              rw [← prior_schema sources g i hi, hp]
+              rfl
+            have h := keep_schema_ok sources g (.sort (k :: ks) o₂ f₂ j) hgs
+              (by rw [hsch]; exact his)
+            simpa [hsch] using h
+          | some _ => exact limitFallback_schema sources g hgs o₂ f₂ i his
+        | succ _ => exact limitFallback_schema sources g hgs o₂ f₂ i his
       | nil =>
         have hij :
             read (tabulate (Node.schema sources) g) j =
@@ -527,5 +611,179 @@ theorem composeLimits_validate (sources : Schemas) (g : Graph) (s : Schema)
 theorem composeLimits_step_validate (sources : Schemas) (g : Graph) (s : Schema)
     (h : validate sources g = some s) : validate sources (step composeLimits g) = some s :=
   step_validate _ _ _ _ (composeLimits_validate _ _ _ h)
+
+/-! ## Top-N Pushdown through At-Most-One Left Join (`sort.topn-left-join-push`) -/
+
+private def limitWidthKeysProperty : Property (Option Nat × KeySet) where
+  derive get n :=
+    (rowWidthProperty.derive (fun i => (get i).1) n,
+     keysStep TableConstraints.none (fun i => (get i).1) (fun _ => []) (fun i => (get i).2) n)
+  requires := fun _ => True
+  holds entry t :=
+    rowWidthProperty.holds entry.1 t ∧ entry.2.holds t
+  empty := ⟨rowWidthProperty.empty, fun _ hc => by cases hc⟩
+  sound db _ a b hab n :=
+    ⟨rowWidthProperty.sound db trivial _ b (fun i => (hab i).1) n,
+     keysStep_sound TableConstraints.none db (TableConstraints.holds_none db)
+       (fun i => (a i).1) (fun _ => []) (fun i => (a i).2) b
+       (fun i => (hab i).1) (fun _ _ hc => nomatch hc) (fun i => (hab i).2) n⟩
+
+private def leftJoinProbe (rw : Nat) (p : Pred) (R : Table) (a : Row) : Row :=
+  match R.filter (fun b => test p (a ++ b)) with
+  | b :: _ => a ++ b
+  | [] => a ++ List.replicate rw .null
+
+private theorem leftJoin_eq_map_probe {rw : Nat} {p : Pred} {L R : Table}
+    (hone : ∀ a ∈ L, (R.filter fun b => test p (a ++ b)).length ≤ 1) :
+    joinRows (.left rw) p L R = L.map (leftJoinProbe rw p R) := by
+  induction L with
+  | nil => rfl
+  | cons a as ih =>
+    simp only [joinRows, limitRows, List.flatMap_cons, List.map_cons]
+    have ha := hone a List.mem_cons_self
+    have htail := ih (fun x hx => hone x (List.mem_cons_of_mem a hx))
+    have hhead : extend a (some rw) (R.filter fun b => test p (a ++ b)) =
+        [leftJoinProbe rw p R a] := by
+      unfold leftJoinProbe
+      cases hm : R.filter (fun b => test p (a ++ b)) with
+      | nil => rfl
+      | cons b bs =>
+        rw [hm, List.length_cons] at ha
+        have hbs : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+        subst hbs
+        rfl
+    rw [hhead, List.singleton_append]
+    exact congrArg (leftJoinProbe rw p R a :: ·) htail
+
+private theorem compareRows_leftJoinProbe {rw : Nat} {p : Pred} {R : Table}
+    {ks : List SortKey} {lw : Nat}
+    (hks : ∀ k ∈ ks, k.col < lw)
+    {a b : Row} (ha : a.length = lw) (hb : b.length = lw) :
+    compareRows (leftJoinProbe rw p R a) (leftJoinProbe rw p R b) ks = compareRows a b ks := by
+  have hatCol : ∀ (r : Row) (c : Nat), r.length = lw → c < lw →
+      Row.atCol (leftJoinProbe rw p R r) c = Row.atCol r c := by
+    intro r c hr hc
+    have hlt : c < r.length := hr ▸ hc
+    unfold leftJoinProbe
+    cases R.filter (fun y => test p (r ++ y)) <;>
+      simp [Row.atCol, List.getElem?_append_left hlt]
+  induction ks with
+  | nil => rfl
+  | cons k ks ih =>
+    have hk : k.col < lw := hks k List.mem_cons_self
+    have hkey : k.compareRows (leftJoinProbe rw p R a) (leftJoinProbe rw p R b) =
+        k.compareRows a b := by
+      simp [SortKey.compareRows, hatCol a k.col ha hk, hatCol b k.col hb hk]
+    simp only [compareRows, hkey, ih (fun k' hk' => hks k' (List.mem_cons_of_mem k hk'))]
+
+private theorem topN_leftJoin_push_eq {rw : Nat} {p : Pred} {L R : Table}
+    {k : SortKey} {ks : List SortKey} {len lw : Nat}
+    (hW : ∀ a ∈ L, a.length = lw)
+    (hks : ∀ sk ∈ k :: ks, sk.col < lw)
+    (hone : ∀ a ∈ L, (R.filter fun b => test p (a ++ b)).length ≤ 1) :
+    joinRows (.left rw) p ((orderRows (k :: ks) L).take len) R =
+      (orderRows (k :: ks) (joinRows (.left rw) p L R)).take len := by
+  have hone_top : ∀ a ∈ (orderRows (k :: ks) L).take len,
+      (R.filter fun b => test p (a ++ b)).length ≤ 1 := fun a ha =>
+    hone a ((orderRows_perm (k :: ks) L).subset (List.mem_of_mem_take ha))
+  rw [leftJoin_eq_map_probe hone_top, leftJoin_eq_map_probe hone, List.map_take]
+  congr 1
+  simp only [orderRows, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+  let Sub := { a : Row // a ∈ L }
+  let probe := leftJoinProbe rw p R
+  let leSub : Sub → Sub → Bool := fun a b => compareRows a.val b.val (k :: ks) != .gt
+  let leRow : Row → Row → Bool := fun a b => compareRows a b (k :: ks) != .gt
+  have hcomm : ∀ a b : Sub, leRow (probe a.val) (probe b.val) = leSub a b := by
+    intro a b
+    simp only [leRow, leSub, probe, compareRows_leftJoinProbe hks (hW a.val a.property) (hW b.val b.property)]
+  have hattach : L.attach.map Subtype.val = L := by
+    rw [List.map_attach_eq_pmap]
+    simp
+  have h1 : (L.attach.mergeSort leSub).map Subtype.val = L.mergeSort leRow := by
+    rw [List.mergeSort_map_comm Subtype.val leSub leRow (fun _ _ => rfl), hattach]
+  have h2 : (L.attach.mergeSort leSub).map (fun a : Sub => probe a.val) =
+      (L.map probe).mergeSort leRow := by
+    rw [List.mergeSort_map_comm (fun a : Sub => probe a.val) leSub leRow hcomm]
+    have hmap : L.attach.map (fun a : Sub => probe a.val) = L.map probe := by
+      have hcomp : L.attach.map (fun a : Sub => probe a.val) = (L.attach.map Subtype.val).map probe := by
+        rw [List.map_map]; rfl
+      rw [hcomp, hattach]
+    rw [hmap]
+  rw [← h1, List.map_map]
+  exact h2
+
+/-- Verified expansion pushing a bounded top-N sort `.sort (k :: ks) 0 (some len)` below a
+left outer join when all sort keys reference the left side and each left row matches at most
+one right row (certified by `joinMatchBound`). -/
+def topNLeftJoinPushRule : Expansion where
+  apply g n := match n with
+    | .sort (k :: ks) 0 (some len) i =>
+      match prior g i with
+      | .join (.left rw) p l r =>
+        let info := tabulate limitWidthKeysProperty.derive g
+        match (read info l).1 with
+        | some lw =>
+          let rk := (read info r).2
+          if (k :: ks).all (fun sk => sk.col < lw) &&
+              joinMatchBound (some lw) p rk none == .atMostOne then
+            ⟨[.join (.left rw) p 0 (r + 1), .sort (k :: ks) 0 (some len) l], 0⟩
+          else .keep n
+        | none => .keep n
+      | _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    cases n with
+    | sort keys off fetch i =>
+      cases keys with
+      | nil => rfl
+      | cons k ks =>
+        cases off with
+        | succ _ => rfl
+        | zero =>
+          cases fetch with
+          | none => rfl
+          | some len =>
+            dsimp only
+            cases hp : prior g i with
+            | join kind p l r =>
+              cases kind with
+              | left rw =>
+                dsimp only
+                cases hwl : (read (tabulate limitWidthKeysProperty.derive g) l).1 with
+                | none => rfl
+                | some lw =>
+                  dsimp only
+                  split
+                  · rename_i hcond
+                    simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
+                      beq_iff_eq] at hcond
+                    rcases hcond with ⟨hks, hmb⟩
+                    have hW : ∀ a ∈ read (tables db g) l, a.length = lw :=
+                      (limitWidthKeysProperty.correct db (by trivial) g l).1 lw hwl
+                    have hKr : (read (tabulate limitWidthKeysProperty.derive g) r).2.holds
+                        (read (tables db g) r) :=
+                      (limitWidthKeysProperty.correct db (by trivial) g r).2
+                    have hone : ∀ a ∈ read (tables db g) l,
+                        ((read (tables db g) r).filter fun b => test p (a ++ b)).length ≤ 1 := by
+                      have h := joinMatchBound_sound
+                        (wl? := some lw) (p := p)
+                        (rightKeys := (read (tabulate limitWidthKeysProperty.derive g) r).2)
+                        (fetch := none) (l := read (tables db g) l) (r := read (tables db g) r)
+                        (fun wl h => by cases h; exact hW) hKr hmb
+                      simpa [limitRows] using h
+                    have hinner : read (tables db g) i =
+                        joinRows (.left rw) p (read (tables db g) l) (read (tables db g) r) := by
+                      rw [← prior_exec db g i, hp]
+                      rfl
+                    change joinRows (.left rw) p
+                        ((orderRows (k :: ks) (read (tables db g) l)).take len)
+                        (read (tables db g) r) =
+                      (orderRows (k :: ks) (read (tables db g) i)).take len
+                    rw [hinner]
+                    exact topN_leftJoin_push_eq hW hks hone
+                  · rfl
+              | _ => rfl
+            | _ => rfl
+    | _ => rfl
 
 end SummonDB.DAG

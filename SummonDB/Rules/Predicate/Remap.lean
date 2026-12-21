@@ -92,7 +92,7 @@ theorem expr_eval_shiftCols_append (a b : Row) :
   | .lit _ => rfl
   | .col i => by
     simp [exprShiftCols, Expr.eval, Row.atCol,
-      List.getElem?_append_right (Nat.le_add_right a.length i)]
+      List.getElem?_append_right (Nat.le_add_right a.length i), Nat.add_sub_cancel_left]
   | .add x y => by
     simp [exprShiftCols, Expr.eval,
       expr_eval_shiftCols_append a b x, expr_eval_shiftCols_append a b y]

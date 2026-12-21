@@ -249,7 +249,17 @@ theorem Node.work_mono_weights (s : Stats) {w₁ w₂ : Weights} (hw : Weights.l
     exact Nat.mul_le_mul_left _ (Nat.add_le_add hpair (Nat.mul_le_mul_left _ hscal))
   | .aggregate spec i =>
     simp only [Node.work]
-    exact Nat.add_le_add (Nat.mul_le_mul_left _ hscal) (Nat.mul_le_mul_left out hemit)
+    have hht :
+        (if spec.keys.isEmpty then 0
+         else spec.sets.elim 1 List.length * rows i * w₁.scalar + out * w₁.emitRow) ≤
+        (if spec.keys.isEmpty then 0
+         else spec.sets.elim 1 List.length * rows i * w₂.scalar + out * w₂.emitRow) := by
+      split
+      · exact Nat.le_refl 0
+      · exact Nat.add_le_add (Nat.mul_le_mul_left _ hscal) (Nat.mul_le_mul_left out hemit)
+    exact Nat.add_le_add
+      (Nat.add_le_add (Nat.mul_le_mul_left _ hscal) hht)
+      (Nat.mul_le_mul_left out hemit)
   | .asofJoin spec i j =>
     simp only [Node.work]
     exact Nat.add_le_add (Nat.mul_le_mul_left _ hscal)

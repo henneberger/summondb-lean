@@ -29,7 +29,7 @@ private def rulesWith (ordering : List Rule) : List Rule :=
    Dialects.NumericLaws.numericRules, Factorization.Rollup.rollupRules,
    [Factorization.SumRollupRule.equijoinSumRollupRule]].flatten
 
-def standardRules := rulesWith (orderStrategyRules ++ [equiDpRule JoinOrder.structuralRows])
+def standardRules := rulesWith (orderStrategyRules ++ [equiDpExactRule JoinOrder.structuralRows, equiDpRule JoinOrder.structuralRows])
 
 -- Kernel reduction of a single Nodup check compares every pair of rule IDs.
 -- Equal strings always land in the same length bucket, so it suffices to
@@ -80,15 +80,27 @@ private def Registry.withDescriptors (reg : Registry) (rs : List Rule)
     rw [← he]
     exact reg.named s hs
 
-private theorem descriptors_eq (rows : Graph → List (Option Nat)) :
-    (JoinOrder.strategiesWith rows ++ [equiDpRule rows]).map Rule.toRuleDescriptor =
-      (orderStrategyRules ++ [equiDpRule JoinOrder.structuralRows]).map Rule.toRuleDescriptor := by
-  simp only [List.map_append, JoinOrder.strategiesWith_descriptors, equiDpRule, Rule.ofBagExpansion,
-    List.map_cons, List.map_nil]
+private theorem descriptors_eq (rows : Graph → List (Option Nat)) (model : EquiCostModel) :
+    (JoinOrder.strategiesWith rows ++ [equiDpExactRuleWith model, equiDpRuleWith model]).map Rule.toRuleDescriptor =
+      (orderStrategyRules ++ [equiDpExactRule JoinOrder.structuralRows, equiDpRule JoinOrder.structuralRows]).map Rule.toRuleDescriptor := by
+  simp only [List.map_append, JoinOrder.strategiesWith_descriptors,
+    equiDpExactRule, equiDpExactRuleWith, Rule.ofExpansion,
+    equiDpRule, equiDpRuleWith, Rule.ofBagExpansion,
+    Rule.toRuleDescriptor, List.map_cons, List.map_nil]
+  rfl
+
+def standardRegistryWithCost (rows : Graph → List (Option Nat)) (model : EquiCostModel) : Registry :=
+  standardRegistry.withDescriptors
+    (rulesWith (JoinOrder.strategiesWith rows ++ [equiDpExactRuleWith model, equiDpRuleWith model]))
+    (rulesWith_eq _ _ (descriptors_eq rows model))
 
 def standardRegistryWith (rows : Graph → List (Option Nat)) : Registry :=
-  standardRegistry.withDescriptors (rulesWith (JoinOrder.strategiesWith rows ++ [equiDpRule rows]))
-    (rulesWith_eq _ _ (descriptors_eq rows))
+  standardRegistryWithCost rows (EquiCostModel.ofRows rows)
+
+def standardRegistryFor (stats : Stats) : Registry :=
+  standardRegistryWithCost
+    (fun g => (tabulate (Node.planStats stats) g).map (some ·.rows))
+    (EquiCostModel.ofStats stats)
 
 theorem Registry.mem_schedule_iff {reg : Registry} {disabled : List String} {r : Rule} :
     r ∈ reg.schedule disabled ↔ r ∈ reg.rules ∧ r.id ∉ disabled := by

@@ -339,7 +339,8 @@ theorem builtin_decimalAdd_eval_eq_arith (scale : Nat) (a b : Cell) :
       | scalar sb =>
         cases sb with
         | num y =>
-          have hunit : ((10 : ℚ) ^ scale) ≠ 0 := pow_ne_zero scale (by decide)
+          have hunit : ((10 ^ scale : Nat) : ℚ) ≠ 0 :=
+            Nat.cast_ne_zero.mpr (Nat.ne_of_gt (Nat.pow_pos (by decide)))
           simp only [Cell.arith, Cell.number?, Cell.num, DataType.number, DataType.accepts,
             ScalarType.accepts, Atom.kind, beq_self_eq_true, Bool.or_true, ite_true]
           congr 2

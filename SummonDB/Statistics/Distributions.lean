@@ -27,6 +27,7 @@ structure PlanStats where
   rows : Nat := 0
   origins : Option (List (Option (String × Nat))) := none
   bindings : List (Nat × Cell) := []
+  colNdvs : List (Nat × Nat) := []
   identitySource : Option String := none
   rowBytes : Option Nat := none
   sample : Option RowSample := none

@@ -382,4 +382,47 @@ private def mixedJoin : Pred := .and (.gt (.lit 25000) (.col 3)) (.eq (.col 2) (
 #guard provider.joinRows? joinStats joinInput { joinInput with rows := 1000000 }
   .anti mixedJoin == some 75000
 
+-- Semi-join upper bound (Q18-like): orders (1.5M, NDV 1.5M) semi-joined with small HAVING right side (57 rows)
+private def ordersStats : Stats :=
+  { rows := fun n => if n == "orders" then 1500000 else if n == "lineitem" then 6000000 else 0
+    columns := fun n c =>
+      if n == "orders" && c == 0 then { distinct := some 1500000 }
+      else if n == "lineitem" && c == 0 then { distinct := some 1500000 }
+      else if n == "lineitem" && c == 1 then { distinct := some 2500, lower := some 8035, upper := some 10590 }
+      else {} }
+private def ordersInput : PlanStats :=
+  { rows := 1500000, origins := some [some ("orders", 0)] }
+private def havingRight : PlanStats :=
+  { rows := 57, origins := some [some ("lineitem", 0)] }
+#guard provider.joinRows? ordersStats ordersInput havingRight .semi (.eq (.col 0) (.col 1)) == some 57
+-- Semi-join on lineitem (6M, NDV 1.5M) with 57 keys scales by 57 / 1.5M => 228 rows
+private def lineitemInput : PlanStats :=
+  { rows := 6000000, origins := some [some ("lineitem", 0), some ("lineitem", 1)] }
+#guard provider.joinRows? ordersStats lineitemInput havingRight .semi (.eq (.col 0) (.col 2)) == some 228
+
+-- Anti-join floor (Q16/Q22-like): non-empty inputs never collapse to 0
+private def custFiltered : PlanStats :=
+  { rows := 22000, origins := some [some ("cust", 0)] }
+private def ordersLarge : PlanStats :=
+  { rows := 1500000, origins := some [some ("ord", 0)] }
+private def antiStats : Stats :=
+  { rows := fun n => if n == "cust" then 150000 else 1500000
+    columns := fun n _ => if n == "cust" then { distinct := some 150000 } else { distinct := some 100000 } }
+#guard provider.joinRows? antiStats custFiltered ordersLarge .anti (.eq (.col 0) (.col 1)) == some 5500
+#guard DAG.joinEstimate antiStats (.eq (.col 0) (.col 1)) 800000 5000 .anti none == 200000
+
+-- Aggregate group-count NDV bound (Q7-like): year(l_shipdate) uses date range (upper-lower)/365 + 1 = 8
+private def q7Input : PlanStats :=
+  { rows := 921646
+    origins := some [some ("n1", 0), some ("n2", 0), some ("lineitem", 1)]
+    colNdvs := [(0, 2), (1, 2)] }
+private def q7Spec : Grouping :=
+  { keys := [.col 0, .col 1, .call .year (.col 2) (.lit .null)], calls := [] }
+#guard provider.groupRows ordersStats q7Input q7Spec == 32
+
+-- Aggregate with unknown date range for .call .year bounds NDV by 10
+private def q7UnknownStats : Stats :=
+  { rows := fun _ => 921646, columns := fun _ _ => {} }
+#guard provider.groupRows q7UnknownStats q7Input q7Spec == 40
+
 end SummonDB.Tests.Statistics.Calibration

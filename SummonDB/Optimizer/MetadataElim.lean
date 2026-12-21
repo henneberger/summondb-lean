@@ -1,3 +1,5 @@
+import Mathlib.Algebra.BigOperators.Group.List.Basic
+import Mathlib.Data.List.Nodup
 import SummonDB.IR
 import SummonDB.Storage.Summaries.MetadataAgg
 import SummonDB.Metadata.Constraints.Catalog

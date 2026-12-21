@@ -7,13 +7,19 @@ import SummonDB.Rules.Join.Transitive
 import SummonDB.Rules.JoinOrder.Enumeration
 import SummonDB.Rules.JoinOrder.InnerComm
 import SummonDB.Rules.Join.SemiReduce
+import SummonDB.Rules.Join.SemiPullup
+import SummonDB.Rules.Join.LeftToInner
 
 namespace SummonDB.DAG
 
 /-- Candidate wave-09 join transformation rules for Coordinator 00 to enable together with
 their positive changed-DAG witnesses. Leaves `joinRules` unchanged until that gate. -/
 def joinCandidateRules : List Rule :=
-  [.ofExpansion ⟨"join.outer-to-inner", "join", cleanupPhases, 25,
+  [.ofExpansion ⟨"join.left-to-inner", "join", cleanupPhases, 18,
+      fun | .filter .. | .calc .. => true | _ => false⟩ leftToInnerExpansion,
+   .ofExpansion ⟨"pred.push-left-join", "join", cleanupPhases, 19,
+      fun | .filter .. => true | _ => false⟩ pushFilterLeftJoinExpansion,
+   .ofExpansion ⟨"join.outer-to-inner", "join", cleanupPhases, 25,
       fun | .filter .. => true | _ => false⟩ outerToInnerExpansion,
    .ofPass ⟨"join.empty-prune", "join", cleanupPhases, 26,
       fun | .join .. => true | _ => false⟩ emptyJoinPass,
@@ -31,6 +37,10 @@ def joinCandidateRules : List Rule :=
       fun | .join .inner .. => true | _ => false⟩ transitiveFilterExpansion,
    .ofExpansion ⟨"join.redundant-distinct", "join", [.explore], 33,
       fun | .join .semi .. | .join .anti .. => true | _ => false⟩ dropExistenceDistinct,
+   .ofExpansion ⟨"join.semi-below-inner", "join", [.explore], 32,
+      fun | .join .semi .. | .join .anti .. => true | _ => false⟩ semiBelowInnerExpansion,
+   .ofExpansion ⟨"join.inner-below-semi", "join", [.explore], 33,
+      fun | .join .inner .. => true | _ => false⟩ innerBelowSemiExpansion,
    semiReduceRule]
 
 /-- Candidate wave-09 exact join-order exploration rules for Coordinator 00 to enable together. -/

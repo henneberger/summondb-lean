@@ -5,14 +5,19 @@ import SummonDB.Semantics.Sets
 namespace SummonDB.DAG
 
 def joinEstimate (s : Stats) (p : Pred) (l r : Nat) (k : JoinKind) (fetch : Option Nat) :=
-  let n := s.kept p (l * (fetch.elim r (min r)))
+  let r' := fetch.elim r (min r)
+  let n := s.kept p (l * r')
   match k with
   | .inner => n
   | .left _ => max l n
   | .right _ => max r n
   | .full _ _ => max (max r l) n
   | .semi => min l n
-  | .anti => l - min l n
+  | .anti =>
+    let est := l - min l n
+    if l > 0 && r' > 0 && p != .const true then
+      max (max 1 (l / 4)) est
+    else est
 
 def Node.cardinality (s : Stats) (rows : Nat → Nat) : Node → Nat
   | .values _ t => t.length

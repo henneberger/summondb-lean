@@ -1,3 +1,4 @@
+import Mathlib.Data.Rat.Lemmas
 import SummonDB.Rewrite.Expansion
 import SummonDB.DAG.Inputs
 
@@ -18,7 +19,7 @@ private theorem singleRollup (outer : Grouping) (h : outer ∈ identityRollups)
   rcases h with rfl | rfl | rfl | rfl <;> cases v <;>
     simp [globalGroup, singleCall, AggCall.run, orderRows, test, Pred.eval, Truth.accept,
       Aggregate.eval, avg, finishAvg, finishSum, numbers, Expr.eval, Row.atCol, Cell.number?,
-      Cell.null, Cell.num]
+      Cell.null, Cell.num, List.min?, List.max?]
 
 theorem mergeStacked_sound (outer : Grouping) (h : outer ∈ identityRollups)
     (a : AggCall) (t : Table) :

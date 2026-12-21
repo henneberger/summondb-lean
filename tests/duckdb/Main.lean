@@ -4,6 +4,11 @@ import SummonDB.Statistics.Provider
 import SummonDB.Optimizer.Pipeline.Optimize
 import SummonDB.Optimizer.Standard
 import SummonDB.DAG.Compaction.Dense
+import SummonDB.Physical.Access.ScanFilter
+import SummonDB.Physical.Join.DynamicFilter
+import SummonDB.Physical.Join.RightBuild
+import SummonDB.Physical.Join.OrientInner
+import SummonDB.Physical.Aggregate.PerfectHash
 import DuckDBTest.Inventory
 
 open SummonDB
@@ -23,7 +28,7 @@ open Catalog (countProductSupported splitDecimal scaleSupported)
 def checkedExport {α : Type} {o : Optimizer} {q : OptimizationRequest}
     (r : OptimizationResult o q) (compact : DAG.Compacted)
     (hc : r.plan.compactChecked = some compact) (encode : DAG.MultiRoot → Option α) (decode : α → DAG.MultiRoot) :
-    Option {x : α // DAG.Refines (fun _ => True) .bag (decode x) q.plan ∧
+    Option {x : α // DAG.Refines (fun db => db.Conforms q.sources) .bag (decode x) q.plan ∧
       (decode x).validate q.sources = q.plan.validate q.sources} := do
   let selected := compact.plan
   let x ← encode selected
@@ -300,57 +305,79 @@ private def predColsSat (ok : Nat → Bool) : Pred → Bool
   | .neg p => predColsSat ok p
   | .and p q | .or p q => predColsSat ok p && predColsSat ok q
 
--- Bind DuckDB's marker column to the existing correlate IR. The registered
--- decorrelation rule must produce a join before the adapter can export it.
--- Correlated scalar aggregate subqueries (SINGLE joins) are decorrelated into
--- a grouped aggregate joined with a LEFT OUTER join, preserving NULL semantics.
-private def bindTree (input : List Code) : Option DAG.Graph := do
-  let mut nodes := input.map parseNode
-  let mut wrappers : List (Nat × List Expr) := []
-  let mut skipUntil : Nat := 0
-  for (row,i) in input.zipIdx do
-    if i < skipUntil then continue
-    let some tag := row.head? | failure
-    if tag != 20 && tag != 22 then continue
-    guard (i > 0)
-    let filterId := i - 1
-    let some (.filter p 0) ← nodes[filterId]? | none
-    let chainLen := ((input.drop i).takeWhile fun c => c.head? == some 20 || c.head? == some 22).length
-    skipUntil := i + chainLen
-    let chain := List.range' i chainLen
-    let rowWidth := fun k => match input[k]? with
-      | some [20, _, _, 7, w] | some [20, _, _, 8, w] | some (22 :: _ :: _ :: w :: _) => some w
-      | _ => none
-    let some baseWidth := rowWidth (i + chainLen - 1) | none
-    -- Peel marker conjuncts for all MARK and EXISTS rows in the chain.
-    let mut other := DAG.splitConjuncts p
-    let mut negFlags : List (Nat × Bool) := []
-    for k in chain do
-      let some crow := input[k]? | none
-      match crow with
-      | [20, _, _, 7, w] | 22 :: _ :: _ :: w :: _ =>
-        let marker := Pred.eq (.col w) (.lit (.scalar (.bool true)))
-        let (marks, rest) := other.partition (fun t => t == marker || t == .neg marker)
-        let [m] := marks | none
-        other := rest
-        negFlags := (k, m == .neg marker) :: negFlags
-      | [20, _, _, 8, _] => pure ()
-      | _ => failure
-    -- Build column remapping for SINGLE outputs after stripped markers.
-    let mut singleMap : List (Nat × Nat) := []
-    let mut slot := 0
-    for k in chain.reverse do
-      if let some [20, _, _, 8, w] := input[k]? then
-        singleMap := (w, baseWidth + slot) :: singleMap
-        slot := slot + 1
-    let colOk := fun c => c < baseWidth || (singleMap.lookup c).isSome
-    guard (other.all (predColsSat colOk))
-    let mapCol := fun c => (singleMap.lookup c).getD c
-    let mappedOther := other.map (·.mapExpr (exprMapCols mapCol))
-    nodes := nodes.set filterId (some (.filter (Physical.conjoinPreds mappedOther) 0))
-    -- Rewrite chain bottom-up so outWidth tracks the stripped/wrapped left width.
-    let mut outWidth := baseWidth
-    for k in chain.reverse do
+private def bindSingleRow (input : List Code) (nodes : List (Option DAG.Node))
+    (wrappers : List (Nat × List Expr)) (outWidth k l r w : Nat) :
+    Option (List (Option DAG.Node) × List (Nat × List Expr) × Nat) := do
+  guard (l == 0)
+  let j := k+1+r
+  let some (.project es 0) ← nodes[j]? | none
+  guard (es.length == 1)
+  let some (.aggregate g 0) ← nodes[j+1]? | none
+  guard (g.keys.isEmpty && g.sets.isNone && g.calls.all fun c =>
+    match c.fn with
+    | .sum _ | .min _ | .max _ | .avg _ => true
+    | _ => false)
+  let 21 :: child :: inner :: outer :: fields ← input[j+2]? | none
+  guard (outer == w)
+  let (q,[]) ← pred.run fields | none
+  let (localPreds,correlated) := (DAG.splitConjuncts q).partition (predColsBelow inner)
+  guard (!correlated.isEmpty)
+  let pairs ← correlated.mapM fun cp =>
+    match cp with
+    | .eq a b =>
+      if exprColsBelow inner a && exprColsIn inner (inner + outWidth) b then
+        some (a, exprMapCols (· - inner) b)
+      else if exprColsBelow inner b && exprColsIn inner (inner + outWidth) a then
+        some (b, exprMapCols (· - inner) a)
+      else none
+    | _ => none
+  let numKeys := pairs.length
+  let innerKeys := pairs.map Prod.fst
+  let shiftedEs := (List.range numKeys).map Expr.col ++ es.map (exprMapCols (· + numKeys))
+  let rhsWidth := numKeys + es.length
+  let joinCond := Physical.conjoinPreds
+    (pairs.zipIdx.map fun ((_, oe), t) => Pred.eq oe (.col (outWidth + t)))
+  let nodes := nodes.set (j+2) (some (.filter (Physical.conjoinPreds localPreds) child))
+  let nodes := nodes.set (j+1) (some (.aggregate { g with keys := innerKeys } 0))
+  let nodes := nodes.set j (some (.project shiftedEs 0))
+  let nodes := nodes.set k (some (.join (.left rhsWidth) joinCond l r))
+  let wrapExprs := (List.range outWidth).map Expr.col ++ [Expr.col (outWidth + numKeys)]
+  return (nodes, (k, wrapExprs) :: wrappers, outWidth + 1)
+
+private def bindCorrelateChain (input : List Code) (nodes : List (Option DAG.Node))
+    (wrappers : List (Nat × List Expr)) (i : Nat) :
+    Option (List (Option DAG.Node) × List (Nat × List Expr) × Nat) := do
+  guard (i > 0)
+  let filterId := i - 1
+  let some (.filter p 0) ← nodes[filterId]? | none
+  let chainLen := ((input.drop i).takeWhile fun c => c.head? == some 20 || c.head? == some 22).length
+  let chain := List.range' i chainLen
+  let rowWidth := fun k => match input[k]? with
+    | some [20, _, _, 7, w] | some [20, _, _, 8, w] | some (22 :: _ :: _ :: w :: _) => some w
+    | _ => none
+  let some baseWidth := rowWidth (i + chainLen - 1) | none
+  let (other, negFlags) ← chain.foldlM (fun (acc : List Pred × List (Nat × Bool)) k => do
+    let some crow := input[k]? | none
+    match crow with
+    | [20, _, _, 7, w] | 22 :: _ :: _ :: w :: _ =>
+      let marker := Pred.eq (.col w) (.lit (.scalar (.bool true)))
+      let (marks, rest) := acc.1.partition (fun t => t == marker || t == .neg marker)
+      let [m] := marks | none
+      return (rest, (k, m == .neg marker) :: acc.2)
+    | [20, _, _, 8, _] => return acc
+    | _ => failure) (DAG.splitConjuncts p, [])
+  let singleMap := (chain.reverse.foldl (fun (acc : List (Nat × Nat) × Nat) k =>
+    match input[k]? with
+    | some [20, _, _, 8, w] => ((w, baseWidth + acc.2) :: acc.1, acc.2 + 1)
+    | _ => acc) ([], 0)).1
+  let colOk := fun c => c < baseWidth || (singleMap.lookup c).isSome
+  guard (other.all (predColsSat colOk))
+  let mapCol := fun c => (singleMap.lookup c).getD c
+  let mappedOther := other.map (·.mapExpr (exprMapCols mapCol))
+  let nodes := nodes.set filterId (some (.filter (Physical.conjoinPreds mappedOther) 0))
+  let (nodes, wrappers, _) ← chain.reverse.foldlM
+    (fun (st : List (Option DAG.Node) × List (Nat × List Expr) × Nat) k => do
+      let (nodes, wrappers, outWidth) := st
       let some crow := input[k]? | none
       match crow with
       | 22 :: l :: r :: w :: predBytes =>
@@ -360,7 +387,7 @@ private def bindTree (input : List Code) : Option DAG.Graph := do
         let (q,[]) ← pred.run predBytes | none
         let .eq a b := q | none
         let condition := if neg then Pred.or (.isNull a) (.or (.isNull b) q) else q
-        nodes := nodes.set k (some (.join kind condition l r))
+        return (nodes.set k (some (.join kind condition l r)), wrappers, outWidth)
       | [20, l, r, 7, w] =>
         guard (l == 0 && outWidth == baseWidth)
         let neg := (negFlags.lookup k).getD false
@@ -374,73 +401,52 @@ private def bindTree (input : List Code) : Option DAG.Graph := do
         guard (!correlated.isEmpty && correlated.all (predColsBelow (inner+baseWidth)))
         let layout := (List.range' baseWidth inner ++ List.range baseWidth).map Expr.col
         let condition := (Physical.conjoinPreds correlated).mapExpr (Expr.substCols layout)
-        nodes := nodes.set (j+1) (some (.filter (Physical.conjoinPreds localPreds) child))
-        -- EXISTS observes only whether the subquery has rows.
-        nodes := nodes.set k (some (.correlate kind condition none l (r+1)))
+        let nodes := nodes.set (j+1) (some (.filter (Physical.conjoinPreds localPreds) child))
+        return (nodes.set k (some (.correlate kind condition none l (r+1))), wrappers, outWidth)
       | [20, l, r, 8, w] =>
-        guard (l == 0)
-        let j := k+1+r
-        let some (.project es 0) ← nodes[j]? | none
-        guard (es.length == 1)
-        let some (.aggregate g 0) ← nodes[j+1]? | none
-        guard (g.keys.isEmpty && g.sets.isNone && g.calls.all fun c =>
-          match c.fn with
-          | .sum _ | .min _ | .max _ | .avg _ => true
-          | _ => false)
-        let 21 :: child :: inner :: outer :: fields ← input[j+2]? | none
-        guard (outer == w)
-        let (q,[]) ← pred.run fields | none
-        let (localPreds,correlated) := (DAG.splitConjuncts q).partition (predColsBelow inner)
-        guard (!correlated.isEmpty)
-        let pairs ← correlated.mapM fun cp =>
-          match cp with
-          | .eq a b =>
-            if exprColsBelow inner a && exprColsIn inner (inner + outWidth) b then
-              some (a, exprMapCols (· - inner) b)
-            else if exprColsBelow inner b && exprColsIn inner (inner + outWidth) a then
-              some (b, exprMapCols (· - inner) a)
-            else none
-          | _ => none
-        let numKeys := pairs.length
-        let innerKeys := pairs.map Prod.fst
-        let shiftedEs := (List.range numKeys).map Expr.col ++ es.map (exprMapCols (· + numKeys))
-        let rhsWidth := numKeys + es.length
-        let joinCond := Physical.conjoinPreds
-          (pairs.zipIdx.map fun ((_, oe), t) => Pred.eq oe (.col (outWidth + t)))
-        nodes := nodes.set (j+2) (some (.filter (Physical.conjoinPreds localPreds) child))
-        nodes := nodes.set (j+1) (some (.aggregate { g with keys := innerKeys } 0))
-        nodes := nodes.set j (some (.project shiftedEs 0))
-        nodes := nodes.set k (some (.join (.left rhsWidth) joinCond l r))
-        let wrapExprs := (List.range outWidth).map Expr.col ++ [Expr.col (outWidth + numKeys)]
-        wrappers := (k, wrapExprs) :: wrappers
-        outWidth := outWidth + 1
-      | _ => failure
+        bindSingleRow input nodes wrappers outWidth k l r w
+      | _ => failure) (nodes, wrappers, baseWidth)
+  return (nodes, wrappers, i + chainLen)
+
+-- Bind DuckDB's marker column to the existing correlate IR. The registered
+-- decorrelation rule must produce a join before the adapter can export it.
+-- Correlated scalar aggregate subqueries (SINGLE joins) are decorrelated into
+-- a grouped aggregate joined with a LEFT OUTER join, preserving NULL semantics.
+private def bindTree (input : List Code) : Option DAG.Graph := do
+  let (nodes, wrappers, _) ← input.zipIdx.foldlM
+    (fun (st : List (Option DAG.Node) × List (Nat × List Expr) × Nat) (row, i) => do
+      let (nodes, wrappers, skipUntil) := st
+      if i < skipUntil then return st
+      let some tag := row.head? | failure
+      if tag != 20 && tag != 22 then return st
+      bindCorrelateChain input nodes wrappers i)
+    (input.map parseNode, [], 0)
   -- WITH binds a named relation. Each reference gets its own instance.
   -- Rebuild translates the relative child offsets across the inserted nodes.
-  let mut bindings : List ((Nat × Nat) × DAG.Graph) := []
-  let mut start := 0
   let bindRange := fun (scope : List ((Nat × Nat) × DAG.Graph)) (lo len : Nat) => do
-    let mut tail : DAG.Rebuild := ⟨[],id⟩
-    for i in (List.range' lo len).reverse do
+    let tail ← (List.range' lo len).reverse.foldlM (fun (tail : DAG.Rebuild) i => do
       match input[i]? with
       | some [24,key,width] =>
         let definition ← scope.lookup (key,width)
-        tail := tail.prepend ⟨definition,0⟩
+        return tail.prepend ⟨definition,0⟩
       | _ =>
-        let some n ← nodes[i]? | none
+        let some (n : DAG.Node) ← nodes[i]? | none
         let translated := n.mapRefs tail.translate
         match wrappers.lookup i with
-        | some es => tail := tail.prepend ⟨[.project es 0, translated], 0⟩
-        | none => tail := tail.prepend (.keep translated)
+        | some es => return tail.prepend ⟨[.project es 0, translated], 0⟩
+        | none => return tail.prepend (.keep translated)) ⟨[],id⟩
     return tail.graph
-  for (row,i) in input.zipIdx do
-    if i != start then continue
-    let [23,0,span,key,width] := row | break
-    guard (span > 0 && i+1+span < input.length)
-    let definition ← bindRange bindings (i+1) span
-    guard (DAG.MultiRoot.single definition).valid
-    bindings := ((key,width),definition) :: bindings
-    start := i+1+span
+  let (bindings, start) ← input.zipIdx.foldlM
+    (fun (st : List ((Nat × Nat) × DAG.Graph) × Nat) (row, i) => do
+      let (bindings, start) := st
+      if i != start then return st
+      match row with
+      | [23,0,span,key,width] =>
+        guard (span > 0 && i+1+span < input.length)
+        let definition ← bindRange bindings (i+1) span
+        guard (DAG.MultiRoot.single definition).valid
+        return (((key,width),definition) :: bindings, i+1+span)
+      | _ => return st) ([], 0)
   if bindings.isEmpty && wrappers.isEmpty then return ← nodes.mapM id
   bindRange bindings start (input.length - start)
 
@@ -462,6 +468,9 @@ private def emitExpr : Expr → Option Code
   | .call .boolOr a b => do return 20 :: (← emitExpr a) ++ (← emitExpr b)
   | .call .boolAnd a b => do return 21 :: (← emitExpr a) ++ (← emitExpr b)
   | .call .boolNot a _ => do return 22 :: (← emitExpr a)
+  | .call (.coalesce .number) (.call (.guardNum true) c t) (.call (.guardNum false) c' f) => do
+    guard (c == c')
+    return 23 :: (← emitExpr c) ++ (← emitExpr t) ++ (← emitExpr f)
   | .call (.slice start len) a _ => do return [24,start,len] ++ (← emitExpr a)
   | .lit (.scalar (.text s)) =>
     let bytes := s.toUTF8.data.toList
@@ -647,15 +656,23 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
   let projects := fun (name : String) => pushable.any fun record => record[1]? == name.toNat?
   let graph := bindColumns graph sources projects
   let (stats, storage) ← statistics scans metadata
-  let o : Optimizer := Optimizer.standard stats
+  let o : Optimizer := {
+    stats
+    registry := (Catalog.standard stats).filter fun r =>
+      r.family != "graph" && r.family != "recursion" && r.family != "storage" &&
+      (r.family != "stream" || r.id == "stream.join-state-prune") &&
+      r.id != "order.genetic" && r.id != "order.greedy" && r.id != "order.graph-simplify" &&
+      r.id != "order.inner-comm"
+  }
   let disabled := if countProductSupported then disabled else "agg.factor-product" :: disabled
   -- No native dependent-apply operator. Keep the executable semi join
   -- instead of requesting the inverse transformation to lateral APPLY.
   -- The native executor consumes operator trees. Never alias physical
   -- operators across consumers or reuse intermediate query results.
-  let disabled := ["subq.in-to-exists","materialize.share","materialize.equiv-share"] ++ disabled
+  let disabled := ["subq.in-to-exists","materialize.share","materialize.equiv-share",
+    "factor.equijoin-count-rollup"] ++ disabled
   let q : OptimizationRequest := {
-    plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 32,
+    plan := ⟨graph,[0]⟩, sources, disabled, strategy := .bounded 4,
     streamAggregates := false }
   let r ← Optimizer.optimize o q
   let ⟨compact, hc⟩ ← r.plan.compactChecked.attach
@@ -666,19 +683,58 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
     match d with
     | .hashJoin _ => (compact.mapOffset pos).isSome
     | _ => false)
-  let prefixes := DAG.scanPrefixes compact.plan sources projects
-  let out ← code.val.zipIdx.mapM fun (c,i) => do
-    let original ← compact.retained[i]?
-    guard (compact.mapOffset original == some i)
-    let rows := min (2^63-1) (r.statsAt original).rows
-    let hash := r.policy.widthAt original
+  let compactPolicy : Physical.Policy := {
+    decisions := r.policy.decisions.filterMap fun (pos, d) =>
+      (compact.mapOffset pos).map (·, d)
+  }
+  let (orientedGraph, orientedPolicy) :=
+    Physical.orientInnerGraph stats compact.plan.graph compactPolicy
+  let orientedPlan : DAG.MultiRoot := ⟨orientedGraph, [0]⟩
+  let orientedCode ← orientedGraph.mapM (emit input)
+  let orientedStats := DAG.tabulate (DAG.Node.planStats stats) orientedGraph
+  let orientedWidths := DAG.tabulate DAG.rowWidthProperty.derive orientedGraph
+  let prefixes := DAG.scanPrefixes orientedPlan sources projects
+  let scanFilts := Physical.scanFilters orientedPlan
+  let calcFilts := Physical.calcScanFilters orientedPlan
+  let emitScanFilter := fun (sf : Physical.ScanFilterSpec) => do
+    match sf.op, sf.val with
+    | .eq, some v => do return [sf.col, 0] ++ (← emitExpr (.lit v))
+    | .lt, some v => do return [sf.col, 1] ++ (← emitExpr (.lit v))
+    | .le, some v => do return [sf.col, 2] ++ (← emitExpr (.lit v))
+    | .gt, some v => do return [sf.col, 3] ++ (← emitExpr (.lit v))
+    | .ge, some v => do return [sf.col, 4] ++ (← emitExpr (.lit v))
+    | .isNull, _ => some [sf.col, 5]
+    | .isNotNull, _ => some [sf.col, 6]
+    | _, none => none
+  let out ← orientedCode.zipIdx.mapM fun (c,i) => do
+    let rows := min (2^63-1) (DAG.read orientedStats i).rows
+    let hash := orientedPolicy.widthAt i
     if let [0,id] := c then
       let width := (prefixes.find? (·.2.1 == i)).map (·.2.2)
       return [0,rows,0,0,id,width.getD 0]
     if let some (_,width) := prefixes.lookup i then
       let 1 :: child :: _ := c | none
       return [0,rows,0,12,child,width]
-    if let some (.aggregate g child) := compact.plan.graph[i]? then
+    if let some (.filter _ child) := orientedGraph[i]? then
+      if let some sfAssign := scanFilts.find? (·.filterOffset == i) then
+        if !sfAssign.pushed.isEmpty then
+          if let some encodedSpecs := sfAssign.pushed.mapM emitScanFilter then
+            let residualCode ←
+              if sfAssign.residual == .const true then some [] else emitPred sfAssign.residual
+            return [0, rows, 0, 13, child, sfAssign.pushed.length] ++
+              encodedSpecs.flatten ++ residualCode
+    if let some (.calc _ es child) := orientedGraph[i]? then
+      if let some (sfAssign, _) := calcFilts.find? (·.1.filterOffset == i) then
+        if !sfAssign.pushed.isEmpty then
+          if let some encodedSpecs := sfAssign.pushed.mapM emitScanFilter then
+            if let some encodedExprs := es.mapM emitExpr then
+              let hasRes := if sfAssign.residual == .const true then 0 else 1
+              let residualCode ←
+                if hasRes == 0 then some [] else emitPred sfAssign.residual
+              return [0, rows, 0, 14, child, sfAssign.pushed.length] ++
+                encodedSpecs.flatten ++ [hasRes] ++ residualCode ++
+                [es.length] ++ encodedExprs.flatten
+    if let some (.aggregate g child) := orientedGraph[i]? then
       let eligible := decimals.filterMap fun record => do
         let 91 :: id :: indices := record | none
         let raw ← input[id]?
@@ -689,24 +745,43 @@ private def optimizeWith (disabled : List String) (wire : List Code) : Option (L
         guard (scaleSupported && call == {fn := call.fn})
         let idx := i+1+child
         let scan := (prefixes.lookup idx).map Prod.fst |>.getD idx
-        let .scan name ← compact.plan.graph[scan]? | none
+        let .scan name ← orientedGraph[scan]? | none
         let id ← name.toNat?
         guard (integers.any fun r => r[1]? == some id && (r.drop 2).contains col)
         guard (Native.safeScale (storage.columns name col) k)
         return (j,g.calls.length)
       let shared := Native.sharedTotals g.calls eligible.flatten ++ scales
       return [0, rows, shared.length] ++ shared.flatMap (fun (a,b) => [a,b]) ++ c
-    if let some (.join kind pred l r) := compact.plan.graph[i]? then
+    if let some (.join kind pred l r) := orientedGraph[i]? then
       let op := Native.joinOperator hash kind pred
-      let body ← match hash with
-        | some width => do
-          let spec := Physical.extractEquiSpec width pred
-          let keys ← emit input (.join kind spec.keysPred l r)
-          let residual ← if spec.residual == .const true then some [] else emitPred spec.residual
-          pure (keys ++ residual)
-        | none => some c
-      let 3 :: left :: right :: args := body | none
-      return [hash.map Nat.succ |>.getD 0, rows, 0, 3, left, right, op.code] ++ args
+      let rightSemiAnti :=
+        hash.isSome && Physical.planRightBuildSemiAnti stats orientedGraph orientedPolicy i
+      if rightSemiAnti then
+        let lw ← DAG.read orientedWidths (i + 1 + l)
+        let rw ← DAG.read orientedWidths (i + 1 + r)
+        let swappedPred := Physical.swapJoinPred lw rw pred
+        let spec := Physical.extractEquiSpec rw swappedPred
+        let rkindCode := match kind with | .semi => 9 | .anti => 10 | _ => 3
+        let keysCode ← emitPred spec.keysPred
+        let residual ← if spec.residual == .const true then some [] else emitPred spec.residual
+        let targets := Physical.planDynamicJoinFiltersRight orientedGraph orientedPolicy i
+        let dynCode := targets.length :: targets.flatMap fun t => [t.condIdx, t.scanNode, t.scanCol]
+        return [rw + 1, rows, 0, 3, r, l, op.code] ++ dynCode ++ [rkindCode] ++ keysCode ++ residual
+      else
+        let body ← match hash with
+          | some width => do
+            let spec := Physical.extractEquiSpec width pred
+            let keys ← emit input (.join kind spec.keysPred l r)
+            let residual ← if spec.residual == .const true then some [] else emitPred spec.residual
+            pure (keys ++ residual)
+          | none => some c
+        let 3 :: left :: right :: args := body | none
+        let dynCode :=
+          if hash.isSome then
+            let targets := Physical.planDynamicJoinFilters orientedGraph orientedPolicy i
+            targets.length :: targets.flatMap fun t => [t.condIdx, t.scanNode, t.scanCol]
+          else []
+        return [hash.map Nat.succ |>.getD 0, rows, 0, 3, left, right, op.code] ++ dynCode ++ args
     guard hash.isNone
     return [0, rows, 0] ++ c
   let schedule := o.registry.schedule q.disabled

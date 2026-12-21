@@ -1,5 +1,6 @@
 import SummonDB.Optimizer.Request.Requirements
 import SummonDB.DAG.Equivalence.Outputs
+import SummonDB.Semantics.Typing.Conformance
 import SummonDB.Physical.Policy
 import SummonDB.Physical.Access.Capabilities
 
@@ -20,12 +21,12 @@ def Strategy.width : Strategy → Option Nat
   | .bounded w => some w
   | _ => none
 
-/-- Caller-owned cache entry. Equivalence holds for every database, including all
-    values supplied by a runtime parameter relation. -/
-structure PreparedPlan where
+/-- Caller-owned cache entry. Equivalence holds for every database conforming to `sources`,
+    including all values supplied by a runtime parameter relation. -/
+structure PreparedPlan (sources : Schemas) where
   input : DAG.MultiRoot
   output : DAG.MultiRoot
-  sound : DAG.Refines (fun _ => True) .bag output input
+  sound : DAG.Refines (fun db => db.Conforms sources) .bag output input
   binding : Option Cell
   disabled : List String
   rules : List String
@@ -41,7 +42,7 @@ structure OptimizationRequest where
   streamAggregates : Bool := true
   /-- Number of eligible positions in the finite physical search space. -/
   physicalDepth : Option Nat := none
-  cache : List PreparedPlan := []
+  cache : List (PreparedPlan sources) := []
   requirements : Requirements := {}
 
 end SummonDB

@@ -1,4 +1,7 @@
+import SummonDB.Rules.Aggregate.GlobalRollup
+import SummonDB.Rules.Aggregate.KeyElim
 import SummonDB.Rules.Aggregate.FactorProduct
+import SummonDB.Rules.Aggregate.SemiPush
 import SummonDB.Rules.Aggregate.TopKey
 import SummonDB.Rules.Aggregate.Domain
 import SummonDB.Rules.Aggregate.Keys
@@ -9,6 +12,7 @@ import SummonDB.Rules.Aggregate.Filter
 import SummonDB.Rewrite.Registry.Core
 import SummonDB.Rules.Aggregate.Reduce
 import SummonDB.Rules.Aggregate.Simplify
+import SummonDB.Rules.Aggregate.Deduplicate
 
 namespace SummonDB.DAG
 
@@ -77,6 +81,17 @@ def aggregateCandidateRules : List Rule :=
       fun | .aggregate ⟨[_,.call _ _ _],none,_⟩ _ => true | _ => false⟩ lateDimension ]
 
 def aggregateFamily : List Rule :=
-  aggregateRules ++ aggregateCandidateRules ++ [factorProductRule]
+  aggregateRules ++ aggregateCandidateRules ++
+    [ factorProductRule
+    , aggSemiPushRule
+    , aggUniqueKeyElimRule
+    , .ofExpansion ⟨"agg.nonnull-count-star", "aggregate", cleanupPhases, 24,
+        fun | .aggregate spec _ => spec.calls.any fun c =>
+              !c.distinct && (match c.fn with | .countExpr (.col _) => true | _ => false)
+            | _ => false⟩
+        nonNullCountToStarRule
+    , .ofExpansion ⟨"agg.global-from-grouped", "aggregate", [.explore], 31,
+        fun | .aggregate g _ => g.keys.isEmpty && g.sets.isNone | _ => false⟩
+        globalFromGroupedRule ]
 
 end SummonDB.DAG

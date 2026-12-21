@@ -1,3 +1,5 @@
+import Mathlib.Algebra.BigOperators.Group.List.Basic
+import Mathlib.Algebra.Order.Ring.Rat
 import SummonDB.Semantics.Aggregates
 
 namespace SummonDB

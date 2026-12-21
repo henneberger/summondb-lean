@@ -55,16 +55,18 @@ theorem materialized_eq_eval {s : State} (hs : Sound r.plan s) :
     r.materialized s = r.plan.eval s.db :=
   roots_exact hs
 
-theorem materialized_correct {s : State} (hs : Sound r.plan s) :
+theorem materialized_correct {s : State} (hs : Sound r.plan s)
+    (hdb : s.db.Conforms q.sources) :
     List.Forall₂ BagEq (r.materialized s) (q.plan.eval s.db) := by
   rw [r.materialized_eq_eval hs, ← r.execute_eq_eval s.db]
-  exact r.execute_correct s.db
+  exact r.execute_correct hdb
 
 theorem maintain_correct {s : State} {d : DBDelta} (hs : Sound r.plan s)
-    (hd : DBSnapshot.Applicable d s.input) :
+    (hd : DBSnapshot.Applicable d s.input)
+    (hdb : (applyDB s.db d).Conforms q.sources) :
     Sound r.plan (r.maintain s d) ∧
     List.Forall₂ BagEq (r.materialized (r.maintain s d)) (q.plan.eval (applyDB s.db d)) :=
-  ⟨step_sound hs hd, r.materialized_correct (step_sound hs hd)⟩
+  ⟨step_sound hs hd, r.materialized_correct (step_sound hs hd) hdb⟩
 
 theorem initialize_preserves_order (db : DB) :
     r.materialized (r.initStream db) = r.execute db :=
@@ -108,7 +110,8 @@ theorem restore_correct {saved next : Saved} {bs : List DBSP.Batch}
     (ok : r.restore saved bs = some next) :
     next.plan = r.plan ∧ next.cut = replay r.plan saved.cut (bs.map (restrictBatch r.plan)) ∧
     r.materialized next.cut.state = r.plan.eval next.cut.state.db ∧
-    List.Forall₂ BagEq (r.materialized next.cut.state) (q.plan.eval next.cut.state.db) ∧
+    (next.cut.state.db.Conforms q.sources →
+      List.Forall₂ BagEq (r.materialized next.cut.state) (q.plan.eval next.cut.state.db)) ∧
     next.version.extendsHistory saved.version := by
   unfold restore at ok
   split at ok <;> try contradiction
@@ -119,7 +122,7 @@ theorem restore_correct {saved next : Saved} {bs : List DBSP.Batch}
   have hs : Sound r.plan saved.cut.state := h ▸ saved.sound
   obtain ⟨hc, heq⟩ := checkedReplay_sound hs he
   cases ok
-  refine ⟨rfl, heq, r.materialized_eq_eval hc, r.materialized_correct hc, ?_⟩
+  refine ⟨rfl, heq, r.materialized_eq_eval hc, fun hdb => r.materialized_correct hc hdb, ?_⟩
   unfold Saved.version
   rw [h]
   exact checkedReplay_frontier he

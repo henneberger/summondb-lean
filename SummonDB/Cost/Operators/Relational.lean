@@ -41,8 +41,11 @@ def Node.work (s : Stats) (w : Weights) (rows : Nat → Nat) (out : Nat) : Node 
   | .join _ p i j | .correlate _ p _ i j => Cost.probeWork w p (rows i) (rows j)
   | .aggregate spec i =>
     let sets := spec.sets.elim 1 List.length
+    let hashTableWork :=
+      if spec.keys.isEmpty then 0
+      else sets * rows i * w.scalar + out * w.emitRow
     sets * (rows i * (spec.keys.map Expr.work).sum +
-      (spec.calls.map (aggWork · (rows i))).sum) * w.scalar + out * w.emitRow
+      (spec.calls.map (aggWork · (rows i))).sum) * w.scalar + hashTableWork + out * w.emitRow
   | .sort keys _ _ i | .sortExchange _ keys i =>
     Cost.sortWork (rows i) keys.length * w.scalar + out * w.emitRow
   | .asofJoin spec i j => Cost.sortWork (rows j) 1 * w.scalar +

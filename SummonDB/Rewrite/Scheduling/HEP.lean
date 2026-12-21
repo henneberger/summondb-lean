@@ -415,7 +415,7 @@ theorem Registry.saturateReport_reason_fixedPoint_iff (rs : List Rule) (a : Alte
 
 /-- Every single HEP rule step preserves all root bags, root count, and schemas. -/
 theorem Rule.follow_headD_preserves_roots (r : Rule) (a : Alternative p) :
-    Refines (fun _ => True) .bag ((r.follow a).headD a).output.dag a.output.dag ∧
+    Refines (fun db => db.Conforms s) .bag ((r.follow a).headD a).output.dag a.output.dag ∧
     ((r.follow a).headD a).output.dag.roots.length = a.output.dag.roots.length ∧
     ((r.follow a).headD a).output.schemas = a.output.schemas := by
   let b := (r.follow a).headD a
@@ -425,7 +425,7 @@ theorem Rule.follow_headD_preserves_roots (r : Rule) (a : Alternative p) :
 
 /-- Every full HEP round preserves all root bags, root count, and schemas. -/
 theorem Registry.round_preserves_roots (rs : List Rule) (a : Alternative p) :
-    Refines (fun _ => True) .bag (round rs a).output.dag a.output.dag ∧
+    Refines (fun db => db.Conforms s) .bag (round rs a).output.dag a.output.dag ∧
     (round rs a).output.dag.roots.length = a.output.dag.roots.length ∧
     (round rs a).output.schemas = a.output.schemas := by
   let b := round rs a
@@ -435,7 +435,7 @@ theorem Registry.round_preserves_roots (rs : List Rule) (a : Alternative p) :
 
 /-- Fuelled HEP saturation preserves all root bags, root count, and schemas. -/
 theorem Registry.saturate_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
-    Refines (fun _ => True) .bag (saturate rs a fuel).output.dag a.output.dag ∧
+    Refines (fun db => db.Conforms s) .bag (saturate rs a fuel).output.dag a.output.dag ∧
     (saturate rs a fuel).output.dag.roots.length = a.output.dag.roots.length ∧
     (saturate rs a fuel).output.schemas = a.output.schemas := by
   let b := saturate rs a fuel
@@ -445,7 +445,7 @@ theorem Registry.saturate_preserves_roots (rs : List Rule) (a : Alternative p) (
 
 /-- Reported HEP saturation preserves all root bags, root count, and schemas. -/
 theorem Registry.saturateReport_preserves_roots (rs : List Rule) (a : Alternative p) (fuel : Nat) :
-    Refines (fun _ => True) .bag (saturateReport rs a fuel).result.output.dag a.output.dag ∧
+    Refines (fun db => db.Conforms s) .bag (saturateReport rs a fuel).result.output.dag a.output.dag ∧
     (saturateReport rs a fuel).result.output.dag.roots.length = a.output.dag.roots.length ∧
     (saturateReport rs a fuel).result.output.schemas = a.output.schemas := by
   rw [saturateReport_result_eq_saturate]

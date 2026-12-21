@@ -7,6 +7,6 @@ import SummonDB.Rules.Projection.Literals
 namespace SummonDB.DAG
 
 def projectionFamily : List Rule :=
-  [commonExpressionRule, placementRule, Generated.rule, PruneTopicRule, LiteralsTopicRule, PushExprTopicRule]
+  [commonExpressionRule, subexprCseRule, placementRule, Generated.rule, PruneTopicRule, LiteralsTopicRule, PushExprTopicRule]
 
 end SummonDB.DAG

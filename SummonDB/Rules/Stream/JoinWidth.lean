@@ -267,7 +267,28 @@ private def pruneFiltered (sources : Schemas) (g : Graph) (k : JoinKind)
         ⟨[.join k p (i+2) 0, .filter q 0, .project (prefixCols n) t],0⟩
       else keep
     | _, _ => keep
+  | .calc q es t =>
+    let n := max (predWidthBound p) (predWidthBound q)
+    match prior g t, read (tabulate (Node.schema sources) g) t with
+    | .scan _, some schema =>
+      if es == prefixCols es.length && 0 < n && n < schema.length && n ≤ es.length then
+        ⟨[.join k p (i+2) 0, .filter q 0, .project (prefixCols n) t],0⟩
+      else keep
+    | _, _ => keep
   | _ => keep
+
+private theorem joinRows_semi_anti_map_prefix (k : JoinKind) (hk : k = .semi ∨ k = .anti)
+    (p : Pred) (m : Nat) (l r : Table) (hp : predWidthBound p ≤ m) :
+    joinRows k p l (r.map (project (prefixCols m))) = joinRows k p l r := by
+  have e : ∀ a,
+      (r.map (project (prefixCols m))).filter (fun b => test p (a ++ b)) =
+      (r.filter (fun b => test p (a ++ b))).map (project (prefixCols m)) := fun a => by
+    rw [List.filter_map]
+    congr 1
+    apply List.filter_congr
+    intro b _
+    exact test_append_prefixCols a b m p (predColsBelow_of_widthBound_le _ _ (by omega))
+  rcases hk with rfl|rfl <;> simp only [joinRows, limitRows, e, isEmpty_map]
 
 def filteredJoinWidth (sources : Schemas) : Expansion where
   apply g node := match node with
@@ -287,6 +308,18 @@ def filteredJoinWidth (sources : Schemas) : Expansion where
           · split
             · simp only [Node.exec]
               rw [← prior_exec db g j, h]
+              exact filteredRight k hk p q _ _ _ (le_max_left ..) (le_max_right ..)
+            · rfl
+          · rfl
+        · next q es t h =>
+          split
+          · split
+            · next hcond =>
+              simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+              rcases hcond with ⟨⟨⟨hes, _⟩, _⟩, hne⟩
+              simp only [Node.exec]
+              rw [← prior_exec db g j, h, Node.exec, hes]
+              rw [joinRows_semi_anti_map_prefix k hk p es.length _ _ (Nat.le_trans (le_max_left ..) hne)]
               exact filteredRight k hk p q _ _ _ (le_max_left ..) (le_max_right ..)
             · rfl
           · rfl

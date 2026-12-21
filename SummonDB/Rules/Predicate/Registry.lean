@@ -10,6 +10,7 @@ import SummonDB.Rules.Expression.Simplify
 import SummonDB.Rules.Predicate.PushDown
 import SummonDB.Rules.Predicate.Reorder
 import SummonDB.Rules.Predicate.Trivial
+import SummonDB.Rules.Predicate.OrFactor
 import SummonDB.Rules.Projection.Compose
 
 namespace SummonDB.DAG
@@ -51,6 +52,8 @@ def predicateFamily : List Rule :=
     explorationRules ++
     scalarWave08Rules ++
     membershipRules ++
-    [sealValuesRule]
+    [sealValuesRule,
+     .ofExpansion ⟨"pred.or-factor", "predicate", [.normalize], 15,
+       fun | .filter .. | .join .inner .. => true | _ => false⟩ orFactorExpansion]
 
 end SummonDB.DAG

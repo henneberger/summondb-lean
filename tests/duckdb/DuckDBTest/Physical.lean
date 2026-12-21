@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.Ring.Rat
 import SummonDB.IR.Relational.Node
 import SummonDB.Statistics.Distributions
 import DuckDBTest.Operators

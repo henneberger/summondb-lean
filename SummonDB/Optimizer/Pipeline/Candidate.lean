@@ -79,7 +79,7 @@ def physicalDepth (q : OptimizationRequest) : Nat :=
 
 /-- Recheck structural identity, schema and current physical eligibility before
     installing a cached policy. No hash or statistics equality is assumed. -/
-private def restore (x : Candidate o q input) (entry : PreparedPlan) :
+private def restore (x : Candidate o q input) (entry : PreparedPlan q.sources) :
     Option (Candidate o q input) := do
   guard (entry.disabled == q.disabled && entry.rules == o.registry.rules.map (·.id))
   if h : entry.input = input.dag then

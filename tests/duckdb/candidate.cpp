@@ -55,6 +55,8 @@
 #include "duckdb/execution/operator/join/physical_cross_product.hpp"
 #include "duckdb/execution/operator/order/physical_order.hpp"
 #include "duckdb/execution/operator/order/physical_top_n.hpp"
+#include "duckdb/execution/operator/join/join_filter_pushdown.hpp"
+#include "duckdb/planner/table_filter_set.hpp"
 #include "duckdb/planner/filter/expression_filter.hpp"
 #include "duckdb/execution/operator/scan/physical_empty_result.hpp"
 #include "duckdb/function/function_binder.hpp"
@@ -820,68 +822,11 @@ struct Lower {
     Import &input;
     vector<bool> used;
 
-    static void flattenAnd(Expr e, vector<Expr> &out) {
-        if (e->GetExpressionClass() == C::BOUND_CONJUNCTION &&
-            e->GetExpressionType() == E::CONJUNCTION_AND) {
-            auto &children = e->Cast<BoundConjunctionExpression>().GetChildrenMutable();
-            for (auto &c : children)
-                flattenAnd(std::move(c), out);
-        } else {
-            out.push_back(std::move(e));
-        }
-    }
-
-    static bool tryUnwrapFilterCol(const Expression &e, idx_t &col_idx, LogicalType &col_type) {
-        if (e.GetExpressionClass() == C::BOUND_REF) {
-            auto &r = e.Cast<BoundReferenceExpression>();
-            col_idx = r.Index();
-            col_type = r.GetReturnType();
-            return true;
-        }
-        if (BoundCastExpression::IsCast(e)) {
-            auto &inner = BoundCastExpression::Child(e.Cast<BoundFunctionExpression>());
-            if (inner.GetExpressionClass() != C::BOUND_REF) return false;
-            auto &r = inner.Cast<BoundReferenceExpression>();
-            auto src = r.GetReturnType();
-            auto dst = e.GetReturnType();
-            bool lossless =
-                (src.id() == LogicalTypeId::DECIMAL && dst.id() == LogicalTypeId::DECIMAL &&
-                 DecimalType::GetScale(src) == DecimalType::GetScale(dst) &&
-                 DecimalType::GetWidth(dst) >= DecimalType::GetWidth(src)) ||
-                (src.id() == LogicalTypeId::INTEGER &&
-                 (dst.id() == LogicalTypeId::BIGINT || dst.id() == LogicalTypeId::HUGEINT)) ||
-                src == dst;
-            if (!lossless) return false;
-            col_idx = r.Index();
-            col_type = src;
-            return true;
-        }
-        return false;
-    }
-
-    static bool tryUnwrapFilterConst(const Expression &e, Value &out) {
-        if (e.GetExpressionClass() == C::BOUND_CONSTANT) {
-            out = e.Cast<BoundConstantExpression>().GetValue();
-            return !out.IsNull();
-        }
-        if (BoundCastExpression::IsCast(e)) {
-            auto &inner = BoundCastExpression::Child(e.Cast<BoundFunctionExpression>());
-            if (inner.GetExpressionClass() != C::BOUND_CONSTANT) return false;
-            auto val = inner.Cast<BoundConstantExpression>().GetValue();
-            if (val.IsNull()) return false;
-            auto casted = val.DefaultTryCastAs(e.GetReturnType());
-            if (!casted.has_value() || casted->IsNull()) return false;
-            out = std::move(*casted);
-            return true;
-        }
-        return false;
-    }
-
-    static void attachColumnFilter(PhysicalTableScan &scan, idx_t col_idx, unique_ptr<Expression> expr) {
+    static void attachScanFilterExpr(PhysicalTableScan &scan, idx_t col_idx, unique_ptr<Expression> expr) {
         if (!scan.table_filters) scan.table_filters = make_uniq<TableFilterSet>();
         auto idx = ProjectionIndex(col_idx);
         if (auto existing = scan.table_filters->TryGetFilterByColumnIndexMutable(idx)) {
-            auto &ef = ExpressionFilter::GetExpressionFilter(*existing, "scan filter pushdown");
+            auto &ef = ExpressionFilter::GetExpressionFilter(*existing, "lean scan filter");
             ef.expr = make_uniq<BoundConjunctionExpression>(E::CONJUNCTION_AND, std::move(ef.expr),
                                                             std::move(expr));
         } else {
@@ -889,77 +834,93 @@ struct Lower {
         }
     }
 
-    static bool tryPushTableFilter(PhysicalTableScan &scan, const Expression &pred) {
-        bool negated = false;
-        const Expression *cur = &pred;
-        while (cur->GetExpressionType() == E::OPERATOR_NOT) {
-            auto &children = cur->Cast<BoundOperatorExpression>().GetChildren();
-            if (children.size() != 1) return false;
-            negated = !negated;
-            cur = children[0].get();
+    struct DynTarget {
+        idx_t cond_idx;
+        idx_t scan_node;
+        idx_t scan_col;
+    };
+
+    unique_ptr<JoinFilterPushdownInfo> buildDynamicFilters(JoinType join_type,
+                                                           const vector<JoinCondition> &conditions,
+                                                           const vector<DynTarget> &targets,
+                                                           const vector<PhysicalOperator *> &built) {
+        if (targets.empty() || !JoinFilterPushdownUtil::JoinTypeIsSupported(join_type)) return nullptr;
+        auto info = make_uniq<JoinFilterPushdownInfo>();
+        info->build_side_has_filter = true;
+        auto &catalog = Catalog::GetSystemCatalog(ctx);
+        auto &min_entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
+            ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, "min"));
+        auto &max_entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
+            ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, "max"));
+        FunctionBinder binder(ctx);
+        unordered_map<PhysicalTableScan *, idx_t> scan_map;
+        unordered_map<idx_t, idx_t> cond_to_filter;
+        for (auto &t : targets) {
+            if (t.cond_idx >= conditions.size() || t.scan_node >= built.size() || !built[t.scan_node])
+                continue;
+            if (built[t.scan_node]->type != PhysicalOperatorType::TABLE_SCAN) continue;
+            auto &scan = built[t.scan_node]->Cast<PhysicalTableScan>();
+            if (!scan.function.filter_pushdown || !scan.projection_ids.empty()) continue;
+            if (t.scan_col >= scan.GetTypes().size()) continue;
+            auto &cond = conditions[t.cond_idx];
+            if (!cond.IsComparison() || cond.GetComparisonType() != E::COMPARE_EQUAL) continue;
+            auto col_type = scan.GetTypes()[t.scan_col];
+            if (!col_type.IsIntegral() && col_type.id() != LogicalTypeId::DATE &&
+                col_type.id() != LogicalTypeId::DECIMAL && col_type.id() != LogicalTypeId::VARCHAR)
+                continue;
+            if (col_type != cond.GetRHS().GetReturnType()) continue;
+            idx_t filter_idx;
+            auto cit = cond_to_filter.find(t.cond_idx);
+            if (cit == cond_to_filter.end()) {
+                filter_idx = info->join_condition.size();
+                info->join_condition.push_back(t.cond_idx);
+                vector<Expr> min_args, max_args;
+                min_args.push_back(make_uniq<BoundReferenceExpression>(col_type, filter_idx));
+                max_args.push_back(make_uniq<BoundReferenceExpression>(col_type, filter_idx));
+                auto min_fn = min_entry.functions.GetFunctionByArguments(ctx, {col_type});
+                auto max_fn = max_entry.functions.GetFunctionByArguments(ctx, {col_type});
+                info->min_max_aggregates.push_back(binder.BindAggregateFunction(min_fn, std::move(min_args)));
+                info->min_max_aggregates.push_back(binder.BindAggregateFunction(max_fn, std::move(max_args)));
+                cond_to_filter[t.cond_idx] = filter_idx;
+            } else {
+                filter_idx = cit->second;
+            }
+            auto sit = scan_map.find(&scan);
+            idx_t probe_idx;
+            if (sit == scan_map.end()) {
+                if (!scan.dynamic_filters) scan.dynamic_filters = make_shared_ptr<DynamicTableFilterSet>();
+                JoinFilterPushdownFilter pf;
+                pf.dynamic_filters = scan.dynamic_filters;
+                pf.estimated_scan_cardinality = scan.estimated_cardinality;
+                probe_idx = info->probe_info.size();
+                info->probe_info.push_back(std::move(pf));
+                scan_map[&scan] = probe_idx;
+            } else {
+                probe_idx = sit->second;
+            }
+            JoinFilterPushdownColumn col_info;
+            col_info.join_filter_idx = filter_idx;
+            col_info.probe_column_index = ColumnBinding(TableIndex(0), ProjectionIndex(t.scan_col));
+            col_info.storage_type = col_type;
+            info->probe_info[probe_idx].columns.push_back(std::move(col_info));
         }
-        if (cur->GetExpressionType() == E::OPERATOR_IS_NULL ||
-            cur->GetExpressionType() == E::OPERATOR_IS_NOT_NULL) {
-            auto &children = cur->Cast<BoundOperatorExpression>().GetChildren();
-            if (children.size() != 1) return false;
-            idx_t col_idx = 0;
-            LogicalType col_type;
-            if (!tryUnwrapFilterCol(*children[0], col_idx, col_type)) return false;
-            if (col_idx >= scan.column_ids.size() || scan.column_ids[col_idx].IsVirtualColumn() ||
-                col_idx >= scan.GetTypes().size() || scan.GetTypes()[col_idx] != col_type)
-                return false;
-            bool is_null = (cur->GetExpressionType() == E::OPERATOR_IS_NULL) != negated;
-            auto expr = ExpressionFilter::CreateNullCheckExpression(
-                make_uniq<BoundReferenceExpression>(col_type, 0),
-                is_null ? E::OPERATOR_IS_NULL : E::OPERATOR_IS_NOT_NULL);
-            attachColumnFilter(scan, col_idx, std::move(expr));
-            return true;
-        }
-        if (!BoundComparisonExpression::IsComparison(*cur)) return false;
-        auto cmp = cur->GetExpressionType();
-        if (negated) cmp = NegateComparisonExpression(cmp);
-        auto &fn = cur->Cast<BoundFunctionExpression>();
-        auto &lhs = BoundComparisonExpression::Left(fn);
-        auto &rhs = BoundComparisonExpression::Right(fn);
-        idx_t col_idx = 0;
-        LogicalType col_type;
-        Value val;
-        if (tryUnwrapFilterCol(lhs, col_idx, col_type) && tryUnwrapFilterConst(rhs, val)) {
-            // column on left
-        } else if (tryUnwrapFilterConst(lhs, val) && tryUnwrapFilterCol(rhs, col_idx, col_type)) {
-            cmp = FlipComparisonExpression(cmp);
-        } else {
-            return false;
-        }
-        switch (cmp) {
-        case E::COMPARE_EQUAL:
-        case E::COMPARE_LESSTHAN:
-        case E::COMPARE_LESSTHANOREQUALTO:
-        case E::COMPARE_GREATERTHAN:
-        case E::COMPARE_GREATERTHANOREQUALTO:
-            break;
-        default:
-            return false;
-        }
-        if (col_idx >= scan.column_ids.size() || scan.column_ids[col_idx].IsVirtualColumn() ||
-            col_idx >= scan.GetTypes().size() || scan.GetTypes()[col_idx] != col_type)
-            return false;
-        if (val.type() != col_type) {
-            auto narrowed = val.DefaultTryCastAs(col_type);
-            if (!narrowed.has_value() || narrowed->IsNull()) return false;
-            auto roundtrip = narrowed->DefaultTryCastAs(val.type());
-            if (!roundtrip.has_value() || *roundtrip != val) return false;
-            val = std::move(*narrowed);
-        }
-        auto filter = ExpressionFilter::CreateComparisonFilter(cmp, std::move(val));
-        attachColumnFilter(scan, col_idx, std::move(filter->expr));
-        return true;
+        return info->join_condition.empty() ? nullptr : std::move(info);
     }
 
-    PhysicalOperator &join(Reader &in, PhysicalOperator &l, PhysicalOperator &r, idx_t hash, idx_t rows) {
+    PhysicalOperator &join(Reader &in, PhysicalOperator &l, PhysicalOperator &r, idx_t hash, idx_t rows,
+                           const vector<PhysicalOperator *> &built) {
         auto selected = PhysicalOperatorType(in.next());
         if ((selected == PhysicalOperatorType::HASH_JOIN) != (hash != 0))
             throw Unsupported{"inconsistent hash policy"};
+        vector<DynTarget> dyn_targets;
+        if (hash != 0) {
+            auto n_dyn = in.next();
+            dyn_targets.reserve(n_dyn);
+            for (idx_t d = 0; d < n_dyn; ++d) {
+                auto cidx = in.next(), snode = in.next(), scol = in.next();
+                dyn_targets.push_back({cidx, snode, scol});
+            }
+        }
         auto kind = JoinType(in.next());
         auto &lt = l.GetTypes();
         auto &rt = r.GetTypes();
@@ -968,9 +929,13 @@ struct Lower {
         if ((kind == JoinType::LEFT || kind == JoinType::OUTER) && in.next() != rt.size())
             throw Unsupported{"right width"};
         LogicalComparisonJoin op(kind);
-        op.types = lt;
-        if (kind != JoinType::SEMI && kind != JoinType::ANTI)
-            op.types.insert(op.types.end(), rt.begin(), rt.end());
+        if (kind == JoinType::RIGHT_SEMI || kind == JoinType::RIGHT_ANTI) {
+            op.types = rt;
+        } else {
+            op.types = lt;
+            if (kind != JoinType::SEMI && kind != JoinType::ANTI)
+                op.types.insert(op.types.end(), rt.begin(), rt.end());
+        }
         if (selected == PhysicalOperatorType::CROSS_PRODUCT) {
             if (kind != JoinType::INNER || in.next() != 1) throw Unsupported{"cross product condition"};
             if (l.type == PhysicalOperatorType::UNGROUPED_AGGREGATE &&
@@ -993,41 +958,10 @@ struct Lower {
                 both.insert(both.end(), rt.begin(), rt.end());
                 op.conditions.emplace_back(in.condition(both));
             }
-            // DuckDB's PhysicalHashJoin builds on the RIGHT child. Flip INNER joins
-            // when the left child is estimated smaller to minimize build-side memory/time.
-            if (kind == JoinType::INNER && l.estimated_cardinality < r.estimated_cardinality) {
-                const idx_t lw = lt.size(), rw = rt.size();
-                for (auto &cond : op.conditions) {
-                    if (cond.IsComparison()) {
-                        cond.Swap();
-                    } else {
-                        ExpressionIterator::VisitExpressionClassMutable(
-                            cond.JoinExpressionReference(), C::BOUND_REF, [&](Expr &e) {
-                                auto &idx = e->Cast<BoundReferenceExpression>().IndexMutable();
-                                if (idx < lw)
-                                    idx += rw;
-                                else
-                                    idx -= lw;
-                            });
-                    }
-                }
-                auto orig_types = op.types;
-                LogicalComparisonJoin flipped(kind);
-                flipped.types = rt;
-                flipped.types.insert(flipped.types.end(), lt.begin(), lt.end());
-                auto &hj =
-                    planner.Make<PhysicalHashJoin>(flipped, r, l, std::move(op.conditions), kind, rows);
-                vector<Expr> restore;
-                restore.reserve(lw + rw);
-                for (idx_t c = 0; c < lw; ++c)
-                    restore.push_back(ref(flipped.types, rw + c));
-                for (idx_t c = 0; c < rw; ++c)
-                    restore.push_back(ref(flipped.types, c));
-                auto &proj = planner.Make<PhysicalProjection>(std::move(orig_types), std::move(restore), rows);
-                proj.children.push_back(hj);
-                return proj;
-            }
-            return planner.Make<PhysicalHashJoin>(op, l, r, std::move(op.conditions), kind, rows);
+            auto pushdown = buildDynamicFilters(kind, op.conditions, dyn_targets, built);
+            return planner.Make<PhysicalHashJoin>(op, l, r, std::move(op.conditions), kind,
+                                                  vector<ProjectionIndex>{}, vector<ProjectionIndex>{},
+                                                  vector<LogicalType>{}, rows, std::move(pushdown));
         }
         if (selected != PhysicalOperatorType::NESTED_LOOP_JOIN) throw Unsupported{"join operator"};
         ++info.loops;
@@ -1263,33 +1197,97 @@ struct Lower {
                 auto &types = left.GetTypes();
                 auto plan = &left;
                 if (tag == 2 || tag == 7) {
-                    auto pred = in.condition(types);
-                    if (left.type == PhysicalOperatorType::TABLE_SCAN &&
-                        left.Cast<PhysicalTableScan>().function.filter_pushdown &&
-                        left.Cast<PhysicalTableScan>().projection_ids.empty()) {
-                        auto &scan = left.Cast<PhysicalTableScan>();
-                        vector<Expr> conjuncts, residual;
-                        flattenAnd(std::move(pred), conjuncts);
-                        bool pushed_any = false;
-                        for (auto &c : conjuncts) {
-                            if (tryPushTableFilter(scan, *c))
-                                pushed_any = true;
-                            else
-                                residual.push_back(std::move(c));
+                    vector<Expr> predicates;
+                    predicates.push_back(in.condition(types));
+                    plan = &planner.Make<PhysicalFilter>(types, std::move(predicates), rows);
+                    plan->children.push_back(left);
+                }
+                if (tag == 13 || tag == 14) {
+                    // Lean-planned scan-level filter pushdown (ScanFilter.lean).
+                    // tag 13 = Filter(Scan), tag 14 = Calc(Scan) = Filter + Project.
+                    if (left.type != PhysicalOperatorType::TABLE_SCAN)
+                        throw Unsupported{"lean scan filter target"};
+                    auto &scan = left.Cast<PhysicalTableScan>();
+                    auto n_pushed = in.next();
+                    vector<Expr> fallback_preds;
+                    for (idx_t k = 0; k < n_pushed; ++k) {
+                        auto col = in.next();
+                        auto op_code = in.next();
+                        auto col_type = types.at(col);
+                        bool can_push = scan.function.filter_pushdown && scan.projection_ids.empty() &&
+                                        col < scan.column_ids.size() && !scan.column_ids[col].IsVirtualColumn();
+                        if (op_code == 5 || op_code == 6) {
+                            auto nt = op_code == 5 ? E::OPERATOR_IS_NULL : E::OPERATOR_IS_NOT_NULL;
+                            if (can_push) {
+                                auto expr = ExpressionFilter::CreateNullCheckExpression(
+                                    make_uniq<BoundReferenceExpression>(col_type, 0), nt);
+                                attachScanFilterExpr(scan, col, std::move(expr));
+                            } else {
+                                auto op = make_uniq<BoundOperatorExpression>(nt, LogicalType::BOOLEAN);
+                                op->GetChildrenMutable().push_back(ref(types, col));
+                                fallback_preds.push_back(std::move(op));
+                            }
+                        } else {
+                            auto lit = in.value(types);
+                            auto cmp = op_code == 0   ? E::COMPARE_EQUAL
+                                       : op_code == 1 ? E::COMPARE_LESSTHAN
+                                       : op_code == 2 ? E::COMPARE_LESSTHANOREQUALTO
+                                       : op_code == 3 ? E::COMPARE_GREATERTHAN
+                                                      : E::COMPARE_GREATERTHANOREQUALTO;
+                            bool pushed = false;
+                            if (can_push && lit->GetExpressionClass() == C::BOUND_CONSTANT) {
+                                auto val = lit->Cast<BoundConstantExpression>().GetValue();
+                                if (!val.IsNull()) {
+                                    if (val.type() != col_type) {
+                                        auto narrowed = val.DefaultTryCastAs(col_type);
+                                        if (narrowed.has_value() && !narrowed->IsNull()) {
+                                            auto rt = narrowed->DefaultTryCastAs(val.type());
+                                            if (rt.has_value() && *rt == val) {
+                                                val = std::move(*narrowed);
+                                            }
+                                        }
+                                    }
+                                    if (val.type() == col_type) {
+                                        auto filter =
+                                            ExpressionFilter::CreateComparisonFilter(cmp, std::move(val));
+                                        attachScanFilterExpr(scan, col, std::move(filter->expr));
+                                        pushed = true;
+                                    }
+                                }
+                            }
+                            if (!pushed) {
+                                auto rhs = lit->GetReturnType() == col_type
+                                               ? std::move(lit)
+                                               : BoundCastExpression::AddCastToType(ctx, std::move(lit),
+                                                                                    col_type);
+                                fallback_preds.push_back(BoundComparisonExpression::Bind(
+                                    ctx, cmp, ref(types, col), std::move(rhs)));
+                            }
                         }
-                        if (pushed_any) scan.estimated_cardinality = rows;
-                        if (!residual.empty()) {
-                            plan = &planner.Make<PhysicalFilter>(types, std::move(residual), rows);
-                            plan->children.push_back(left);
-                        }
+                    }
+                    if (tag == 13) {
+                        if (in.pos != in.code.size()) fallback_preds.push_back(in.condition(types));
                     } else {
-                        vector<Expr> predicates;
-                        predicates.push_back(std::move(pred));
-                        plan = &planner.Make<PhysicalFilter>(types, std::move(predicates), rows);
+                        if (in.next()) fallback_preds.push_back(in.condition(types));
+                    }
+                    scan.estimated_cardinality = rows;
+                    if (!fallback_preds.empty()) {
+                        plan = &planner.Make<PhysicalFilter>(types, std::move(fallback_preds), rows);
                         plan->children.push_back(left);
                     }
-                }
-                if (tag == 12) {
+                    if (tag == 14) {
+                        vector<Expr> select;
+                        auto n_exprs = in.next();
+                        for (idx_t j = 0; j < n_exprs; ++j)
+                            select.push_back(in.value(types));
+                        Types result;
+                        for (auto &e : select)
+                            result.push_back(e->GetReturnType());
+                        auto &project = planner.Make<PhysicalProjection>(result, std::move(select), rows);
+                        project.children.push_back(*plan);
+                        plan = &project;
+                    }
+                } else if (tag == 12) {
                     // Lean fused this projection into the single-use table scan.
                     if (left.type != PhysicalOperatorType::TABLE_SCAN || in.next() != types.size())
                         throw Unsupported{"scan projection layout"};
@@ -1306,7 +1304,7 @@ struct Lower {
                     project.children.push_back(*plan);
                     plan = &project;
                 } else if (tag == 3) {
-                    plan = &join(in, left, child(), hash, rows);
+                    plan = &join(in, left, child(), hash, rows, built);
                 } else if (tag == 4) {
                     auto off = in.next(), fetch = in.next(), n = in.next();
                     if (n) {
@@ -1410,15 +1408,106 @@ struct Lower {
                             }
                         }
                     }
-                    if (!op) {
+                    if (!op && tag == 5) {
+                        // Synthesized aggregate (e.g., from rollup/factorization rules):
+                        // bind group keys and aggregate calls directly against DuckDB's catalog.
+                        in.pos = saved_pos;
+                        auto g_count = in.next();
+                        vector<Expr> syn_groups;
+                        Types out_types;
+                        for (idx_t j = 0; j < g_count; ++j) {
+                            auto ge = in.value(types);
+                            out_types.push_back(ge->GetReturnType());
+                            syn_groups.push_back(std::move(ge));
+                        }
+                        auto c_count = in.next();
+                        vector<Expr> syn_calls;
+                        auto &catalog = Catalog::GetSystemCatalog(ctx);
+                        FunctionBinder binder(ctx);
+                        for (idx_t j = 0; j < c_count; ++j) {
+                            bool is_dist = in.next() == 1;
+                            auto kind = in.next();
+                            Expr agg_expr;
+                            if (kind == 0) {
+                                agg_expr = binder.BindAggregateFunction(CountStarFun::GetFunction(), {}, nullptr,
+                                                                        is_dist ? AggregateType::DISTINCT
+                                                                                : AggregateType::NON_DISTINCT);
+                            } else {
+                                auto arg = in.value(types);
+                                auto atype = arg->GetReturnType();
+                                vector<Expr> args;
+                                args.push_back(std::move(arg));
+                                string fname;
+                                if (kind == 1)
+                                    fname = "count";
+                                else if (kind == 2)
+                                    fname = "sum";
+                                else if (kind == 3)
+                                    fname = "min";
+                                else if (kind == 4)
+                                    fname = "max";
+                                else if (kind == 5)
+                                    fname = "avg";
+                                else
+                                    throw Unsupported{"synthesized aggregate kind"};
+                                auto &entry = catalog.GetEntry<AggregateFunctionCatalogEntry>(
+                                    ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, Identifier(fname)));
+                                auto fn = entry.functions.GetFunctionByArguments(ctx, {atype});
+                                agg_expr = binder.BindAggregateFunction(fn, std::move(args), nullptr,
+                                                                        is_dist ? AggregateType::DISTINCT
+                                                                                : AggregateType::NON_DISTINCT);
+                            }
+                            auto filt = in.condition(types);
+                            if (!(filt->GetExpressionClass() == C::BOUND_CONSTANT &&
+                                  filt->Cast<BoundConstantExpression>().GetValue() == Value::BOOLEAN(true))) {
+                                agg_expr->Cast<BoundAggregateExpression>().GetFilterMutable() = std::move(filt);
+                            }
+                            out_types.push_back(agg_expr->GetReturnType());
+                            syn_calls.push_back(std::move(agg_expr));
+                        }
+                        if (in.pos != in.code.size()) throw Unsupported{"synthesized aggregate trailing bytes"};
+                        vector<Expr> pre_args;
+                        Types pre_types;
+                        auto extract_arg = [&](Expr &e) {
+                            if (!e) return;
+                            auto t = e->GetReturnType();
+                            pre_types.push_back(t);
+                            pre_args.push_back(std::move(e));
+                            e = ref(pre_types, pre_args.size() - 1);
+                        };
+                        for (auto &ge : syn_groups)
+                            extract_arg(ge);
+                        for (auto &ce : syn_calls) {
+                            auto &call = ce->Cast<BoundAggregateExpression>();
+                            for (auto &arg : call.GetChildrenMutable())
+                                extract_arg(arg);
+                            extract_arg(call.GetFilterMutable());
+                        }
+                        PhysicalOperator *agg_in = plan;
+                        if (!pre_args.empty()) {
+                            agg_in = &planner.Make<PhysicalProjection>(pre_types, std::move(pre_args),
+                                                                       left.estimated_cardinality);
+                            agg_in->children.push_back(*plan);
+                        }
+                        auto &agg_op = syn_groups.empty()
+                                           ? planner.Make<PhysicalUngroupedAggregate>(
+                                                 out_types, std::move(syn_calls), rows,
+                                                 TupleDataValidityType::CAN_HAVE_NULL_VALUES)
+                                           : planner.Make<PhysicalHashAggregate>(ctx, out_types,
+                                                                                 std::move(syn_calls),
+                                                                                 std::move(syn_groups), rows);
+                        agg_op.children.push_back(*agg_in);
+                        plan = &agg_op;
+                    } else if (!op) {
                         string msg = "aggregate binding";
                         for (auto &t : types)
                             msg += " " + t.ToString();
                         throw Unsupported{msg};
+                    } else {
+                        in.pos = in.code.size();
+                        plan = &aggregate(*op, *plan, rows, shared,
+                                          has_override_groups ? &override_groups : nullptr);
                     }
-                    in.pos = in.code.size();
-                    plan = &aggregate(*op, *plan, rows, shared,
-                                      has_override_groups ? &override_groups : nullptr);
                 } else if (tag == 6) {
                     auto &right = child();
                     auto all = in.next(), kind = in.next();
@@ -1517,10 +1606,35 @@ void installHook(DuckDB &db) {
     PlannerExtension::Register(db.instance->config, std::move(ext));
 }
 
+static void dumpPlanTree(std::ostream &out, const PhysicalOperator &op, int indent = 0) {
+    for (int i = 0; i < indent; ++i)
+        out << "  ";
+    out << "- " << op.GetName() << " (est=" << op.estimated_cardinality << ")";
+    auto params = op.ParamsToString();
+    vector<string> parts;
+    for (auto &kv : params) {
+        if (kv.first == "Estimated Cardinality" || kv.first == "__estimated_cardinality__") continue;
+        string val = kv.second;
+        for (char &ch : val)
+            if (ch == '\n') ch = ' ';
+        if (!val.empty()) parts.push_back(kv.first + "=" + val);
+    }
+    if (!parts.empty()) {
+        out << " | ";
+        for (size_t i = 0; i < parts.size(); ++i) {
+            if (i) out << " ; ";
+            out << parts[i];
+        }
+    }
+    out << "\n";
+    for (auto &ch : op.children)
+        dumpPlanTree(out, ch.get(), indent + 1);
+}
+
 unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &info) {
     auto start = Clock::now();
     if (!info.path.empty()) {
-        for (auto suffix : {".bound", ".input", ".stats", ".selected", ".physical"})
+        for (auto suffix : {".bound", ".input", ".stats", ".selected", ".physical", ".tree"})
             std::ofstream(info.path + suffix);
     }
     auto statements = con.ExtractStatements(sql);
@@ -1590,7 +1704,11 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
             arena.SetRoot(restoreTypes(ctx, arena, root, data.types));
             if (info.executed != info.selected || !info.selected) throw Unsupported{"incomplete lowering"};
             info.lowering = micros(start);
-            if (!info.path.empty()) std::ofstream(info.path + ".physical") << arena.Root().ToString();
+            if (!info.path.empty()) {
+                std::ofstream(info.path + ".physical") << arena.Root().ToString();
+                std::ofstream tree_out(info.path + ".tree");
+                dumpPlanTree(tree_out, arena.Root());
+            }
             start = Clock::now();
             result = execute(ctx, data);
             info.execution = micros(start);

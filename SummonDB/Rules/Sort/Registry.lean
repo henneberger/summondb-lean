@@ -48,6 +48,10 @@ def sortCandidateRules : List Rule :=
       fun | .sort _ (_+1) (some _) _ => true | _ => false⟩ localSortWiden
   , .ofExpansion ⟨"sort.interesting-orders-fsm", "sort", [.explore], 29,
       fun | .sort (_ :: _) .. => true | _ => false⟩ interestingOrder
+  , .ofExpansion ⟨"sort.limit-proj-push", "sort", cleanupPhases, 29,
+      fun | .sort [] _ (some _) _ => true | _ => false⟩ limitThroughProjectRule
+  , .ofExpansion ⟨"sort.topn-left-join-push", "sort", [.explore], 27,
+      fun | .sort (_ :: _) 0 (some _) _ => true | _ => false⟩ topNLeftJoinPushRule
   , .ofExpansion ⟨"sort.split-span-union", "sort", [.explore], 29,
       fun | .sort (_ :: _) 0 none _ => true | _ => false⟩ Spans.splitSpanUnion ]
 

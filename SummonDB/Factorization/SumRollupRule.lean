@@ -1891,7 +1891,8 @@ private def alreadyPreAggregated (g : DAG.Graph) (b fk' : Nat) (pR : Pred) : Boo
 def equijoinSumRollup (g : DAG.Graph) (spec : Grouping) (i : Nat) : DAG.Replacement :=
   let keep := DAG.Replacement.keep (.aggregate spec i)
   if spec.sets.isNone && !spec.calls.isEmpty &&
-      spec.calls.all (fun c => !c.distinct && c.filter == .const true) then
+      spec.calls.all (fun c => !c.distinct && c.filter == .const true) &&
+      spec.calls.all (fun c => match c.fn with | .sum _ | .avg _ => true | _ => false) then
     match unwrapJoinInput g i with
     | some (proj?, filtPred, jp, a, b) =>
       match DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) a with
@@ -1937,7 +1938,7 @@ def equijoinSumRollupExpansion : DAG.Expansion where
       · next hguard =>
         simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.not_eq_true',
           List.all_eq_true, beq_iff_eq] at hguard
-        rcases hguard with ⟨⟨hsets, _⟩, hcallsBasic⟩
+        rcases hguard with ⟨⟨⟨hsets, _⟩, hcallsBasic⟩, _⟩
         cases hu : unwrapJoinInput g i with
         | none => rfl
         | some uw =>
@@ -1997,18 +1998,19 @@ def equijoinSumRollupExpansion : DAG.Expansion where
     | _ => rfl
 
 /-- Conservative syntactic pre-filter matching `.aggregate` nodes eligible for
-`factor.equijoin-sum-rollup`. -/
+`factor.equijoin-sum-rollup` (`SUM` / `AVG` only so SQL output types are preserved
+without widening `COUNT` from `BIGINT` to `HUGEINT`). -/
 def equijoinSumRollupAccepts : DAG.Node → Bool
   | .aggregate spec _ =>
     spec.sets.isNone && !spec.calls.isEmpty &&
       spec.calls.all fun c =>
         !c.distinct && c.filter == .const true &&
           match c.fn with
-          | .count | .countExpr _ | .sum _ | .avg _ => true
-          | .min _ | .max _ => false
+          | .sum _ | .avg _ => true
+          | .count | .countExpr _ | .min _ | .max _ => false
   | _ => false
 
-/-- Verified `DAG.Rule` for `SUM` / `AVG` / `COUNT` pre-aggregation rollup below an inner equijoin. -/
+/-- Verified `DAG.Rule` for SQL-type-safe `SUM` / `AVG` pre-aggregation rollup below an inner equijoin. -/
 def equijoinSumRollupRule : DAG.Rule :=
   .ofExpansion
     ⟨"factor.equijoin-sum-rollup", "aggregate", [.explore], 31, equijoinSumRollupAccepts⟩

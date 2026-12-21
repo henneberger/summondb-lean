@@ -36,10 +36,78 @@ private def StatsProvider.ndv (sp : StatsProvider) (s : Stats) (input : PlanStat
     (i : Nat) (includeNull : Bool) : Option Nat := do
   if let some v := input.bindings.lookup i then
     return if includeNull || v != .null then min 1 input.rows else 0
-  let (name,c) ← input.origin i
-  let n ← (s.columns name c).distinct
-  let nulls := (sp.profiles name).any fun t => (t.columns c).nullCount > 0
-  return min input.rows (n + if includeNull && nulls then 1 else 0)
+  let originNdv : Option Nat := do
+    let (name,c) ← input.origin i
+    let n ← (s.columns name c).distinct
+    let nulls := (sp.profiles name).any fun t => (t.columns c).nullCount > 0
+    return n + if includeNull && nulls then 1 else 0
+  match input.colNdvs.lookup i, originNdv with
+  | some cNdv, some oNdv => return min input.rows (min cNdv oNdv)
+  | some cNdv, none => return min input.rows cNdv
+  | none, some oNdv => return min input.rows oNdv
+  | none, none => none
+
+/-- Estimate the number of distinct values for a grouping/projected expression.
+    For `.call .year e _`, uses date-range bounds `(upper - lower) / 365 + 1` when
+    available, or at most `10` when unknown, capped by `input.rows`. -/
+def StatsProvider.exprNdv (sp : StatsProvider) (s : Stats) (input : PlanStats)
+    (e : Expr) (includeNull : Bool := true) : Option Nat :=
+  match e with
+  | .lit _ => some (min 1 input.rows)
+  | .col i => sp.ndv s input i includeNull
+  | .abs x => sp.exprNdv s input x includeNull
+  | .add a b | .mul a b =>
+    match a, b with
+    | .lit _, b => sp.exprNdv s input b includeNull
+    | a, .lit _ => sp.exprNdv s input a includeNull
+    | a, b => do
+      let na ← sp.exprNdv s input a includeNull
+      let nb ← sp.exprNdv s input b includeNull
+      return min input.rows (na * nb)
+  | .call .year arg _ =>
+    if input.rows == 0 then some 0
+    else
+      let rangeBound : Option Nat :=
+        match arg with
+        | .lit _ => some 1
+        | .col i =>
+          if (input.bindings.lookup i).isSome then some 1
+          else
+            (input.origin i).bind fun (name, c) =>
+              let cs := s.columns name c
+              match cs.lower, cs.upper with
+              | some lo, some hi =>
+                if hi < lo then some 1
+                else
+                  let diff := hi - lo
+                  let days := diff.num.toNat / diff.den
+                  some (days / 365 + 1)
+              | _, _ => none
+        | _ => none
+      let bound := rangeBound.getD 10
+      let bound := match sp.exprNdv s input arg includeNull with
+        | some d => min d bound
+        | none => bound
+      some (min input.rows bound)
+  | .call .isTrue _ _ | .call .equals _ _ | .call .like _ _
+  | .call .startsWith _ _ | .call .inArray _ _
+  | .call .boolOr _ _ | .call .boolAnd _ _ | .call .boolNot _ _ =>
+    some (min input.rows (if includeNull then 3 else 2))
+  | .call (.parameter _ _) _ _ => some (min 1 input.rows)
+  | .call (.cast _) a _ | .call (.affine ..) a _ | .call (.slice ..) a _
+  | .call .charLength a _ | .call (.dateBucket _) a _
+  | .call (.mapChars _) a _ | .call (.field ..) a _ =>
+    sp.exprNdv s input a includeNull
+  | .call .subtract a b | .call .divide a b | .call (.decimalAdd _) a b =>
+    match a, b with
+    | .lit _, b => sp.exprNdv s input b includeNull
+    | a, .lit _ => sp.exprNdv s input a includeNull
+    | a, b => do
+      let na ← sp.exprNdv s input a includeNull
+      let nb ← sp.exprNdv s input b includeNull
+      return min input.rows (na * nb)
+  | .call .. => none
+termination_by sizeOf e
 
 def StatsProvider.groupRows (sp : StatsProvider) (s : Stats) (input : PlanStats)
     (spec : Grouping) : Nat :=
@@ -47,11 +115,51 @@ def StatsProvider.groupRows (sp : StatsProvider) (s : Stats) (input : PlanStats)
     if ks.isEmpty then 1 else
     let keys := (ks.filterMap (spec.keys[·]?)).eraseDups
     let cols := keys.filterMap fun | .col i => some i | _ => none
-    let computed := keys.any fun | .lit _ | .col _ => false | _ => true
-    if computed then input.rows else
-    let counts := cols.map fun i => (sp.ndv s input i true).getD input.rows
-    let cd := if cols.length > 1 && input.bindings.isEmpty then sp.freshComposite input cols else none
+    let allCols := keys.all fun | .lit _ | .col _ => true | _ => false
+    let counts := keys.map fun e => (sp.exprNdv s input e true).getD input.rows
+    let cd := if allCols && cols.length > 1 && input.bindings.isEmpty then
+      sp.freshComposite input cols else none
     min input.rows (groupByInterval input.rows cd counts).estimate).sum
+
+/-- Upper bound for equi-semi-join output cardinality. Never exceeds `lRows`,
+    and scales `lRows` by `min 1 (rRows / max 1 leftKeyNdv)` when `rRows` is small. -/
+def semiUpperBound (lRows rRows leftKeyNdv : Nat) : Nat :=
+  if lRows == 0 || rRows == 0 then 0
+  else
+    let ndvL := max 1 leftKeyNdv
+    let scaled := if rRows < ndvL then max 1 ((lRows * rRows) / ndvL) else lRows
+    let multBound :=
+      if rRows < lRows then rRows * max 1 (lRows / ndvL) else lRows
+    min lRows (min scaled multBound)
+
+theorem semiUpperBound_le (lRows rRows leftKeyNdv : Nat) :
+    semiUpperBound lRows rRows leftKeyNdv ≤ lRows := by
+  unfold semiUpperBound
+  split
+  · exact Nat.zero_le _
+  · exact Nat.min_le_left _ _
+
+/-- Anti-join floor: when both inputs are non-empty and coverage is not proven,
+    clamp to at least `max 1 (lRows / 4)` so cost estimation never collapses to `0`. -/
+def antiFloor (lRows rRows est : Nat) : Nat :=
+  if lRows > 0 && rRows > 0 then max (max 1 (lRows / 4)) est else est
+
+theorem antiFloor_pos {lRows rRows est : Nat} (hl : 0 < lRows) (hr : 0 < rRows) :
+    0 < antiFloor lRows rRows est := by
+  unfold antiFloor
+  have h : (lRows > 0 && rRows > 0) = true := by simp [hl, hr]
+  rw [h]
+  simp only [↓reduceIte]
+  omega
+
+theorem antiFloor_le {lRows rRows est : Nat} (hest : est ≤ lRows) :
+    antiFloor lRows rRows est ≤ lRows := by
+  unfold antiFloor
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    omega
+  · exact hest
 
 private def joinOutput (kind : JoinKind) (l r pairs hitL hitR : Nat) : Nat :=
   let nl := min l (min pairs hitL)
@@ -86,10 +194,24 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
   if let [(i,j)] := keys then
     if let some v := l.bindings.lookup i then
       let hits := sp.keyHits r j v
-      return joinOutput k l.rows r.rows (l.rows * hits) l.rows hits
+      let est := joinOutput k l.rows r.rows (l.rows * hits) l.rows hits
+      let provenCover :=
+        match r.bindings.lookup j with
+        | some bound => v == bound && v != .null && r.rows > 0
+        | none => false
+      return match k with
+        | .anti => if provenCover then est else antiFloor l.rows r.rows est
+        | _ => est
     if let some v := r.bindings.lookup j then
       let hits := sp.keyHits l i v
-      return joinOutput k l.rows r.rows (hits * r.rows) hits r.rows
+      let est := joinOutput k l.rows r.rows (hits * r.rows) hits r.rows
+      let provenCover :=
+        match l.bindings.lookup i with
+        | some bound => v == bound && v != .null && r.rows > 0
+        | none => false
+      return match k with
+        | .anti => if provenCover then est else antiFloor l.rows r.rows est
+        | _ => est
   if let some a := sp.keyStats l lc then
     if let some b := sp.keyStats r rc then
       let base := a.rowCount * b.rowCount
@@ -99,12 +221,32 @@ private def StatsProvider.keyRows (sp : StatsProvider) (s : Stats) (l r : PlanSt
             a.rowCount == l.rows && b.rowCount == r.rows then
           return joinOutput k l.rows r.rows n (freqSemiCount a.frequencies b.frequencies)
             (freqSemiCount b.frequencies a.frequencies)
-        return joinOutput k l.rows r.rows n n n
-  let left ← lc.mapM fun i => sp.ndv s l i false
-  let right ← rc.mapM fun i => sp.ndv s r i false
-  let denom := max (min l.rows left.prod) (min r.rows right.prod)
-  let n := pairs / denom
-  return joinOutput k l.rows r.rows n n n
+        let est := joinOutput k l.rows r.rows n n n
+        return match k with
+          | .semi => min est (semiUpperBound l.rows r.rows a.ndv)
+          | .anti => antiFloor l.rows r.rows est
+          | _ => est
+  let left? := lc.mapM fun i => sp.ndv s l i false
+  let right? := rc.mapM fun i => sp.ndv s r i false
+  match left?, right? with
+  | some left, some right =>
+    let leftNdv := left.prod
+    let denom := max (min l.rows leftNdv) (min r.rows right.prod)
+    let n := if denom == 0 then 0 else pairs / denom
+    let hitL := min n (semiUpperBound l.rows r.rows leftNdv)
+    let est := joinOutput k l.rows r.rows n hitL n
+    return match k with
+      | .semi => min est (semiUpperBound l.rows r.rows leftNdv)
+      | .anti => antiFloor l.rows r.rows est
+      | _ => est
+  | some left, none =>
+    match k with
+    | .semi => return semiUpperBound l.rows r.rows left.prod
+    | .anti =>
+      let hitL := semiUpperBound l.rows r.rows left.prod
+      return antiFloor l.rows r.rows (l.rows - min l.rows hitL)
+    | _ => none
+  | none, _ => none
 
 private def equiPair (width : Nat) (q : Pred) : Option (Nat × Nat) := do
   let .eq (.col a) (.col b) := q | none
@@ -127,7 +269,14 @@ def StatsProvider.joinRows? (sp : StatsProvider) (s : Stats) (l r : PlanStats)
   -- Scale matched rows separately from pair multiplicity. A duplicate-rich
   -- build input does not imply that every probe row has a match.
   let restrict := fun rows => (columnRows cols n rows).getD (s.kept n rows)
-  return joinOutput k l.rows r.rows (restrict pairs)
+  let est := joinOutput k l.rows r.rows (restrict pairs)
     (restrict (min pairs l.rows)) (restrict (min pairs r.rows))
+  return match k with
+    | .semi =>
+      match (keys.map Prod.fst).mapM (fun i => sp.ndv s l i false) with
+      | some left => min est (semiUpperBound l.rows r.rows left.prod)
+      | none => min est l.rows
+    | .anti => antiFloor l.rows r.rows est
+    | _ => est
 
 end SummonDB.Statistics
