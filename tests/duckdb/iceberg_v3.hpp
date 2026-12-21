@@ -47,28 +47,6 @@ static bool results_equal_iceberg(QueryResult &actual, QueryResult &expected) {
     return true;
 }
 
-static string dumpDuckDBPhysicalPlan(Connection &ref, const string &sql, const string &dump_path = "") {
-    auto stmts = ref.ExtractStatements(sql);
-    if (stmts.size() != 1) return "(plan unavailable)\n";
-    string tree;
-    ref.context->RunFunctionInTransaction([&] {
-        Planner planner(*ref.context);
-        planner.CreatePlan(std::move(stmts[0]));
-        Optimizer optimizer(*planner.binder, *ref.context);
-        auto logical = optimizer.Optimize(std::move(planner.plan));
-        PhysicalPlanGenerator phys(*ref.context);
-        auto physical = phys.Plan(std::move(logical));
-        std::ostringstream ss;
-        dumpPlanTree(ss, physical->Root());
-        tree = ss.str();
-    });
-    if (!dump_path.empty()) {
-        std::ofstream out(dump_path);
-        out << tree;
-    }
-    return tree;
-}
-
 static string readFileText(const string &p) {
     std::ifstream in(p);
     if (!in) return "(plan unavailable)\n";
@@ -79,7 +57,7 @@ static string readFileText(const string &p) {
 
 static string statusLabel(double speedup) {
     if (speedup >= 1.0) return "BEATS DUCKDB";
-    if (speedup >= 0.80) return "NEAR PARITY";
+    if (speedup >= 1.0 / 1.05) return "NEAR PARITY";
     return "SLOWER";
 }
 
@@ -165,9 +143,10 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
     };
 
     std::cout << "\n=== Iceberg v3 End-to-End Acceptance Tests ===" << std::endl;
-    // 1. Scan-free global COUNT(*) on lineitem (6,001,215 rows)
+    // The default fixture is SF1. Other scales supply the source count.
+    auto expected_lineitem = std::getenv("SUMMON_LINEITEM_ROWS");
     run_check("1. COUNT(*) lineitem", "SELECT count(*) FROM lineitem", "iceberg-count-lineitem", true,
-              6001215);
+              expected_lineitem ? std::stoll(expected_lineitem) : 6001215);
 
     // 2. Empty Iceberg v3 table (empty_orders)
     run_check("2a. COUNT(*) empty_orders", "SELECT count(*) FROM empty_orders", "iceberg-count-empty", true, 0);
@@ -232,7 +211,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         (void)st_off;
     }
 
-    // 7. TPC-H on Iceberg v3 (Q1, Q2, Q6, Q10, Q11, Q13, Q14, Q15)
+    // 7. TPC-H on Iceberg v3 (all 22 queries)
     std::cout << "\n=== TPC-H on Iceberg v3 (DuckDB vs SummonDB with Exact Evidence) ===" << std::endl;
     auto repeats = std::getenv("SUMMON_RUNS");
     int runs = repeats ? std::stoi(repeats) : 3;
@@ -240,11 +219,10 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
 
     auto queries = query(
         reference,
-        "SELECT query_nr, query FROM tpch_queries() WHERE query_nr IN (1, 2, 6, 10, 11, 13, 14, 15) ORDER BY 1");
+        "SELECT query_nr, query FROM tpch_queries() ORDER BY 1");
 
     std::cout << std::left << std::setw(6) << "Query"
               << std::right << std::setw(12) << "DuckDB(ms)"
-              << std::setw(12) << "Summon(ms)"
               << std::setw(12) << "Exec(ms)"
               << std::setw(10) << "Speedup"
               << std::setw(8) << "Scans"
@@ -262,26 +240,15 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         entry.label = "Query " + std::to_string(nr);
         string prefix = dir + "iceberg-q" + std::to_string(nr);
         try {
-            auto prepared = reference.Prepare(sql);
-            if (prepared->HasError())
-                throw std::runtime_error("Q" + std::to_string(nr) + ": " + prepared->GetError());
-
-            vector<idx_t> duck_times, summon_times, exec_times;
+            vector<idx_t> duck_times, exec_times;
             idx_t last_scans = 0, last_selected = 0;
             for (int run = 0; run <= runs; ++run) {
                 TestInfo state{rewrite, run ? "" : prefix};
                 unique_ptr<QueryResult> actual, expected;
-                idx_t baseline = 0, direct = 0;
+                idx_t baseline = 0;
                 auto oracle = [&] {
-                    auto start = Clock::now();
-                    expected = prepared->Execute();
-                    if (expected->HasError())
-                        throw std::runtime_error("Q" + std::to_string(nr) + " duckdb: " + expected->GetError());
-                    baseline = micros(start);
-                    if (run == 0) {
-                        entry.duckdb_tree =
-                            dumpDuckDBPhysicalPlan(reference, sql, prefix + ".duckdb.tree");
-                    }
+                    expected = executeReference(reference, sql, baseline,
+                                                run ? "" : prefix + ".duckdb.tree", run ? nullptr : &entry.duckdb_tree);
                 };
                 auto measure = [&] {
                     std::promise<void> done;
@@ -296,9 +263,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
                         con.context->ClearInterrupt();
                     };
                     try {
-                        auto start = Clock::now();
                         actual = candidate(con, sql, state);
-                        direct = micros(start);
                     } catch (...) {
                         finish();
                         throw;
@@ -319,23 +284,22 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
                 }
                 if (run > 0) {
                     duck_times.push_back(baseline);
-                    summon_times.push_back(direct);
                     exec_times.push_back(state.execution);
                     last_scans = state.scans;
                     last_selected = state.selected;
                 }
             }
             std::sort(duck_times.begin(), duck_times.end());
-            std::sort(summon_times.begin(), summon_times.end());
             std::sort(exec_times.begin(), exec_times.end());
-            double duck_ms = duck_times[duck_times.size() / 2] / 1000.0;
-            double summon_ms = summon_times[summon_times.size() / 2] / 1000.0;
-            double exec_ms = exec_times[exec_times.size() / 2] / 1000.0;
+            auto median_ms = [](const vector<idx_t> &sorted) {
+                return (double(sorted[(sorted.size() - 1) / 2]) + sorted[sorted.size() / 2]) / 2000.0;
+            };
+            double duck_ms = median_ms(duck_times);
+            double exec_ms = median_ms(exec_times);
             double speedup = exec_ms > 0 ? duck_ms / exec_ms : 0.0;
             std::cout << std::left << std::setw(6) << ("Q" + std::to_string(nr))
                       << std::right << std::fixed << std::setprecision(2)
                       << std::setw(12) << duck_ms
-                      << std::setw(12) << summon_ms
                       << std::setw(12) << exec_ms
                       << std::setw(9) << speedup << "x"
                       << std::setw(8) << last_scans
@@ -376,7 +340,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
            << "|---|---:|---:|---:|---:|---|\n";
         for (const auto &e : acceptance_entries) {
             double sp = e.summon_exec_ms > 0 ? e.duckdb_ms / e.summon_exec_ms : 0.0;
-            md << "| " << e.label << " | " << std::fixed << std::setprecision(3) << e.duckdb_ms
+            md << "| " << e.label << " | " << std::fixed << std::setprecision(4) << e.duckdb_ms
                << " | " << e.summon_exec_ms << " | " << std::setprecision(2) << sp << "x | "
                << e.scans << " | " << statusLabel(sp) << " |\n";
         }
@@ -400,7 +364,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
                << " | " << e.summon_exec_ms << " | " << sp << "x | " << statusLabel(sp) << " |\n";
         }
         double geomean = passed ? std::exp(log_sum / double(passed)) : 0.0;
-        md << "\n**Totals (" << passed << "/8 passed):** DuckDB = `" << std::fixed << std::setprecision(1)
+        md << "\n**Totals (" << passed << "/22 passed):** DuckDB = `" << std::fixed << std::setprecision(1)
            << tot_duck << " ms`, SummonDB Exec = `" << tot_summon << " ms` (geomean `"
            << std::setprecision(2) << geomean << "x`, `" << beats << "/" << passed << "` <= DuckDB).\n\n"
            << "---\n\n## Per-Query Physical Plans — End-to-End Acceptance Tests\n\n";
@@ -409,7 +373,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
             md << "### " << e.label << "\n\n";
             if (e.passed) {
                 double sp = e.summon_exec_ms > 0 ? e.duckdb_ms / e.summon_exec_ms : 0.0;
-                md << "- **Execution:** DuckDB `" << std::fixed << std::setprecision(3) << e.duckdb_ms
+                md << "- **Execution:** DuckDB `" << std::fixed << std::setprecision(4) << e.duckdb_ms
                    << " ms` vs. SummonDB `" << e.summon_exec_ms << " ms` (`" << std::setprecision(2)
                    << sp << "x`, scans=`" << e.scans << "`).\n\n";
             } else {
@@ -429,8 +393,8 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         std::cout << "Wrote physical plan comparison report to " << report_path << std::endl;
     }
 
-    std::cout << "\nIceberg v3 summary: all acceptance tests PASSED, " << passed << "/8 TPC-H queries PASSED."
+    std::cout << "\nIceberg v3 summary: all acceptance tests PASSED, " << passed << "/22 TPC-H queries PASSED."
               << std::endl;
-    if (passed < 7)
-        throw std::runtime_error(std::to_string(passed) + "/8 Iceberg v3 TPC-H queries passed");
+    if (passed != 22)
+        throw std::runtime_error(std::to_string(passed) + "/22 Iceberg v3 TPC-H queries passed");
 }

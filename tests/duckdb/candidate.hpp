@@ -20,6 +20,7 @@ inline idx_t micros(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
 }
 
+unique_ptr<QueryResult> execute(ClientContext &ctx, PreparedStatementData &data);
 void installHook(DuckDB &db);
 void dumpPlanTree(std::ostream &out, const PhysicalOperator &op, int indent = 0);
 unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &info);

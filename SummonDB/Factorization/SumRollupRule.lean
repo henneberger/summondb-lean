@@ -1,3 +1,6 @@
+import SummonDB.Rules.Join.SemiPullup
+import SummonDB.Rules.JoinOrder.Algebra
+import SummonDB.Rules.Predicate.Unshift
 import SummonDB.Factorization.Rollup
 import SummonDB.Metadata.Width
 import SummonDB.Rules.Aggregate.UnionPushdown
@@ -2016,5 +2019,371 @@ def equijoinSumRollupRule : DAG.Rule :=
     ⟨"factor.equijoin-sum-rollup", "aggregate", [.explore], 31, equijoinSumRollupAccepts⟩
     equijoinSumRollupExpansion
 
-end SummonDB.Factorization.SumRollupRule
+/-- Reassociate a dimension followed by two fact inputs before rolling up.
+    Keep the dimension first to preserve the original group order at LIMIT.
+    Partial sums still get combined after the join, including duplicate parents. -/
+private def chainRollup (g : DAG.Graph) (spec : Grouping) (i : Nat) : DAG.Replacement :=
+  let keep := DAG.Replacement.keep (.aggregate spec i)
+  match DAG.prior g i with
+  | .join .inner q ab c =>
+    match DAG.prior g ab with
+    | .join .inner p a b =>
+      let widths := DAG.tabulate DAG.rowWidthProperty.derive g
+      match DAG.read widths a, DAG.read widths b with
+      | some wa, some wb =>
+        match predUnshiftCols wa q with
+        | some q' =>
+          if predColsBelow (wa+wb) p && predShiftCols wa q' == q &&
+             (extractEquiKeys wb q').isSome then
+            let tail : DAG.Graph := [.join .inner p (a+1) 0, .join .inner q' b c]
+            let rep := equijoinSumRollup (tail ++ g) spec 0
+            if rep.nodes.length > 1 then ⟨rep.nodes ++ tail, rep.output⟩ else keep
+          else keep
+        | none => keep
+      | _, _ => keep
+    | _ => keep
+  | _ => keep
 
+private theorem assocChain (wa wb : Nat) (p q : Pred) (A B C : Table)
+    (ha : ∀ a ∈ A, a.length = wa) (hb : ∀ b ∈ B, b.length = wb)
+    (hp : predColsBelow (wa+wb) p) :
+    joinRows .inner p A (joinRows .inner q B C) =
+    joinRows .inner (predShiftCols wa q) (joinRows .inner p A B) C := by
+  have h := DAG.joinRows_inner_assoc_push_bc wa wb p q (.const true) A B C ha hb hp
+  have he (s : Pred) (l r : Table) :
+      joinRows .inner (.and s (.const true)) l r = joinRows .inner s l r :=
+    joinRows_inner_pred_congr (by intro x; rw [test_and]; exact Bool.and_true _) _ _
+  rw [he, he] at h
+  exact h.symm
+
+private theorem chainRollup_sound (db : DB) (g : DAG.Graph) (spec : Grouping) (i : Nat) :
+    (chainRollup g spec i).result db g = spec.run (DAG.read (DAG.tables db g) i) := by
+  unfold chainRollup
+  have hi := (DAG.prior_exec db g i).symm
+  cases hj : DAG.prior g i with
+  | join k q ab c =>
+    cases k with
+    | inner =>
+      rw [hj] at hi
+      dsimp only
+      have hab := (DAG.prior_exec db g ab).symm
+      cases hj' : DAG.prior g ab with
+      | join k' p a b =>
+        cases k' with
+        | inner =>
+          rw [hj'] at hab
+          dsimp only
+          cases ha : DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) a with
+          | none => rfl
+          | some wa =>
+            cases hb : DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) b with
+            | none => rfl
+            | some wb =>
+              dsimp only
+              cases hq : predUnshiftCols wa q with
+              | none => rfl
+              | some q' =>
+                dsimp only
+                split
+                · next h =>
+                  simp only [Bool.and_eq_true,beq_iff_eq] at h
+                  split
+                  · let tail : DAG.Graph := [.join .inner p (a+1) 0, .join .inner q' b c]
+                    have hs := equijoinSumRollupExpansion.sound db (tail ++ g) (.aggregate spec 0)
+                    change (equijoinSumRollup (tail ++ g) spec 0).result db (tail ++ g) =
+                      spec.run (DAG.read (DAG.tables db (tail ++ g)) 0) at hs
+                    simp only [DAG.Replacement.result, List.append_assoc]
+                    rw [← DAG.Replacement.result, hs, hi, DAG.Node.exec, hab]
+                    simp only [tail, List.cons_append, List.nil_append, DAG.tables_cons, DAG.read_cons,
+                      DAG.Node.exec]
+                    rw [← h.1.2]
+                    exact congrArg spec.run (assocChain wa wb p q' _ _ _
+                      (DAG.rowWidthProperty.correct db trivial g a wa ha)
+                      (DAG.rowWidthProperty.correct db trivial g b wb hb) h.1.1)
+                  · rfl
+                · rfl
+        | _ => rfl
+      | _ => rfl
+    | _ => rfl
+  | _ => rfl
+
+open DAG
+
+private def projectInput : DAG.Node → Option (List Expr × Nat)
+  | .project es i | .calc (.const true) es i => some (es,i)
+  | _ => none
+
+private theorem projectInput_sound (n : DAG.Node) (get : Nat → Table) {es : List Expr} {i : Nat}
+    (h : projectInput n = some (es,i)) : n.exec db get = (get i).map (project es) := by
+  unfold projectInput at h
+  split at h <;> try simp only [Option.some.injEq, Prod.mk.injEq] at h
+  · obtain ⟨rfl,rfl⟩ := h
+    rfl
+  · obtain ⟨rfl,rfl⟩ := h
+    simp only [DAG.Node.exec, List.filter_eq_self.mpr (show ∀ r ∈ get _, test (.const true) r = true from fun _ _ => rfl)]
+  · contradiction
+
+/-- Inline the measure projection into the aggregate only when the resulting
+    join can be rolled up. On a miss keep the original projection intact. -/
+private def projectedRollup (roll : DAG.Graph → Grouping → Nat → DAG.Replacement)
+    (sound : ∀ db g spec i, (roll g spec i).result db g =
+      spec.run (DAG.read (DAG.tables db g) i)) : DAG.Expansion where
+  apply g n := match n with
+    | .aggregate spec i =>
+      match projectInput (DAG.prior g i) with
+      | some (es,j) =>
+        if equijoinSumRollupAccepts (.aggregate spec i) then
+          let r := roll g (substGrouping es spec) j
+          if r.nodes.length > 1 then r else .keep n
+        else .keep n
+      | none => roll g spec i
+    | _ => .keep n
+  sound := by
+    intro db g n
+    cases n with
+    | aggregate spec i =>
+      dsimp only
+      cases h : projectInput (DAG.prior g i) with
+      | none => exact sound db g spec i
+      | some args =>
+        obtain ⟨es,j⟩ := args
+        dsimp only
+        split
+        · next ha =>
+          split
+          · simp only [equijoinSumRollupAccepts, Bool.and_eq_true, Option.isNone_iff_eq_none,
+              List.all_eq_true, Bool.not_eq_true', beq_iff_eq] at ha
+            rw [sound, DAG.Node.exec, ← DAG.prior_exec db g i, projectInput_sound _ _ h]
+            exact (Grouping.run_map_project es spec ha.1.1
+              (fun c hc => (ha.2 c hc).1) _).symm
+          · rfl
+        · rfl
+    | _ => rfl
+
+def chainRollupExpansion := projectedRollup chainRollup chainRollup_sound
+
+def chainRollupRule : DAG.Rule :=
+  .ofExpansion ⟨"factor.chain-sum-rollup", "aggregate", [.explore], 31, equijoinSumRollupAccepts⟩
+    chainRollupExpansion
+
+private theorem appendKeys {xs ys us vs : Table}
+    (h : xs.eraseDups = ys.eraseDups) (k : us.eraseDups = vs.eraseDups) :
+    (xs ++ us).eraseDups = (ys ++ vs).eraseDups := by
+  rw [← eraseDups_append_eraseDups, h, k, eraseDups_append_eraseDups]
+
+private theorem repeatedKeys (xs ys : Table) (f : Row → Row) :
+    (xs.flatMap fun _ => ys.map f).eraseDups =
+    (ys.flatMap fun y => xs.map fun _ => f y).eraseDups := by
+  have left : (xs.flatMap fun _ => ys.map f).eraseDups =
+      if xs.isEmpty then [] else (ys.map f).eraseDups := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.flatMap_cons, ← eraseDups_append_eraseDups, ih]
+      cases xs with
+      | nil => simp [eraseDups_idem]
+      | cons =>
+        simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, eraseDups_append_eraseDups]
+        exact eraseDups_append_self _
+  rw [left]
+  simp only [map_const_eq_replicate]
+  rw [eraseDups_flatMap_replicate ys f (fun _ => xs.length)]
+  cases xs with
+  | nil =>
+    have h : (ys.flatMap fun _ => ([] : Table)) = [] := by
+      clear left
+      induction ys <;> simp_all
+    simp [h]
+    rfl
+  | cons =>
+    have h : (ys.flatMap fun y => [f y]) = ys.map f := by
+      clear left
+      induction ys <;> simp_all
+    simp [h]
+
+private def dimRestore (wa wb wc : Nat) : List Expr :=
+  identityExprs wa ++ (swapColsExprs wc wb).map (exprShiftCols wa)
+
+private theorem dimRestore_eval (a b c : Row) :
+    project (dimRestore a.length b.length c.length) ((a ++ c) ++ b) = (a ++ b) ++ c := by
+  rw [List.append_assoc, List.append_assoc]
+  unfold dimRestore project
+  rw [List.map_append,List.map_map]
+  congr 1
+  · refine Eq.trans ?_ (project_identityExprs a)
+    apply List.map_congr_left
+    intro e he
+    obtain ⟨i,hi,rfl⟩ := List.mem_map.mp he
+    exact expr_eval_append_left _ _ _ (decide_eq_true (List.mem_range.mp hi))
+  · refine Eq.trans ?_ (project_swapColsExprs b c)
+    exact List.map_congr_left fun e _ => expr_eval_shiftCols_append a (c ++ b) e
+
+private theorem rotateRows (p q : Pred) (A B C : Table) (wa wb wc : Nat)
+    (ha : ∀ a ∈ A, a.length = wa) (hb : ∀ b ∈ B, b.length = wb) (hc : ∀ c ∈ C, c.length = wc)
+    (key : Row → Row) (hkey : ∀ a ∈ A, ∀ b ∈ B, ∀ c ∈ C, key ((a ++ b) ++ c) = key ((a ++ List.replicate wb .null) ++ c)) :
+    let orig := joinRows .inner (predShiftAbove wa wb q) (joinRows .inner p A B) C
+    let rot := (joinRows .inner (predShiftAbove wa wc p) (joinRows .inner q A C) B).map
+      (project (dimRestore wa wb wc))
+    BagEq orig rot ∧ (orig.map key).eraseDups = (rot.map key).eraseDups := by
+  dsimp only
+  simp only [joinRows_inner_flatMap, List.flatMap_assoc, List.flatMap_map, List.map_flatMap,
+    List.map_map, Function.comp_def]
+  induction A with
+  | nil => simp [BagEq.refl]
+  | cons a A ih =>
+    have hlen := ha a (by simp)
+    have ih' := ih (fun x hx => ha x (by simp [hx])) (fun x hx => hkey x (by simp [hx]))
+    let bs := B.filter fun b => test p (a ++ b)
+    let cs := C.filter fun c => test q (a ++ c)
+    have h1 : (bs.flatMap fun b =>
+        (C.filter fun c => test (predShiftAbove wa wb q) ((a ++ b) ++ c)).map
+          (fun c => (a ++ b) ++ c)) =
+        bs.flatMap fun b => cs.map fun c => (a ++ b) ++ c := by
+      apply List.flatMap_congr
+      intro b h
+      rw [← hlen, ← hb b (List.mem_filter.mp h).1]
+      simp only [pred_test_shiftAbove, cs]
+    have h2 : (cs.flatMap fun c =>
+        (B.filter fun b => test (predShiftAbove wa wc p) ((a ++ c) ++ b)).map
+          (fun b => project (dimRestore wa wb wc) ((a ++ c) ++ b))) =
+        cs.flatMap fun c => bs.map fun b => (a ++ b) ++ c := by
+      apply List.flatMap_congr
+      intro c h
+      rw [← hlen, ← hc c (List.mem_filter.mp h).1]
+      simp only [pred_test_shiftAbove]
+      apply List.map_congr_left
+      intro b h'
+      rw [← hb b (List.mem_filter.mp h').1, dimRestore_eval]
+    simp only [List.flatMap_cons, List.map_append]
+    constructor
+    · rw [h1, h2]
+      exact List.Perm.append (flatMap_comm_perm (fun b c => (a ++ b) ++ c) bs cs).symm ih'.1
+    · apply appendKeys _ ih'.2
+      have hh1 := congrArg (List.map key) h1
+      have hh2 := congrArg (List.map key) h2
+      simp only [List.map_flatMap, List.map_map, Function.comp_def] at hh1 hh2
+      rw [hh1, hh2]
+      have hbc : ∀ b ∈ bs, ∀ c ∈ cs, key ((a ++ b) ++ c) = key ((a ++ List.replicate wb .null) ++ c) :=
+        fun b h c k => hkey a (by simp) b (List.mem_filter.mp h).1 c (List.mem_filter.mp k).1
+      refine Eq.trans ?_ ((repeatedKeys bs cs (fun c => key ((a ++ List.replicate wb .null) ++ c))).trans ?_)
+      · exact congrArg List.eraseDups (List.flatMap_congr fun b h => List.map_congr_left (hbc b h))
+      · exact congrArg List.eraseDups (List.flatMap_congr fun c k =>
+          List.map_congr_left fun b h => (hbc b h c k).symm)
+
+private theorem rotateGroup (spec : Grouping) (p q : Pred) (A B C : Table) (wa wb wc : Nat)
+    (ha : ∀ a ∈ A, a.length = wa) (hb : ∀ b ∈ B, b.length = wb) (hc : ∀ c ∈ C, c.length = wc)
+    (hk : spec.keys.all fun e => (exprUnshiftAbove wa wb e).isSome) :
+    spec.run (joinRows .inner (predShiftAbove wa wb q) (joinRows .inner p A B) C) =
+    spec.run ((joinRows .inner (predShiftAbove wa wc p) (joinRows .inner q A C) B).map
+      (project (dimRestore wa wb wc))) := by
+  unfold Grouping.run
+  dsimp only
+  apply List.flatMap_congr
+  intro indices _
+  let key : Row → Row := fun r => (project spec.keys r).zipIdx.map fun (x, i) =>
+    if indices.contains i then x else Cell.null
+  have hkey : ∀ a ∈ A, ∀ b ∈ B, ∀ c ∈ C,
+      key ((a ++ b) ++ c) = key ((a ++ List.replicate wb .null) ++ c) := by
+    intro a h b k c _
+    have he : project spec.keys ((a ++ b) ++ c) =
+        project spec.keys ((a ++ List.replicate wb .null) ++ c) := by
+      apply List.map_congr_left
+      intro e he
+      obtain ⟨e',he'⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hk e he)
+      rw [← exprShiftAbove_of_unshiftAbove wa wb he', ← ha a h, ← hb b k, expr_eval_shiftAbove]
+      simpa using (expr_eval_shiftAbove a (List.replicate b.length Cell.null) c e').symm
+    unfold key
+    rw [he]
+  obtain ⟨hperm,hkeys⟩ := rotateRows p q A B C wa wb wc ha hb hc key hkey
+  rw [hkeys]
+  apply List.map_congr_left
+  intro k _
+  congr 1
+  apply List.map_congr_left
+  intro call _
+  exact AggCall.run_bag_congr _ (BagEq.filter _ hperm)
+
+/-- Move a second dimension ahead of the fact input when all grouping keys
+    ignore the fact rows. The group order proof also covers duplicate dimensions. -/
+private def rotateRollup (g : DAG.Graph) (spec : Grouping) (i : Nat) : DAG.Replacement :=
+  let keep := DAG.Replacement.keep (.aggregate spec i)
+  match DAG.prior g i with
+  | .join .inner q ab c =>
+    match DAG.prior g ab with
+    | .join .inner p a b =>
+      let widths := DAG.tabulate DAG.rowWidthProperty.derive g
+      match DAG.read widths a, DAG.read widths b, DAG.read widths c with
+      | some wa, some wb, some wc =>
+        match predUnshiftAbove wa wb q with
+        | some q' =>
+          if spec.keys.all (fun e => (exprUnshiftAbove wa wb e).isSome) then
+            let tail : DAG.Graph := [.project (dimRestore wa wb wc) 0, .join .inner (predShiftAbove wa wc p) 0 (b+1), .join .inner q' a c]
+            let rep := equijoinSumRollup (tail ++ g) spec 0
+            if rep.nodes.length > 1 then ⟨rep.nodes ++ tail, rep.output⟩ else keep
+          else keep
+        | none => keep
+      | _, _, _ => keep
+    | _ => keep
+  | _ => keep
+
+private theorem rotateRollup_sound (db : DB) (g : DAG.Graph) (spec : Grouping) (i : Nat) :
+    (rotateRollup g spec i).result db g = spec.run (DAG.read (DAG.tables db g) i) := by
+  unfold rotateRollup
+  have hi := (DAG.prior_exec db g i).symm
+  cases hj : DAG.prior g i with
+  | join k q ab c =>
+    cases k with
+    | inner =>
+      rw [hj] at hi
+      dsimp only
+      have hab := (DAG.prior_exec db g ab).symm
+      cases hj' : DAG.prior g ab with
+      | join k' p a b =>
+        cases k' with
+        | inner =>
+          rw [hj'] at hab
+          dsimp only
+          cases ha : DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) a with
+          | none => rfl
+          | some wa =>
+            cases hb : DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) b with
+            | none => rfl
+            | some wb =>
+              cases hc : DAG.read (DAG.tabulate DAG.rowWidthProperty.derive g) c with
+              | none => rfl
+              | some wc =>
+                dsimp only
+                cases hq : predUnshiftAbove wa wb q with
+                | none => rfl
+                | some q' =>
+                  dsimp only
+                  split
+                  · next h =>
+                    split
+                    · let tail : DAG.Graph := [.project (dimRestore wa wb wc) 0, .join .inner (predShiftAbove wa wc p) 0 (b+1), .join .inner q' a c]
+                      have hs := equijoinSumRollupExpansion.sound db (tail ++ g) (.aggregate spec 0)
+                      change (equijoinSumRollup (tail ++ g) spec 0).result db (tail ++ g) =
+                        spec.run (DAG.read (DAG.tables db (tail ++ g)) 0) at hs
+                      simp only [DAG.Replacement.result, List.append_assoc]
+                      rw [← DAG.Replacement.result, hs, hi, DAG.Node.exec, hab]
+                      simp only [tail, List.cons_append, List.nil_append, DAG.tables_cons, DAG.read_cons,
+                        DAG.Node.exec]
+                      rw [← predShiftAbove_of_unshiftAbove wa wb hq]
+                      exact (rotateGroup spec p q' _ _ _ wa wb wc
+                        (DAG.rowWidthProperty.correct db trivial g a wa ha)
+                        (DAG.rowWidthProperty.correct db trivial g b wb hb)
+                        (DAG.rowWidthProperty.correct db trivial g c wc hc) h).symm
+                    · rfl
+                  · rfl
+        | _ => rfl
+      | _ => rfl
+    | _ => rfl
+  | _ => rfl
+
+def rotateRollupExpansion := projectedRollup rotateRollup rotateRollup_sound
+
+def rotateRollupRule : DAG.Rule :=
+  .ofExpansion ⟨"factor.rotate-sum-rollup", "aggregate", [.explore], 31, equijoinSumRollupAccepts⟩
+    rotateRollupExpansion
+
+end SummonDB.Factorization.SumRollupRule

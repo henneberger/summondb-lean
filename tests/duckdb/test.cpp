@@ -29,6 +29,50 @@ void configure(Connection &con, Connection &reference) {
     if (enabled(con) || !enabled(reference)) throw std::runtime_error("unexpected optimizer settings");
 }
 
+static string dumpDuckDBPhysicalPlan(Connection &ref, const string &sql, const string &dump_path = "",
+                                         idx_t *elapsed = nullptr, unique_ptr<QueryResult> *result = nullptr) {
+    auto stmts = ref.ExtractStatements(sql);
+    if (stmts.size() != 1) return "(plan unavailable)\n";
+    string tree;
+    ref.context->RunFunctionInTransaction([&] {
+        Planner planner(*ref.context);
+        planner.CreatePlan(std::move(stmts[0]));
+        Optimizer optimizer(*planner.binder, *ref.context);
+        auto logical = optimizer.Optimize(std::move(planner.plan));
+        PhysicalPlanGenerator phys(*ref.context);
+        PreparedStatementData data(StatementType::SELECT_STATEMENT);
+        data.names = planner.names;
+        data.types = planner.types;
+        data.physical_plan = phys.Plan(std::move(logical));
+        if (!dump_path.empty() || !result) {
+            std::ostringstream ss;
+            dumpPlanTree(ss, data.physical_plan->Root());
+            tree = ss.str();
+        }
+        if (result) {
+            auto start = Clock::now();
+            *result = execute(*ref.context, data);
+            *elapsed = micros(start);
+        }
+    });
+    if (!dump_path.empty()) {
+        std::ofstream out(dump_path);
+        out << tree;
+    }
+    return tree;
+}
+
+// The baseline and candidate share the physical executor and result sink.
+// Both construct a fresh plan before starting the execution timer.
+static unique_ptr<QueryResult> executeReference(Connection &ref, const string &sql, idx_t &elapsed,
+                                                 const string &path, string *dump = nullptr) {
+    unique_ptr<QueryResult> result;
+    auto tree = dumpDuckDBPhysicalPlan(ref, sql, path, &elapsed, &result);
+    if (dump) *dump = std::move(tree);
+    if (!result || result->HasError()) throw std::runtime_error(result ? result->GetError() : "missing physical plan");
+    return result;
+}
+
 #include "tpch.hpp"
 #include "iceberg_v3.hpp"
 

@@ -1,3 +1,4 @@
+import SummonDB.Rules.JoinOrder.Algebra
 import SummonDB.Metadata.Properties.Keys
 import SummonDB.Factorization.SumRollupRule
 import SummonDB.Rules.Aggregate.Simplify
@@ -1109,6 +1110,55 @@ private def consumeFilteredGroup : Expansion where
     · rfl
 
 
+private def aggregateInput : Node → Bool
+  | .aggregate .. => true
+  | _ => false
+
+/-- A newly consumed qualifying group can restrict the middle input before
+    joining the leading relation. Preserve the original left-to-right row
+    order even when the result is subsequently limited. -/
+private def joinFilteredFirst : Expansion where
+  apply g n := match n with
+    | .join .inner (.eq (.col k) (.col w)) i r =>
+      match prior g i, prior g r with
+      | .join .inner p l m, .filter _ a =>
+        let widths := tabulate rowWidthProperty.derive g
+        match read widths l, read widths m with
+        | some u, some v =>
+          if aggregateInput (prior g a) ∧ u ≤ k ∧ k < w ∧ u + v = w ∧ predColsBelow w p then
+            ⟨[.join .inner p (l+1) 0, .join .inner (.eq (.col (k-u)) (.col v)) m r],0⟩
+          else .keep n
+        | _, _ => .keep n
+      | _, _ => .keep n
+    | _ => .keep n
+  sound db g n := by
+    split
+    · next k w i r =>
+      split
+      · next p l m _ _ hi _ =>
+        dsimp only
+        split
+        · next u v hu hv =>
+          split
+          · next h =>
+            obtain ⟨_,hk,_,rfl,hp⟩ := h
+            have ha := joinRows_inner_assoc_push_bc u v p
+              (.eq (.col (k-u)) (.col v)) (.const true) _ _ (read (tables db g) r)
+              (rowWidthProperty.correct db trivial g l u hu)
+              (rowWidthProperty.correct db trivial g m v hv) hp
+            have ht (p : Pred) : test (.and p (.const true)) = test p := by
+              funext x
+              rw [test_and, show test (.const true) x = true from rfl, Bool.and_true]
+            simp only [predShiftCols, Pred.mapExpr, exprShiftCols, Nat.add_sub_of_le hk,
+              joinRows, ht] at ha
+            simp only [Replacement.result, List.cons_append, List.nil_append, tables_cons,
+              Node.exec, read_cons, ← prior_exec db g i, hi]
+            exact ha.symm
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+
 /-- After semi-join placement, offer a rollup and reuse together. A standalone
     rollup can look expensive until its child aggregate is shared with the
     eligibility branch. Keep the original direct reuse alternative as well. -/
@@ -1118,13 +1168,17 @@ def reuseGroupedResultsRule : Rule where
   generate p :=
     let reuse := reuseGroupedResults.toPass "agg.reuse-grouped"
     let consume := consumeFilteredGroup.toPass "agg.consume-filtered-group"
+    let qualify := fun (a : Alternative p) =>
+      match Alternative.fromPass a.output (joinFilteredFirst.toPass "agg.join-filtered-first") with
+      | some b => [a, a.thenDo b]
+      | none => [a]
     let finish := fun (a : Alternative p) =>
       match Alternative.fromPass a.output consume with
-      | some b => [a, a.thenDo b]
+      | some b => a :: qualify (a.thenDo b)
       | none => [a]
     let direct := (Alternative.fromPass p reuse).toList.flatMap finish
     let hasSemi := p.dag.graph.any fun | .join .semi .. => true | _ => false
-    let direct := if hasSemi then direct ++ (Alternative.fromPass p consume).toList else direct
+    let direct := if hasSemi then direct ++ (Alternative.fromPass p consume).toList.flatMap qualify else direct
     let eligible := p.dag.graph.filter Factorization.SumRollupRule.equijoinSumRollupAccepts
     if eligible.length < 2 then direct else
     let rolled := Factorization.SumRollupRule.equijoinSumRollupExpansion.toPass

@@ -47,9 +47,8 @@ def main():
     md.append("# TPC-H SF1 Physical Plan Comparison: DuckDB v2.0.1 vs. SummonDB\n")
     md.append(
         "Captured on `tpch-sf1.db` (`threads=1`, read-only). "
-        "DuckDB plans are from `EXPLAIN (ANALYZE, FORMAT JSON)` in `.lake/build/duckdb-test/duckdb-snapshot/`; "
-        "SummonDB plans are 100% Lean-planned (zero C++ planning) and dumped in matching indented tree format "
-        "from `.lake/build/duckdb-test/direct-q{1..22}.tree`.\n"
+        "Both plans run through the same DuckDB physical executor. "
+        "Trees come from the untimed warmup, with saved analyzed plans as a fallback for older runs.\n"
     )
 
     md.append("## Summary Table (Execution Only)\n")
@@ -72,7 +71,7 @@ def main():
             sum_exec += exe
             if exe <= duck:
                 exec_wins += 1
-            status = "BEATS DUCKDB" if exe <= duck else ("NEAR PARITY" if espd >= 0.80 else "SLOWER")
+            status = "BEATS DUCKDB" if exe <= duck else ("NEAR PARITY" if exe <= 1.05 * duck else "SLOWER")
             md.append(f"| Q{q:02d} | {duck:.2f} | {exe:.2f} | {espd:.2f}x | {status} |")
         else:
             md.append(f"| Q{q:02d} | - | FAIL/TIMEOUT | - | FAIL |")
@@ -98,12 +97,17 @@ def main():
         else:
             md.append("- **Timings:** Failed or timed out.\n")
 
-        snap_data = json.loads((SNAP / f"q{q}.analyze.json").read_text())
-        d_lines = []
-        for root in snap_data.get("operator", []):
-            dump_duckdb_tree(root, 0, d_lines)
-        md.append("#### DuckDB v2.0.1 Physical Plan (Analyzed)\n```text")
-        md.extend(d_lines)
+        reference = BUILD / f"direct-q{q}.duckdb.tree"
+        if reference.exists() and reference.read_text().strip():
+            md.append("#### DuckDB v2.0.1 Physical Plan\n```text")
+            md.append(reference.read_text().rstrip())
+        else:
+            snap_data = json.loads((SNAP / f"q{q}.analyze.json").read_text())
+            d_lines = []
+            for root in snap_data.get("operator", []):
+                dump_duckdb_tree(root, 0, d_lines)
+            md.append("#### DuckDB v2.0.1 Physical Plan (saved analysis)\n```text")
+            md.extend(d_lines)
         md.append("```\n")
 
         t_file = BUILD / f"direct-q{q}.tree"

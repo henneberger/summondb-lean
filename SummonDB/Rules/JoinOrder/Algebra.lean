@@ -23,7 +23,7 @@ Distinguishes strictly between:
 
 /-! ## 1. Exact Inner-Join Associativity (`order.bushy`) -/
 
-private theorem joinRows_inner_flatMap (p : Pred) (l r : Table) :
+theorem joinRows_inner_flatMap (p : Pred) (l r : Table) :
     joinRows .inner p l r none =
       l.flatMap fun a => (r.filter fun b => test p (a ++ b)).map (a ++ ·) := by
   simp only [joinRows, List.filter_flatMap, List.filter_map]; rfl
@@ -237,7 +237,7 @@ theorem predSwapSides_test (a b : Row) (p : Pred)
     test (predSwapSides a.length b.length p) (b ++ a) = test p (a ++ b) :=
   congrArg Truth.accept (predSwapSides_eval a b p hp)
 
-private theorem flatMap_comm_perm {α β γ : Type} (f : α → β → γ) (xs : List α) (ys : List β) :
+theorem flatMap_comm_perm {α β γ : Type} (f : α → β → γ) (xs : List α) (ys : List β) :
     List.Perm (ys.flatMap fun b => xs.map (f · b)) (xs.flatMap fun a => ys.map (f a ·)) := by
   induction xs with
   | nil => simp

@@ -1,4 +1,5 @@
 import DuckDBTest.Physical
+import SummonDB.Factorization.SumRollupRule
 import SummonDB.Rules.Stream.JoinWidth
 import SummonDB.Statistics.Provider
 import SummonDB.Optimizer.Pipeline.Optimize
@@ -95,7 +96,7 @@ private def exprAux : Nat → Parser Expr
       guard (s ≤ w && w ≤ 38)
       let n ← signedWord
       return .lit (.num (n / (10^s : ℚ)))
-    | 40 =>
+    | 40 | 41 | 42 | 43 =>
       let _ ← exprAux depth
       guard (Catalog.supportsScalar .like)
       return .call .like (← exprAux depth) (← exprAux depth)
@@ -197,6 +198,7 @@ private def predAux : Nat → Parser Pred
     match ← word with
     | 0 => return .const false
     | 1 => return .const true
+    | 13 => return .eq (← expr) (.lit (.scalar (.bool true)))
     | 2 => return .eq (← expr) (← expr)
     | 3 => return .gt (← expr) (← expr)
     | 4 => return .notDistinct (← expr) (← expr)
@@ -489,6 +491,16 @@ private def emitExpr : Expr → Option Code
     -- wildcard match. Keep LIKE on survivors, including NULL inputs.
     if let .col _ := a then
       if let .lit (.scalar (.text pattern)) := b then
+        if !pattern.contains '_' && !pattern.contains '\\' then
+          let simple := match pattern.splitOn "%" with
+            | ["", s, ""] => some (41, s)
+            | [s, ""] => some (42, s)
+            | ["", s] => some (43, s)
+            | _ => none
+          if let some (tag, literal) := simple then
+            if !literal.isEmpty then
+              let bytes := literal.toUTF8.data.toList
+              return [tag,7,bytes.length] ++ bytes.map UInt8.toNat ++ args
         if let [_, first, second, _] := pattern.splitOn "%" then
           if !pattern.contains '_' && !pattern.contains '\\' && !first.isEmpty && !second.isEmpty then
             let literal := if first.length > second.length then first else second
@@ -540,6 +552,8 @@ private def stringMembership (p : Pred) : Option Code := do
 
 private def emitPred : Pred → Option Code
   | .const b => some [b.toNat]
+  | .eq e@(.call .like ..) (.lit (.scalar (.bool true))) => do return 13 :: (← emitExpr e)
+  | .eq e@(.call .boolNot ..) (.lit (.scalar (.bool true))) => do return 13 :: (← emitExpr e)
   | .eq a b => do return 2 :: (← emitExpr a) ++ (← emitExpr b)
   | .gt a b => do return 3 :: (← emitExpr a) ++ (← emitExpr b)
   | .notDistinct a b => do return 4 :: (← emitExpr a) ++ (← emitExpr b)
@@ -773,7 +787,45 @@ private def dependentKeys (g : Grouping) (fds : DAG.FDSet) : List Nat := Id.run 
   if !cols.all known.contains then return []
   return cols.zipIdx.filterMap fun (c,i) => if keep.contains c then none else some i
 
-private def finishExport (input decimals integers asciiRanges : List Code) (constraints : DAG.TableConstraints) (sources : Schemas)
+-- Follow renames down to the input of a computed grouping key.
+private def yearSource (graph : DAG.Graph) : Nat → Nat → Nat → Option (Nat × Nat)
+  | 0, _, _ => none
+  | fuel+1, node, col => do
+    match graph[node]? with
+    | some (.project es c) | some (.calc _ es c) =>
+      match es[col]? with
+      | some (.col k) => yearSource graph fuel (node+1+c) k
+      | some (.call .year (.col k) _) => Physical.traceProbeColToScan graph (node+1+c) k
+      | _ => none
+    | some (.filter _ c) => yearSource graph fuel (node+1+c) col
+    | _ => none
+
+-- A partial SUM state is opaque. Only pass it through single-use
+-- renames and inner joins whose predicates never read the state slot.
+private def partialSumSource (graph : DAG.Graph) (widths : List (Option Nat))
+    (uses : List Nat) : Nat → Nat → Nat → Option Nat
+  | 0, _, _ => none
+  | fuel+1, i, col => do
+    guard (uses.count i == 1)
+    match graph[i]? with
+    | some (.aggregate spec _) =>
+      let [call] := spec.calls | none
+      let .sum _ := call.fn | none
+      guard (spec.sets.isNone && !spec.keys.isEmpty && col == spec.keys.length &&
+        call == {fn := call.fn})
+      return i
+    | some (.project es c) =>
+      let some (.col k) := es[col]? | none
+      guard (es.zipIdx.all fun (e,j) => j == col || exprColsSat (· != k) e)
+      partialSumSource graph widths uses fuel (i+1+c) k
+    | some (.join .inner p l r) =>
+      guard (predColsSat (· != col) p)
+      let w ← DAG.read widths (i+1+l)
+      if col < w then partialSumSource graph widths uses fuel (i+1+l) col
+      else partialSumSource graph widths uses fuel (i+1+r) (col-w)
+    | _ => none
+
+private def finishExport (input decimals integers keyRanges : List Code) (constraints : DAG.TableConstraints) (sources : Schemas)
     (projects : String → Bool) (storage : Stats)
     {o : Optimizer} {q : OptimizationRequest} (r : OptimizationResult o q) :
     Option (List Code) := do
@@ -788,9 +840,59 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
     decisions := r.policy.decisions.filterMap fun (pos, d) =>
       (compact.mapOffset pos).map (·, d)
   }
-  let inputStats := DAG.tabulate (DAG.Node.planStats stats) compact.plan.graph
+  -- After join enumeration, reconsider rollup when most of the hash entry
+  -- consists of dimension keys. Charge both passes over the partial groups.
+  let base := compact.plan
+  let inputStats := DAG.tabulate (DAG.Node.planStats stats) base.graph
+  -- A late semi-join move can expose the same grouping used to select
+  -- eligible keys. Score the complete rewrite by remaining scan volume.
+  let reuse : Option (DAG.Graph × Physical.Policy × List PlanStats) := do
+    guard (base.graph.any fun | .join .semi .. => true | _ => false)
+    guard (base.graph.countP Factorization.SumRollupRule.equijoinSumRollupAccepts ≥ 2)
+    let pushed := base.rebuild DAG.semiBelowInnerExpansion none
+    let checked ← DAG.CertifiedPlan.check sources pushed.trim.prune
+    let alternatives := DAG.reuseGroupedResultsRule.generate checked.val
+    -- A shared scan is cloned at execution for independent consumers.
+    -- Count each incoming edge, even when the DAG has one scan node.
+    let volume : DAG.MultiRoot → Nat := fun m =>
+      let visits := DAG.tabulate (fun (get : Nat → Nat) (n : DAG.Node) =>
+        match n with
+        | .scan name => stats.rows name
+        | _ => (n.refs.map get).sum) m.graph
+      (m.roots.map (DAG.read visits)).sum
+    let best := alternatives.foldl (fun best a =>
+      if volume a.output.dag ≤ volume best then a.output.dag else best) base
+    let cleaned ← best.compactChecked
+    guard (volume cleaned.plan < volume base && cleaned.plan.validate sources == base.validate sources)
+    let joins := Physical.eligibleJoins stats o.weights o.sizing r.policy.maxBuildRows sources cleaned.plan
+    return (cleaned.plan.graph, {compactPolicy with decisions := joins.map fun (j,w) => (j,.hashJoin w)},
+      DAG.tabulate (DAG.Node.planStats stats) cleaned.plan.graph)
+  let rollups := [Factorization.SumRollupRule.rotateRollupExpansion,
+    Factorization.SumRollupRule.chainRollupExpansion,
+    Factorization.SumRollupRule.equijoinSumRollupExpansion]
+  let reduced := base.graph.zipIdx.findSome? fun (node,i) => do
+    let .aggregate spec c := node | none
+    guard (spec.keys.length ≥ 4 && spec.calls.length == 1)
+    let [call] := spec.calls | none
+    let .sum _ := call.fn | none
+    rollups.findSome? fun rule => do
+      let alt := base.rebuild rule (some (base.graph.length - 1 - i))
+      guard (alt.graph.length > base.graph.length)
+      let cleaned ← alt.compactChecked
+      let graph := cleaned.plan.graph
+      let estimates := DAG.tabulate (DAG.Node.planStats stats) graph
+      let before := (DAG.read inputStats (i+1+c)).rows
+      let groups ← graph.zipIdx.findSome? fun (n,j) => do
+        let .aggregate partialSpec _ := n | none
+        guard (partialSpec.keys.length == 1 && partialSpec.calls.length == 1)
+        return (DAG.read estimates j).rows
+      guard (groups * 3 < before * spec.keys.length)
+      guard (cleaned.plan.validate sources == base.validate sources)
+      let joins := Physical.eligibleJoins stats o.weights o.sizing r.policy.maxBuildRows sources cleaned.plan
+      return (graph, {compactPolicy with decisions := joins.map fun (j,w) => (j,.hashJoin w)}, estimates)
+  let (graph,compactPolicy,inputStats) := (reuse <|> reduced).getD (base.graph,compactPolicy,inputStats)
   let (independent, independentPolicy) := Physical.specializeScanConsumers
-    compact.plan.graph compactPolicy (fun i => (DAG.read inputStats i).rows) projects
+    graph compactPolicy (fun i => (DAG.read inputStats i).rows) projects
   let (narrow, policy) := Physical.pruneDemandedColumns sources independent independentPolicy
   let (orientedGraph, orientedPolicy) := Physical.orientInnerGraph stats narrow policy
   let (orientedGraph, orientedPolicy) :=
@@ -804,6 +906,29 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
     (Rules.Aggregate.DimJoinPushdown.schemaWidthKeysFDsProperty sources constraints).derive
     orientedGraph
   let orientedWidths := facts.map (fun entry => entry.1.map List.length)
+  let uses := orientedGraph.zipIdx.flatMap fun (node,i) => node.refs.map (i+1+·)
+  -- Apply column-only demand in the hash join itself. The remaining
+  -- projection restores arbitrary column order and repeated references.
+  let joinLayouts := orientedGraph.zipIdx.filterMap fun (node,i) => do
+    let .project es c := node | none
+    let j := i+1+c
+    guard (uses.count j == 1)
+    let some (.join .inner pred _ _) := orientedGraph[j]? | none
+    let width ← orientedPolicy.widthAt j
+    guard ((Physical.extractEquiSpec width pred).residual == .const true)
+    let cols ← es.mapM fun | .col k => some k | _ => none
+    let (left,right) := cols.eraseDups.partition (· < width)
+    guard (!left.isEmpty && !right.isEmpty)
+    let layout := left ++ right
+    return (j,layout)
+  let partials := orientedGraph.zipIdx.filterMap fun (node,i) => do
+    let .aggregate spec c := node | none
+    let [call] := spec.calls | none
+    let .sum (.col k) := call.fn | none
+    guard (spec.sets.isNone && call == {fn := call.fn} &&
+      spec.keys.all (exprColsSat (· != k)))
+    let src ← partialSumSource orientedGraph orientedWidths uses orientedGraph.length (i+1+c) k
+    return (src,i)
   let nn := DAG.tabulate (DAG.nonNullProperty constraints).derive orientedGraph
   let prefixes := DAG.scanPrefixes orientedPlan sources projects
   let scanCols := Physical.planScanColumns orientedPlan sources projects
@@ -829,11 +954,22 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
   let out ← orientedCode.zipIdx.mapM fun (c,i) => do
     let rows := min (2^63-1) (DAG.read orientedStats i).rows
     let hash := orientedPolicy.widthAt i
+    -- Top-N publishes its first key boundary only to that key's scan.
+    -- Retain ties for secondary ordering and skip NULLS FIRST.
+    if let some (.sort (key :: _) _ (some n) child) := orientedGraph[i]? then
+      if n > 0 && !key.nullsFirst then
+        if let some (scan,k) := Physical.traceProbeColToScan orientedGraph (i+1+child) key.col then
+          if let [target] := remapDynTargets [⟨0,scan,k⟩] then
+            return [0,rows,0] ++ c ++ [target.scanNode,target.scanCol,key.descending.toNat]
     if let [0,id] := c then
       match scanCols.find? (·.scanOffset == i) with
       | some scp => return [0, rows, 0, 0, id, scp.cols.length] ++ scp.cols
       | none => return [0, rows, 0, 0, id, 0]
     if let some (.project es child) := orientedGraph[i]? then
+      if let some layout := joinLayouts.lookup (i+1+child) then
+        let es' := es.map (Physical.remapExpr layout)
+        if es' == DAG.prefixCols layout.length then return [0,rows,0,20,child]
+        return [0,rows,0,1,child] ++ (← emitExprs es')
       if let some scp := scanCols.find? (fun p => p.consumerOffset == i && p.outerProjectOffset.isNone) then
         let es' := es.map (Physical.remapExpr scp.cols)
         if es' == DAG.prefixCols scp.cols.length then
@@ -847,6 +983,13 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
       let 1 :: child :: _ := c | none
       return [0,rows,0,12,child,width]
     if let some (.filter p child) := orientedGraph[i]? then
+      if let 13 :: tag :: _ := (← emitPred p) then
+        if [41,42,43].contains tag then
+          let target := i+1+child
+          if let some (.scan _) := orientedGraph[target]? then
+            let cols := scanCols.find? (·.consumerOffset == i)
+            let p' := (cols.map (fun scp => Physical.remapPred scp.cols p)).getD p
+            return [0,rows,0,18,child] ++ (← emitPred p')
       if let some scp := scanCols.find? (·.consumerOffset == i) then
         let p' := Physical.remapPred scp.cols p
         let (pushed, residual) := Physical.splitScanFilter p'
@@ -925,6 +1068,8 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
         return indices
       let g' := layout.map (fun scp => Physical.remapGrouping scp.cols g) |>.getD g
       let body ← if layout.isSome then emit [] (.aggregate g' child) else some c
+      if partials.any (·.1 == i) then return [0,rows,0,16] ++ body
+      if partials.any (·.2 == i) then return [0,rows,0,19] ++ body
       let scales := g.calls.zipIdx.filterMap fun (call,j) => do
         let .sum (.mul (.col col) (.lit (.scalar (.num k)))) := call.fn | none
         guard (layout.isNone && scaleSupported && call == {fn := call.fn})
@@ -948,13 +1093,19 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
       -- A small NDV alone cannot bound an array index. Require native scan
       -- bounds for every key and reserve a separate slot for NULL.
       let perfect : Option Code := do
-        guard (!asciiRanges.isEmpty)
+        guard (!keyRanges.isEmpty)
         let decision ← Physical.planPerfectHashAgg stats orientedGraph i
         let ranges ← decision.groupCols.mapM fun col => do
-          let (scan,k) ← Physical.traceProbeColToScan orientedGraph (i+1+child) col
+          let year := yearSource orientedGraph orientedGraph.length (i+1+child) col
+          let (scan,k) ← year <|> Physical.traceProbeColToScan orientedGraph (i+1+child) col
           let .scan name ← orientedGraph[scan]? | none
           let id ← name.toNat?
-          let [95,_,_,lo,hi] ← asciiRanges.find? (fun z => z[1]? == some id && z[2]? == some k) | none
+          let record ← keyRanges.find? (fun z => z[1]? == some id && z[2]? == some k)
+          if year.isSome then
+            let [95,_,_,lo,hi,1] := record | none
+            guard (lo ≤ hi && hi - lo < 1024)
+            return (lo, Physical.bitsForRange (hi - lo + 1))
+          let [95,_,_,lo,hi] := record | none
           guard (0 < lo && lo ≤ hi && hi < 128)
           return (lo, Physical.bitsForRange (hi - lo + 1))
         guard ((ranges.map Prod.snd).sum ≤ Physical.maxPerfectHashBits)
@@ -962,6 +1113,16 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
       return [0, rows, shared.length] ++
         shared.flatMap (fun (a,b,d) => [a,b,(d.map Nat.succ).getD 0]) ++ perfect.getD [] ++ body
     if let some (.join kind pred l r) := orientedGraph[i]? then
+      -- A filtered NOT IN is precisely NOT mark, including UNKNOWN
+      -- for a nullable probe or build and TRUE for an empty build.
+      if kind == .anti then
+        if let .or (.isNull a) (.or (.isNull b) (.eq x y)) := pred then
+          if let some width := DAG.read orientedWidths (i+1+l) then
+            if let .col u := a then
+              if let .col v := b then
+                if a == x && b == y && decide (u < width) != decide (v < width) then
+                  return [width+1,rows,0,3,l,r,Native.Operator.HASH_JOIN.code,0,7] ++
+                    (← emitPred (.eq x y))
       let op := match hash, kind, pred, DAG.read orientedWidths (i+1+l) with
         | none, .inner, .gt a b, some width =>
           if exprColsSat (· < width) a && exprColsSat (· ≥ width) b &&
@@ -996,7 +1157,10 @@ private def finishExport (input decimals integers asciiRanges : List Code) (cons
             let targets := remapDynTargets (Physical.planDynamicJoinFilters orientedGraph orientedPolicy i)
             targets.length :: targets.flatMap fun t => [t.condIdx, t.scanNode, t.scanCol]
           else []
-        return [hash.map Nat.succ |>.getD 0, rows, 0, 3, left, right, op.code] ++ dynCode ++ args
+        let layout := match joinLayouts.lookup i with
+          | some cols => [17,cols.length] ++ cols
+          | none => []
+        return [hash.map Nat.succ |>.getD 0, rows, 0] ++ layout ++ [3,left,right,op.code] ++ dynCode ++ args
     guard hash.isNone
     return [0, rows, 0] ++ c
   let schedule := o.registry.schedule q.disabled
@@ -1018,7 +1182,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
   let (pkRecs,wire) := wire.partition (fun c => c.head? == some 98)
   let (nnRecs,wire) := wire.partition (fun c => c.head? == some 97)
   let (evidenceRecs,wire) := wire.partition (fun c => c.head? == some 96)
-  let (asciiRanges,wire) := wire.partition (fun c => c.head? == some 95)
+  let (keyRanges,wire) := wire.partition (fun c => c.head? == some 95)
   let (layouts,wire) := wire.partition (fun c => c.head? == some 94)
   let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
   let (integers,wire) := wire.partition (fun c => c.head? == some 92)
@@ -1054,7 +1218,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
   let baseEvidence := evidenceRecs.filterMap parseEvidenceRecord
   if baseEvidence.isEmpty && nnRecs.isEmpty && pkRecs.isEmpty && fkRecs.isEmpty then
     let r ← Optimizer.optimize o q
-    finishExport input decimals integers asciiRanges DAG.TableConstraints.none sources projects storage r
+    finishExport input decimals integers keyRanges DAG.TableConstraints.none sources projects storage r
   else
     let nonNullList : List (String × List Nat) := nnRecs.filterMap fun
       | 97 :: id :: cols => some (toString id, cols)
@@ -1087,7 +1251,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
       useExactCounts
     }
     let cr ← o.optimizeWithEvidence q ev
-    finishExport input decimals integers asciiRanges ev.toTableConstraints sources projects storage cr.result
+    finishExport input decimals integers keyRanges ev.toTableConstraints sources projects storage cr.result
 
 -- With composition disabled both projections must survive export.
 private def pair : List Code := [[1,0,2,0,0,0,1], [1,0,2,0,1,0,0], [0,2,100,0,0]]

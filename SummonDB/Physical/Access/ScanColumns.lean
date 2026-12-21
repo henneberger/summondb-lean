@@ -633,10 +633,102 @@ def pruneDemandedPlan (sources : Schemas) (m : DAG.MultiRoot) (policy : Policy) 
   if result.validate sources != some expected then return (m, policy)
   return (result, {policy with decisions := ds})
 
+-- Equijoin sources have a unique origin per relation. A non-scan leaf
+-- (e.g. a filtered dimension) must be the very same DAG node on both sides.
+private abbrev JoinOrigin := Sum String Nat
+private abbrev JoinField := JoinOrigin × Nat
+
+private structure JoinInput where
+  origins : List JoinOrigin
+  fields : List JoinField
+  edges : List (JoinField × JoinField)
+
+private def joinInput (g : DAG.Graph) (widths : List (Option Nat)) (supportOnly : Bool) :
+    Nat → Nat → Option JoinInput
+  | 0, _ => none
+  | fuel+1, i => do
+    let n ← g[i]?
+    match n with
+    | .project es j =>
+      let child ← joinInput g widths supportOnly fuel (i+1+j)
+      let fields ← es.mapM fun
+        | .col k => child.fields[k]?
+        | _ => none
+      return {child with fields}
+    | .join kind (.eq (.col a) (.col b)) l r =>
+      guard (kind == .inner || (supportOnly && kind == .semi))
+      let x ← joinInput g widths supportOnly fuel (i+1+l)
+      let y ← joinInput g widths supportOnly fuel (i+1+r)
+      guard (!x.origins.any y.origins.contains)
+      guard (decide (a < x.fields.length) != decide (b < x.fields.length))
+      let fields := x.fields ++ y.fields
+      let edge := (← fields[a]?, ← fields[b]?)
+      return ⟨x.origins ++ y.origins, if kind == .semi then x.fields else fields,
+        edge :: (x.edges ++ y.edges)⟩
+    | _ =>
+      let origin := match n with | .scan name => Sum.inl name | _ => Sum.inr i
+      let some w ← widths[i]? | none
+      return ⟨[origin], (List.range w).map (origin,·), []⟩
+
+/-- Reuse a join input already needed by the outer query. The inner equality
+    graph must match in full, allowing permutations and column-only projections.
+    Semi joins preserve only support, so allow those solely for grouped MIN/MAX.
+    Keep separate aggregates for additive calls to preserve decimal precision. -/
+private def reuseJoinInput (g : DAG.Graph) (widths : List (Option Nat))
+    (p : Pred) (l r : Nat) : Option DAG.Graph := do
+  let (wrapper, agg) := match DAG.prior g r with
+    | .project es j => ([DAG.Node.project es 0], j)
+    | _ => ([],r)
+  let .aggregate spec input := DAG.prior g agg | none
+  guard (canRemapGrouping spec)
+  let [call] := spec.calls | none
+  let (producer, supportOnly) ← match call.fn, DAG.prior g l with
+    | .sum _, .aggregate other src =>
+      if spec.keys.isEmpty && !other.keys.isEmpty then some (src,false) else none
+    | .min (.col _), _ | .max (.col _), _ =>
+      if spec.keys.length == 1 then some (l,true) else none
+    | _, _ => none
+  let x ← joinInput g widths false g.length producer
+  guard (!x.edges.isEmpty)
+  let y ← joinInput g widths supportOnly g.length input
+  guard (x.origins.length == y.origins.length && x.origins.all y.origins.contains)
+  guard (supportOnly || x.origins == y.origins)
+  let same := fun a b => x.edges.contains (a,b) || x.edges.contains (b,a)
+  guard (x.edges.length == y.edges.length && y.edges.all fun (a,b) => same a b)
+  let es ← y.fields.zipIdx.mapM fun (field,k) => do
+    if x.fields.contains field then return Expr.col (x.fields.idxOf field)
+    -- Only a grouping key may be supplied by the other end of a matched
+    -- equality. Never substitute a measure or filtered argument.
+    guard (supportOnly && spec.keys == [.col k] && !(aggCallCols call).contains k)
+    return Expr.col (← x.fields.findIdx? (same field))
+  let branch := wrapper ++ [.aggregate spec 0, .project es producer]
+  return .join .semi p (l + branch.length) 0 :: branch
+
+private def shareJoinInputs (sources : Schemas) (g : DAG.Graph) (policy : Policy) :
+    DAG.Graph × Policy := Id.run do
+  let mut b : DAG.Rebuild := ⟨[],id⟩
+  let mut changed := false
+  for n in g.reverse do
+    let node := n.mapRefs b.translate
+    if let .join .semi p l r := node then
+      let ws := (DAG.tabulate (DAG.Node.schema sources) b.graph).map (·.map List.length)
+      if let some replacement := reuseJoinInput b.graph ws p l r then
+        b := b.prepend ⟨replacement,0⟩
+        changed := true
+        continue
+    b := b.prepend (.keep node)
+  if !changed then return (g,policy)
+  let some compact := (DAG.MultiRoot.single b.graph).compactChecked | return (g,policy)
+  let some expected := (DAG.MultiRoot.single g).validate sources | return (g,policy)
+  if compact.plan.validate sources != some expected then return (g,policy)
+  let decisions := policy.decisions.filterMap fun (i,d) =>
+    (compact.mapOffset (b.translate i)).map (·,d)
+  return (compact.plan.graph, {policy with decisions})
+
 def pruneDemandedColumns (sources : Schemas) (g : DAG.Graph) (policy : Policy) :
     DAG.Graph × Policy :=
   let (m,p) := pruneDemandedPlan sources ⟨g,[0]⟩ policy
-  (m.graph,p)
+  shareJoinInputs sources m.graph p
 
 private def pruneJoinKindPhys (k : JoinKind) (rWidth : Nat) : JoinKind :=
   match k with

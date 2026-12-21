@@ -27,7 +27,8 @@ private def rulesWith (ordering : List Rule) : List Rule :=
    accessFamily, Rules.Decorrelation.decorrelationFamily, windowFamily, physicalFamily,
    Rules.Graph.graphFamily, storageFamily, streamFamily,
    Dialects.NumericLaws.numericRules, Factorization.Rollup.rollupRules,
-   [Factorization.SumRollupRule.equijoinSumRollupRule]].flatten
+   [Factorization.SumRollupRule.equijoinSumRollupRule, Factorization.SumRollupRule.chainRollupRule,
+    Factorization.SumRollupRule.rotateRollupRule]].flatten
 
 def standardRules := rulesWith (orderStrategyRules ++ [equiDpExactRule JoinOrder.structuralRows, equiDpRule JoinOrder.structuralRows])
 
