@@ -24,6 +24,24 @@ def maxPerfectHashGroups : Nat := 4096
 /-- Maximum total packed key bit width (`2^18 = 262144` hash slots). -/
 def maxPerfectHashBits : Nat := 18
 
+/-- At most 1 GiB of 256 KiB blocks, with 16000 sums and two bitmaps per block.
+    Reserve one slot for the NULL key. The adapter also checks the actual block
+    size, directory overhead and per-operator memory limit. -/
+def maxDenseSumSlots : Nat := (2 ^ 12) * 16000 - 1
+
+/-- Select a dense SUM only for a single direct key and value. The adapter
+    supplies exact BIGINT bounds and DECIMAL(15,2) type facts. Estimated
+    row counts affect only the price of initializing and scanning the array. -/
+def planDenseSum (spec : Grouping) (inputRows : Nat)
+    (bigintRange : Nat → Option (Nat × Nat)) (decimalValue : Nat → Bool) :
+    Option (Nat × Nat) := do
+  let ⟨[.col key], none, [⟨.sum (.col value), false, .const true, []⟩]⟩ := spec | none
+  let (lo, hi) ← bigintRange key
+  guard (lo ≤ hi && hi < 2^63 && decimalValue value)
+  let slots := hi - lo + 1
+  guard (2^maxPerfectHashBits < slots && slots ≤ maxDenseSumSlots && slots ≤ 2 * inputRows)
+  return (lo, hi)
+
 /-- Physical planning decision for low-NDV perfect-hash grouped aggregation. -/
 structure PerfectHashAggDecision where
   groupCols : List Nat

@@ -1,4 +1,13 @@
 #include "candidate.hpp"
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+#include "duckdb/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "duckdb/execution/execution_context.hpp"
+#include <filesystem>
+#include "duckdb/parser/tableref/table_function_ref.hpp"
+#include "dense_sum.hpp"
+#include "ordered_match.hpp"
 #include "duckdb/storage/statistics/string_stats.hpp"
 #include "duckdb/storage/statistics/node_statistics.hpp"
 #include "duckdb/function/scalar/compressed_materialization_utils.hpp"
@@ -22,7 +31,9 @@
 #include "duckdb/planner/planner.hpp"
 #include "duckdb/planner/planner_extension.hpp"
 #include "duckdb/planner/operator/logical_get.hpp"
-#include "duckdb/execution/executor.hpp"
+#include "duckdb/main/client_data.hpp"
+#include "duckdb/main/client_context_state.hpp"
+#include "duckdb/execution/operator/helper/physical_execute.hpp"
 #include "duckdb/execution/operator/helper/physical_result_sink.hpp"
 #include "duckdb/execution/operator/scan/physical_table_scan.hpp"
 #include "duckdb/execution/operator/scan/physical_dummy_scan.hpp"
@@ -254,6 +265,8 @@ struct JsonCursor {
         }
     }
 };
+
+#include "iceberg_layouts.hpp"
 
 const unordered_map<string, IcebergEvidence> &loadIcebergEvidence(const string &path) {
     static string cached_path;
@@ -544,6 +557,9 @@ Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const s
     Code out{90, id, ids.size()};
     const IcebergEvidence *ice = (g.GetTable() == nullptr) ? lookupIcebergEvidence(g) : nullptr;
     for (auto &col : ids) {
+        auto slot = idx_t(&col - &ids[0]);
+        if (!col.IsVirtualColumn() && g.GetColumnType(col) == LogicalType::DECIMAL(15, 2))
+            profiles.push_back({95, id, slot, 0, 0, 3});
         if (ice && !ice->columns.empty() && !col.IsVirtualColumn()) {
             auto idx = col.GetPrimaryIndex();
             const IcebergColumnEvidence *ec = nullptr;
@@ -561,6 +577,10 @@ Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const s
             out.push_back(ec ? ec->distinct : 0);
             out.push_back((ec && ec->avg_bytes > 0) ? ec->avg_bytes : GetTypeIdSize(col_type.InternalType()));
             if (ec) {
+                if (col_type == LogicalType::BIGINT && ec->has_lower && ec->has_upper &&
+                    ec->lower_den == 1 && ec->upper_den == 1 &&
+                    ec->lower_num >= 0 && ec->upper_num >= ec->lower_num)
+                    profiles.push_back({95, id, slot, idx_t(ec->lower_num), idx_t(ec->upper_num), 2});
                 emitEvidenceBound(out, col_type, ec->has_lower, ec->lower_num, ec->lower_den);
                 emitEvidenceBound(out, col_type, ec->has_upper, ec->upper_num, ec->upper_den);
             } else {
@@ -598,6 +618,12 @@ Code statistics(LogicalGet &g, ClientContext &ctx, idx_t id, idx_t rows, const s
         out.push_back(GetTypeIdSize(g.GetColumnType(col).InternalType()));
         if (stats && stats->GetStatsType() == StatisticsType::NUMERIC_STATS &&
             NumericStats::HasMinMax(*stats)) {
+            if (g.GetTable() && g.GetColumnType(col) == LogicalType::BIGINT) {
+                auto lo = NumericStats::Min(*stats).GetValue<int64_t>();
+                auto hi = NumericStats::Max(*stats).GetValue<int64_t>();
+                if (lo >= 0 && hi >= lo)
+                    profiles.push_back({95, id, slot, idx_t(lo), idx_t(hi), 2});
+            }
             if (g.GetTable() && g.GetColumnType(col).id() == LogicalTypeId::DATE) {
                 auto lo = NumericStats::Min(*stats).GetValue<date_t>();
                 auto hi = NumericStats::Max(*stats).GetValue<date_t>();
@@ -871,6 +897,7 @@ struct Import {
 
     string path;
     Program code, profiles;
+    IcebergLayouts layouts;
     vector<LogicalOperator *> nodes;
     vector<ScanRecord> iceberg_scans, native_scans;
     unordered_map<string, vector<idx_t>> iceberg_by_table;
@@ -1021,6 +1048,7 @@ struct Import {
                         native_scans.push_back({scan_id, nullptr, get.GetColumnIds(), &*table});
                 }
                 if (auto *ev = lookupIcebergEvidence(get)) {
+                    layouts.emit(get, scan_id, *ev, profiles);
                     idx_t has_exact =
                         (ev->delete_files == 0 && ev->equality_deletes == 0 && ev->position_deletes == 0)
                             ? 1
@@ -1279,6 +1307,18 @@ struct Reader {
             args.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(len)));
             return FunctionBinder(ctx).BindScalarFunction(DEFAULT_SCHEMA, "substring", std::move(args));
         }
+        case 44: {
+            vector<Expr> args;
+            for (idx_t i = 0; i < 3; ++i) {
+                auto arg = value(types);
+                if (!arg->GetReturnType().EqualsIncludingCollation(LogicalType::VARCHAR))
+                    throw Unsupported{"ordered containment requires binary VARCHAR"};
+                args.push_back(std::move(arg));
+            }
+            ScalarFunction fn("ordered_contains", vector<LogicalType>(3, LogicalType::VARCHAR),
+                              LogicalType::BOOLEAN, ordered::fastMatch);
+            return FunctionBinder(ctx).BindScalarFunction(fn, std::move(args));
+        }
         case 41:
         case 42:
         case 43:
@@ -1439,12 +1479,75 @@ struct Reader {
     }
 };
 
+#include "file_sum.hpp"
+#include "part_merge.hpp"
+
 struct Lower {
     ClientContext &ctx;
     PhysicalPlan &planner;
     TestInfo &info;
     Import &input;
     vector<bool> used;
+
+    vector<PhysicalTableScan *> fileScans(LogicalGet &get, const vector<FileRange> &files,
+                                           const Code &columns, const Types &types) {
+        auto &catalog = Catalog::GetSystemCatalog(ctx);
+        auto &entry = catalog.GetEntry<TableFunctionCatalogEntry>(
+            ctx, QualifiedName(catalog.GetName(), DEFAULT_SCHEMA, "parquet_scan"));
+        auto scan = entry.functions.GetFunctionByArguments(ctx, {LogicalType::VARCHAR});
+        vector<PhysicalTableScan *> scans;
+        for (auto &file : files) {
+            BoundTableFunction fn(scan);
+            vector<Value> params{Value(file.path)};
+            named_argument_map_t named;
+            fn.SetCallArguments(params, named);
+            TableFunctionRef ref;
+            Types in, actual;
+            vector<Identifier> in_names, names;
+            TableFunctionBindInput bind(params, named, in, in_names, fn.function_info.get(), nullptr, fn, ref);
+            auto data = fn.GetBindCallback()(ctx, bind, actual, names);
+            if (!data || names != get.names || actual != get.returned_types ||
+                !fn.projection_pushdown)
+                throw InvalidInputException("certified Parquet schema mismatch");
+            vector<ColumnIndex> ids;
+            for (auto col : columns) {
+                if (actual.at(col) != types.at(ids.size())) throw InvalidInputException("range scan type mismatch");
+                ids.emplace_back(col);
+            }
+            scans.push_back(&planner.Make<PhysicalTableScan>(
+                types, fn, std::move(data), actual,
+                ids, Code(),
+                IdentifiersToStrings(names), nullptr, file.rows, ExtraOperatorInfo(), params, virtual_column_map_t{}).Cast<PhysicalTableScan>());
+        }
+        return scans;
+    }
+
+    PhysicalOperator &alignedMerge(Reader &in, idx_t rows) {
+        const auto dec = LogicalType::DECIMAL(15, 2);
+        const auto key = LogicalType::BIGINT;
+        const Types expected[] = {{key,key,key,dec,dec,dec}, {key,key,dec}, {key,LogicalType::VARCHAR}};
+        const Code columns[] = {{1,2,0,4,5,6}, {0,1,3}, {0,1}};
+        AlignedMerge::Readers readers;
+        for (idx_t role = 0; role < 3; ++role) {
+            auto &group = input.layouts.aligned.at(role);
+            auto &get = input.nodes.at(in.next())->Cast<LogicalGet>();
+            if (!group.layout.current() || get.parameters[0].GetValue<string>() != group.layout.path)
+                throw InvalidInputException("stale aligned layout");
+            readers.push_back(fileScans(get, group.files, columns[role], expected[role]));
+        }
+        return planner.Make<AlignedMerge>(Types{key,key,dec,dec,dec,dec}, rows,
+                                           std::move(readers), in.condition(expected[2]));
+    }
+
+    PhysicalOperator &fileSum(const Types &types, idx_t rows, DenseRange spec) {
+        auto &files = input.layouts.ordered.at(spec.file_scan);
+        if (!input.layouts.certified.current()) throw InvalidInputException("stale order certificate");
+        auto &get = input.nodes.at(spec.file_scan)->Cast<LogicalGet>();
+        auto key = get.GetColumnIds().at(spec.file_key).GetPrimaryIndex();
+        auto val = get.GetColumnIds().at(spec.file_value).GetPrimaryIndex();
+        auto scans = fileScans(get, files, {key,val}, {LogicalType::BIGINT,LogicalType::DECIMAL(15,2)});
+        return planner.Make<FileDecimalSum>(types, rows, files, std::move(scans));
+    }
 
     static void attachScanFilterExpr(PhysicalTableScan &scan, idx_t col_idx, unique_ptr<Expression> expr) {
         if (!scan.table_filters) scan.table_filters = make_uniq<TableFilterSet>();
@@ -1676,7 +1779,8 @@ struct Lower {
         return planner.Make<PhysicalNestedLoopJoin>(op, l, r, std::move(op.conditions), kind, rows);
     }
 
-    PhysicalOperator &scan(LogicalOperator &source, idx_t rows, const vector<idx_t> &cols, bool copy) {
+    PhysicalOperator &scan(LogicalOperator &source, idx_t rows, const vector<idx_t> &cols, bool copy,
+                           const IcebergLayout *layout) {
         if (source.type == Op::LOGICAL_DUMMY_SCAN) return planner.Make<PhysicalDummyScan>(source.types, rows);
         auto &g = source.Cast<LogicalGet>();
         if (g.table_filters.HasFilters() || !g.projection_ids.empty()) throw Unsupported{"preplanned scan"};
@@ -1700,13 +1804,35 @@ struct Lower {
         if (copy && ((!g.GetTable() && g.function.GetName() != "iceberg_scan") || !g.bind_data ||
                      g.extra_info.sample_options))
             throw Unsupported{"non-repeatable scan"};
-        auto binding = copy ? g.bind_data->Copy() : std::move(g.bind_data);
+        auto fn = g.function;
+        auto params = g.parameters;
+        unique_ptr<FunctionData> binding;
+        if (layout) {
+            if (!layout->current()) throw InvalidInputException("Iceberg layout changed during planning");
+            if (layout->label != "iceberg") {
+                params[0] = Value(layout->path);
+                auto named = g.named_parameters;
+                fn.SetCallArguments(params, named);
+                TableFunctionRef ref;
+                TableFunctionBindInput bind(params, named, g.input_table_types, g.input_table_names,
+                                            fn.function_info.get(), nullptr, fn, ref);
+                Types actual;
+                vector<Identifier> names;
+                binding = fn.GetBindCallback()(ctx, bind, actual, names);
+                if (!binding || names != g.names || actual.size() != g.returned_types.size())
+                    throw InvalidInputException("incompatible Iceberg layout schema");
+                for (idx_t k = 0; k < actual.size(); ++k)
+                    if (!actual[k].EqualsIncludingCollation(g.returned_types[k]))
+                        throw InvalidInputException("incompatible Iceberg layout column");
+            }
+        }
+        if (!binding) binding = copy ? g.bind_data->Copy() : std::move(g.bind_data);
         bool push = g.function.projection_pushdown;
         ++info.scans;
         auto &table = planner.Make<PhysicalTableScan>(
-            push ? output : g.returned_types, g.function, std::move(binding), g.returned_types, ids, Code(),
+            push ? output : g.returned_types, fn, std::move(binding), g.returned_types, ids, Code(),
             IdentifiersToStrings(g.names), nullptr, rows,
-            copy ? ExtraOperatorInfo() : std::move(g.extra_info), g.parameters, g.virtual_columns);
+            copy ? ExtraOperatorInfo() : std::move(g.extra_info), params, g.virtual_columns);
         if (push) return table;
         vector<Expr> select;
         for (auto &col : ids)
@@ -1747,7 +1873,7 @@ struct Lower {
 
     PhysicalOperator &aggregate(LogicalOperator &op, PhysicalOperator &left, idx_t rows,
                                 const vector<SharedTotal> &shared,
-                                const vector<Expr> *override_groups, const PerfectKeys &perfect) {
+                                const vector<Expr> *override_groups, const PerfectKeys &perfect, DenseRange dense) {
         if (op.type == Op::LOGICAL_DISTINCT) return distinct(left, rows);
         if (op.type == Op::LOGICAL_WINDOW) {
             auto &window = planner.Make<PhysicalWindow>(op.types, std::move(op.expressions), rows);
@@ -1770,7 +1896,7 @@ struct Lower {
         } else {
             output = a.types;
         }
-        return lowerAggregate(left, rows, shared, std::move(groupKeys), std::move(calls), output, perfect);
+        return lowerAggregate(left, rows, shared, std::move(groupKeys), std::move(calls), output, perfect, dense);
     }
 
     // Derive SUM argument bounds through projections and filters only. Use
@@ -1842,7 +1968,28 @@ struct Lower {
     PhysicalOperator &lowerAggregate(PhysicalOperator &left, idx_t rows,
                                      const vector<SharedTotal> &shared,
                                      vector<Expr> groupKeys, vector<Expr> calls, const Types &result_types,
-                                     const PerfectKeys &perfect = {}) {
+                                     const PerfectKeys &perfect = {}, DenseRange dense = {}) {
+        // The ordinary aggregate body follows the Lean instruction and is
+        // still available if the bound signature or execution budget differs.
+        if ((dense.file_scan != DConstants::INVALID_INDEX || DenseDecimalSum::fits(ctx, dense)) && shared.empty() && groupKeys.size() == 1 &&
+            calls.size() == 1 && calls[0]->GetExpressionClass() == C::BOUND_AGGREGATE &&
+            result_types == Types{LogicalType::BIGINT, LogicalType::DECIMAL(38, 2)} &&
+            groupKeys[0]->GetExpressionClass() == C::BOUND_REF) {
+            auto &call = calls[0]->Cast<BoundAggregateExpression>();
+            auto &args = call.GetChildren();
+            if (call.Function().GetName() == "sum" && !call.IsDistinct() && !call.GetFilter() &&
+                !call.GetOrderBys() && args.size() == 1 && args[0]->GetExpressionClass() == C::BOUND_REF) {
+                auto key = groupKeys[0]->Cast<BoundReferenceExpression>().Index();
+                auto val = args[0]->Cast<BoundReferenceExpression>().Index();
+                if (left.GetTypes().at(key) == LogicalType::BIGINT &&
+                    left.GetTypes().at(val) == LogicalType::DECIMAL(15, 2)) {
+                    if (dense.file_scan != DConstants::INVALID_INDEX) return fileSum(result_types, rows, dense);
+                    auto &op = planner.Make<DenseDecimalSum>(result_types, rows, dense, key, val);
+                    op.children.push_back(left);
+                    return op;
+                }
+            }
+        }
         vector<Expr> args;
         Types types;
         auto extract = [&](Expr &e) {
@@ -2060,6 +2207,7 @@ struct Lower {
             idx_t id = 0, rows = 0;
             vector<idx_t> cols;
             bool is_scan = false;
+            const IcebergLayout *layout = nullptr;
         };
         vector<ScanMeta> scan_meta(code.size());
         unordered_map<const PhysicalOperator *, idx_t> scan_origin;
@@ -2097,6 +2245,19 @@ struct Lower {
             bool export_sum = tag == 16;
             bool combine_sum = tag == 19;
             if (export_sum || combine_sum) tag = in.next();
+            DenseRange dense;
+            if (tag == 22) {
+                dense.file_scan = in.next();
+                dense.file_key = in.next();
+                dense.file_value = in.next();
+                tag = in.next();
+                if (tag != 5) throw Unsupported{"file SUM grouping"};
+            }
+            if (tag == 21) {
+                dense = {in.next(), in.next(), true};
+                tag = in.next();
+                if (tag != 5) throw Unsupported{"dense SUM grouping"};
+            }
             PerfectKeys perfect;
             if (tag == 15) {
                 for (auto n = in.next(); n; --n) {
@@ -2120,7 +2281,7 @@ struct Lower {
                 }
                 if (node_consumed[target] && scan_meta[target].is_scan) {
                     auto &sm = scan_meta[target];
-                    auto &cloned = scan(*input.nodes.at(sm.id), sm.rows, sm.cols, true);
+                    auto &cloned = scan(*input.nodes.at(sm.id), sm.rows, sm.cols, true, sm.layout);
                     if (cloned.type == PhysicalOperatorType::TABLE_SCAN) scan_origin[&cloned] = target;
                     return cloned;
                 }
@@ -2134,15 +2295,24 @@ struct Lower {
                 cols.reserve(n_cols);
                 for (idx_t c = 0; c < n_cols; ++c)
                     cols.push_back(in.next());
-                scan_meta[i] = {id, rows, cols, true};
+                auto selected = in.pos < in.code.size() ? in.next() : 0;
+                const IcebergLayout *layout = nullptr;
+                auto alternatives = input.layouts.scans.find(id);
+                if (alternatives != input.layouts.scans.end()) {
+                    layout = alternatives->second.at(selected);
+                    info.layouts.emplace_back(layout->table, layout->label);
+                } else if (selected) throw Unsupported{"unknown Iceberg layout"};
+                scan_meta[i] = {id, rows, cols, true, layout};
                 auto &lg = *input.nodes.at(id);
                 bool can_copy = lg.type == Op::LOGICAL_GET &&
                                 (lg.Cast<LogicalGet>().GetTable() != nullptr ||
                                  lg.Cast<LogicalGet>().function.GetName() == "iceberg_scan") &&
                                 lg.Cast<LogicalGet>().bind_data &&
                                 !lg.Cast<LogicalGet>().extra_info.sample_options;
-                built[i] = &scan(lg, rows, cols, can_copy || (--scanUses.at(id) > 0));
+                built[i] = &scan(lg, rows, cols, can_copy || (--scanUses.at(id) > 0), layout);
                 if (built[i]->type == PhysicalOperatorType::TABLE_SCAN) scan_origin[built[i]] = i;
+            } else if (tag == 23) {
+                built[i] = &alignedMerge(in, rows);
             } else if (tag == 8) {
                 auto n = in.next();
                 Types empty;
@@ -2512,7 +2682,7 @@ struct Lower {
                         }
                         if (in.pos != in.code.size()) throw Unsupported{"synthesized aggregate trailing bytes"};
                         plan = &lowerAggregate(*plan, rows, shared, std::move(syn_groups),
-                                               std::move(syn_calls), out_types, perfect);
+                                               std::move(syn_calls), out_types, perfect, dense);
                         if (combine_sum && out_types.back().IsAggregateState()) {
                             vector<Expr> final_args, select;
                             for (idx_t j = 0; j < g_count; ++j) select.push_back(ref(out_types, j));
@@ -2632,7 +2802,7 @@ struct Lower {
                     } else {
                         in.pos = in.code.size();
                         plan = &aggregate(*op, *plan, rows, shared,
-                                          has_override_groups ? &override_groups : nullptr, perfect);
+                                          has_override_groups ? &override_groups : nullptr, perfect, dense);
                     }
                 } else if (tag == 6) {
                     auto &right = child();
@@ -2720,22 +2890,50 @@ PhysicalOperator &restoreTypes(ClientContext &ctx, PhysicalPlan &planner, Physic
     return proj;
 }
 
-unique_ptr<QueryResult> execute(ClientContext &ctx, PreparedStatementData &data) {
-    PhysicalResultSink sink(*data.physical_plan, data, ResultOrdering::SOURCE_ORDERED);
-    ResultFormatContext fc{data.types, data.names, ctx.GetClientProperties(), sink.ordering};
-    auto buffer =
-        make_shared_ptr<SimpleBufferedData>(ctx, ResultLifetime::RETAINED, fc, ChunkFormat::InMemory());
-    sink.SetResultBuffer(buffer);
-    Executor executor(ctx);
-    executor.SetResultBuffer(buffer);
-    executor.Initialize(sink);
-    for (;;) {
-        auto state = executor.ExecuteTask();
-        if (state == QueryResultState::EXECUTION_ERROR) executor.ThrowException();
-        if (IsObservable(state)) break;
-        if (state == QueryResultState::BLOCKED) executor.WaitForTask();
+// Hash-join worker tasks obtain their executor from the active ClientContext.
+// Verify that the EXECUTE wrapper kept the supplied plan and start the
+// execution clock only after the wrapper itself has finished preparation.
+struct ExecutionClock final : ClientContextState {
+    PhysicalOperator &root;
+    Clock::time_point start{};
+    explicit ExecutionClock(PhysicalOperator &root) : root(root) {}
+    bool CanRequestRebind() override { return true; }
+    RebindQueryInfo OnFinalizePrepare(ClientContext &, PreparedStatementData &data,
+                                      PreparedStatementMode) override {
+        auto &op = data.physical_plan->Root();
+        if (op.type != PhysicalOperatorType::EXECUTE || &op.Cast<PhysicalExecute>().plan != &root)
+            throw InternalException("physical execution handle was rebound");
+        start = Clock::now();
+        return RebindQueryInfo::DO_NOT_REBIND;
     }
-    return executor.GetResult();
+};
+
+unique_ptr<QueryResult> execute(Connection &con, shared_ptr<PreparedStatementData> data, idx_t &elapsed) {
+    PreparedStatementInfo signature;
+    signature.statement_type = data->statement_type;
+    signature.types = data->types;
+    signature.names = data->names;
+    signature.properties = data->properties;
+    const string name = "__summon_physical_execution";
+    con.context->RunFunctionInTransaction([&] {
+        auto &plans = con.context->client_data->prepared_statements;
+        if (!plans.emplace(Identifier(name), data).second)
+            throw InvalidInputException("physical execution handle already in use");
+    });
+    PreparedStatement handle(con.context, name, "", std::move(signature));
+    auto timer = make_shared_ptr<ExecutionClock>(data->physical_plan->Root());
+    auto &registry = *con.context->registered_state;
+    registry.Insert(name, timer);
+    struct Cleanup {
+        RegisteredStateManager &registry;
+        const string &name;
+        ~Cleanup() { registry.Remove(name); }
+    } cleanup{registry, name};
+    auto result = handle.Execute();
+    elapsed = micros(timer->start);
+    if (!result->HasError() && timer->start == Clock::time_point{})
+        throw InternalException("physical execution start missing");
+    return result;
 }
 
 // DuckDB invokes this callback immediately after Bind, before its dependent
@@ -2797,7 +2995,9 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
     if (statements.size() != 1 || statements[0]->type != StatementType::SELECT_STATEMENT)
         throw std::runtime_error("expected one SELECT");
     auto &ctx = *con.context;
-    unique_ptr<QueryResult> result;
+    PlanTransaction txn(con);
+    auto prepared = make_shared_ptr<PreparedStatementData>(StatementType::SELECT_STATEMENT);
+    prepared->unbound_statement = statements[0]->Copy();
     ctx.RunFunctionInTransaction([&] {
         try {
             Planner bound(ctx);
@@ -2853,7 +3053,7 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
                 LogicalOperatorVisitor::EnumerateExpressions(*node,
                                                              [&](Expr *e) { resolver.VisitExpression(e); });
             }
-            PreparedStatementData data(StatementType::SELECT_STATEMENT);
+            auto &data = *prepared;
             data.names = bound.names;
             data.types = bound.types;
             data.physical_plan = make_uniq<PhysicalPlan>(Allocator::Get(ctx));
@@ -2867,14 +3067,14 @@ unique_ptr<QueryResult> candidate(Connection &con, const string &sql, TestInfo &
                 std::ofstream tree_out(info.path + ".tree");
                 dumpPlanTree(tree_out, arena.Root());
             }
-            start = Clock::now();
-            result = execute(ctx, data);
-            info.execution = micros(start);
+
         } catch (const Unsupported &e) {
             throw std::runtime_error(e.reason);
         }
     });
+    auto result = execute(con, prepared, info.execution);
     if (!result || result->HasError()) throw std::runtime_error(result ? result->GetError() : "empty result");
+    txn.finish();
     return result;
 }
 

@@ -8,6 +8,7 @@ import SummonDB.Optimizer.Evidence
 import SummonDB.Optimizer.Result.Conditional
 import SummonDB.DAG.Compaction.Dense
 import SummonDB.Physical.Access.ScanFilter
+import SummonDB.Physical.Access.ScanLayout
 import SummonDB.Physical.Access.ScanColumns
 import SummonDB.Physical.Join.DynamicFilter
 import SummonDB.Physical.Join.RightBuild
@@ -96,6 +97,12 @@ private def exprAux : Nat → Parser Expr
       guard (s ≤ w && w ≤ 38)
       let n ← signedWord
       return .lit (.num (n / (10^s : ℚ)))
+    | 44 =>
+      guard (Catalog.supportsScalar .like)
+      let col ← exprAux depth
+      let .lit (.scalar (.text a)) ← exprAux depth | failure
+      let .lit (.scalar (.text b)) ← exprAux depth | failure
+      return .call .like col (.lit (.text ("%" ++ a ++ "%" ++ b ++ "%")))
     | 40 | 41 | 42 | 43 =>
       let _ ← exprAux depth
       guard (Catalog.supportsScalar .like)
@@ -487,8 +494,8 @@ private def emitExpr : Expr → Option Code
   | .lit (.scalar (.date d)) => some [12,(decide (d < 0)).toNat,d.natAbs]
   | .call .like a b => do
     let args := (← emitExpr a) ++ (← emitExpr b)
-    -- An interior literal is necessary but not sufficient for an ordered
-    -- wildcard match. Keep LIKE on survivors, including NULL inputs.
+    -- Two nonempty literal runs bracketed by wildcards are exactly ordered,
+    -- nonoverlapping containment. Anchored patterns still need the residual.
     if let .col _ := a then
       if let .lit (.scalar (.text pattern)) := b then
         if !pattern.contains '_' && !pattern.contains '\\' then
@@ -501,8 +508,13 @@ private def emitExpr : Expr → Option Code
             if !literal.isEmpty then
               let bytes := literal.toUTF8.data.toList
               return [tag,7,bytes.length] ++ bytes.map UInt8.toNat ++ args
-        if let [_, first, second, _] := pattern.splitOn "%" then
+        if let [pre, first, second, post] := pattern.splitOn "%" then
           if !pattern.contains '_' && !pattern.contains '\\' && !first.isEmpty && !second.isEmpty then
+            if pre.isEmpty && post.isEmpty then
+              let x := first.toUTF8.data.toList
+              let y := second.toUTF8.data.toList
+              return [44] ++ (← emitExpr a) ++ [7,x.length] ++ x.map UInt8.toNat ++
+                [7,y.length] ++ y.map UInt8.toNat
             let literal := if first.length > second.length then first else second
             let bytes := literal.toUTF8.data.toList
             return [40,7,bytes.length] ++ bytes.map UInt8.toNat ++ args
@@ -825,7 +837,55 @@ private def partialSumSource (graph : DAG.Graph) (widths : List (Option Nat))
       else partialSumSource graph widths uses fuel (i+1+r) (col-w)
     | _ => none
 
-private def finishExport (input decimals integers keyRanges : List Code) (constraints : DAG.TableConstraints) (sources : Schemas)
+private def scanLayoutProfile (scan width : Nat) (record : Code) : Option Physical.ScanLayout := do
+  let 89 :: id :: layout :: cols :: groups :: words := record | none
+  guard (id == scan && cols == width && cols > 0 && groups > 0)
+  let data := words.toArray
+  guard (data.size == 3 * cols * groups)
+  return ⟨layout, Array.ofFn fun (i : Fin groups) =>
+    Array.ofFn fun (j : Fin cols) =>
+      let k := 3 * (i.val * cols + j.val)
+      ⟨data[k]!, data[k+1]!, data[k+2]!⟩⟩
+
+-- Fuse two inner equijoins over aligned file ranges. The certificate
+-- guarantees unique dimension keys and unique bridge key pairs.
+private def alignedMerge (graph : DAG.Graph) (uses : List Nat) (profiles : List Code)
+    (i : Nat) (layout : Option (List Nat)) : Option Code := do
+  guard (layout == some [0,2,3,4,5,8])
+  let single := fun (j : Nat) => do
+    guard (uses.count j == 1)
+    graph[j]?
+  let scan := fun (j role : Nat) => do
+    let .scan name ← single j | none
+    let id ← name.toNat?
+    guard (profiles.contains [87,id,role])
+    return id
+  let projected := fun (j role : Nat) (cols : List Nat) => do
+    let .project es c ← single j | none
+    guard (es == cols.map Expr.col)
+    scan (j+1+c) role
+  let some (.join .inner pred l r) := graph[i]? | none
+  let keys := Physical.extractEquiSpec 6 pred
+  guard (keys.residual == .const true &&
+    (keys.keys == [⟨2,1⟩,⟨1,0⟩] || keys.keys == [⟨1,0⟩,⟨2,1⟩]))
+  let fact ← projected (i+1+l) 0 [0,1,2,4,5,6]
+  let j := i+1+r
+  let .project es c ← single j | none
+  guard (es == DAG.prefixCols 3)
+  let k := j+1+c
+  let .join .inner bridgePred bl br ← single k | none
+  let onKey := Physical.extractEquiSpec 3 bridgePred
+  guard (onKey.residual == .const true && onKey.keys == [⟨0,0⟩])
+  let bridge ← projected (k+1+bl) 1 [0,1,3]
+  let p := k+1+br
+  let .project [.col 0] pc ← single p | none
+  let f := p+1+pc
+  let .filter test fc ← single f | none
+  let dim ← scan (f+1+fc) 2
+  let .eq (.call .like (.col 1) (.lit (.text _))) (.lit (.scalar (.bool true))) := test | none
+  return [23,fact,bridge,dim] ++ (← emitPred test)
+
+private def finishExport (input decimals integers keyRanges profiles : List Code) (constraints : DAG.TableConstraints) (sources : Schemas)
     (projects : String → Bool) (storage : Stats)
     {o : Optimizer} {q : OptimizationRequest} (r : OptimizationResult o q) :
     Option (List Code) := do
@@ -934,6 +994,15 @@ private def finishExport (input decimals integers keyRanges : List Code) (constr
   let scanCols := Physical.planScanColumns orientedPlan sources projects
   let scanFilts := Physical.scanFilters orientedPlan
   let calcFilts := Physical.calcScanFilters orientedPlan
+  let mayReorder := !profiles.isEmpty && Physical.scanLayoutOrderSafe orientedGraph
+    (fun j => (DAG.read facts j).2.2.1) (DAG.read orientedWidths)
+  let layoutId := fun (id i : Nat) (cols : List Nat) => Id.run do
+    if !mayReorder then return 0
+    let some plan := (scanFilts ++ calcFilts.map Prod.fst).find? (·.scanOffset == i) | return 0
+    let some width := DAG.read orientedWidths i | return 0
+    let retained := if cols.isEmpty then List.range width else cols
+    return Physical.chooseScanLayout (profiles.filterMap (scanLayoutProfile id width))
+      retained plan.pushed
   let remapDynTargets := fun (targets : List Physical.DynamicFilterTarget) =>
     targets.filterMap fun t =>
       match scanCols.find? (·.scanOffset == t.scanNode) with
@@ -962,9 +1031,9 @@ private def finishExport (input decimals integers keyRanges : List Code) (constr
           if let [target] := remapDynTargets [⟨0,scan,k⟩] then
             return [0,rows,0] ++ c ++ [target.scanNode,target.scanCol,key.descending.toNat]
     if let [0,id] := c then
-      match scanCols.find? (·.scanOffset == i) with
-      | some scp => return [0, rows, 0, 0, id, scp.cols.length] ++ scp.cols
-      | none => return [0, rows, 0, 0, id, 0]
+      let cols := ((scanCols.find? (·.scanOffset == i)).map (·.cols)).getD []
+      let suffix := if profiles.isEmpty then [] else [layoutId id i cols]
+      return [0,rows,0,0,id,cols.length] ++ cols ++ suffix
     if let some (.project es child) := orientedGraph[i]? then
       if let some layout := joinLayouts.lookup (i+1+child) then
         let es' := es.map (Physical.remapExpr layout)
@@ -1070,6 +1139,38 @@ private def finishExport (input decimals integers keyRanges : List Code) (constr
       let body ← if layout.isSome then emit [] (.aggregate g' child) else some c
       if partials.any (·.1 == i) then return [0,rows,0,16] ++ body
       if partials.any (·.2 == i) then return [0,rows,0,19] ++ body
+      -- Resolve native type and range facts before scan-column remapping.
+      -- Only the ordinary aggregate body uses the remapped positions.
+      let src := i+1+child
+      let profile := fun (col kind : Nat) => do
+        let (scan,k) ← Physical.traceProbeColToScan orientedGraph src col
+        let .scan name ← orientedGraph[scan]? | none
+        let id ← name.toNat?
+        keyRanges.findSome? fun
+          | [95,s,c,lo,hi,t] => if s == id && c == k && t == kind then some (lo,hi) else none
+          | _ => none
+      if let some (lo,hi) := Physical.planDenseSum g (DAG.read orientedStats src).rows
+          (fun k => profile k 2) (fun k => (profile k 3).isSome) then
+        -- File tasks can finish groups independently only on a bare scan
+        -- (possibly column projected) certified disjoint on this exact key.
+        let ordered : Option (List Nat) := do
+          let ⟨[.col key], none, [⟨.sum (.col value), false, .const true, []⟩]⟩ := g | none
+          let (scan,k) ← Physical.traceProbeColToScan orientedGraph src key
+          let (other,v) ← Physical.traceProbeColToScan orientedGraph src value
+          guard (other == scan && uses.count src == 1 && uses.count scan == 1)
+          if scan != src then
+            let some (.project es c) := orientedGraph[src]? | none
+            guard (src + 1 + c == scan && es.all fun e => match e with
+              | .col _ => true
+              | _ => false)
+          let .scan name ← orientedGraph[scan]? | none
+          let id ← name.toNat?
+          guard (profiles.any fun
+            | [88,s,col,files] => s == id && col == k && files > 1
+            | _ => false)
+          return [22,id,k,v]
+        if let some instruction := ordered then return [0,rows,0] ++ instruction ++ body
+        return [0,rows,0,21,lo,hi] ++ body
       let scales := g.calls.zipIdx.filterMap fun (call,j) => do
         let .sum (.mul (.col col) (.lit (.scalar (.num k)))) := call.fn | none
         guard (layout.isNone && scaleSupported && call == {fn := call.fn})
@@ -1113,6 +1214,9 @@ private def finishExport (input decimals integers keyRanges : List Code) (constr
       return [0, rows, shared.length] ++
         shared.flatMap (fun (a,b,d) => [a,b,(d.map Nat.succ).getD 0]) ++ perfect.getD [] ++ body
     if let some (.join kind pred l r) := orientedGraph[i]? then
+      if mayReorder && profiles.any (·.head? == some 87) then
+        if let some merge := alignedMerge orientedGraph uses profiles i (joinLayouts.lookup i) then
+          return [0,rows,0] ++ merge
       -- A filtered NOT IN is precisely NOT mark, including UNKNOWN
       -- for a nullable probe or build and TRUE for an empty build.
       if kind == .anti then
@@ -1187,7 +1291,8 @@ private def optimizeWith (disabled : List String) (wire : List Code)
   let (pushable,wire) := wire.partition (fun c => c.head? == some 93)
   let (integers,wire) := wire.partition (fun c => c.head? == some 92)
   let (decimals,rest) := wire.partition (fun c => c.head? == some 91)
-  let (metadata,input) := rest.partition (fun c => c.head? == some 90)
+  let (metadata,rest) := rest.partition (fun c => c.head? == some 90)
+  let (profiles,input) := rest.partition (fun c => c.head? == some 89 || c.head? == some 88 || c.head? == some 87)
   let graph ← bindTree input
   let scans := input.filterMap fun
     | 0 :: id :: meta => some (toString id, meta)
@@ -1218,7 +1323,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
   let baseEvidence := evidenceRecs.filterMap parseEvidenceRecord
   if baseEvidence.isEmpty && nnRecs.isEmpty && pkRecs.isEmpty && fkRecs.isEmpty then
     let r ← Optimizer.optimize o q
-    finishExport input decimals integers keyRanges DAG.TableConstraints.none sources projects storage r
+    finishExport input decimals integers keyRanges profiles DAG.TableConstraints.none sources projects storage r
   else
     let nonNullList : List (String × List Nat) := nnRecs.filterMap fun
       | 97 :: id :: cols => some (toString id, cols)
@@ -1251,7 +1356,7 @@ private def optimizeWith (disabled : List String) (wire : List Code)
       useExactCounts
     }
     let cr ← o.optimizeWithEvidence q ev
-    finishExport input decimals integers keyRanges ev.toTableConstraints sources projects storage cr.result
+    finishExport input decimals integers keyRanges profiles ev.toTableConstraints sources projects storage cr.result
 
 -- With composition disabled both projections must survive export.
 private def pair : List Code := [[1,0,2,0,0,0,1], [1,0,2,0,1,0,0], [0,2,100,0,0]]

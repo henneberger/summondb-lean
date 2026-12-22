@@ -1,496 +1,490 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500" role="img" aria-labelledby="tt desc"><title id="tt">TPC-H execution time by query</title><desc id="desc">All 22 queries at scale factor 2, one thread. The two panels compare DuckDB and SummonDB on native tables and Iceberg v3 in milliseconds. Each panel has its own linear scale.</desc>
-<rect x="0.00" y="0.00" width="1200.00" height="1500.00" rx="0" fill="#071625"/>
-<rect x="48.00" y="45.00" width="8.00" height="16.00" rx="2" fill="#55ecc1"/>
-<rect x="60.00" y="35.00" width="8.00" height="26.00" rx="2" fill="#55ecc1"/>
-<rect x="72.00" y="25.00" width="8.00" height="36.00" rx="2" fill="#55ecc1"/>
-<text x="96.00" y="60.00" fill="#f1f5f7" font-family="Arial, sans-serif" font-size="31" font-weight="700" letter-spacing="0" text-anchor="start">SummonDB</text>
-<text x="1154.00" y="59.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="1" text-anchor="end">TPC-H    /    SF2    /    1 THREAD</text>
-<text x="44.00" y="132.00" fill="#f1f5f7" font-family="Arial, sans-serif" font-size="61" font-weight="700" letter-spacing="-1" text-anchor="start">Execution time by query</text>
-<text x="49.00" y="178.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="26" font-weight="400" letter-spacing="0" text-anchor="start">Milliseconds   •   Lower is better</text>
-<rect x="725.00" y="160.00" width="32.00" height="14.00" rx="3" fill="#ffbf69"/>
-<text x="767.00" y="178.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="26" font-weight="700" letter-spacing="0" text-anchor="start">DuckDB</text>
-<rect x="910.00" y="160.00" width="32.00" height="14.00" rx="3" fill="#55ecc1"/>
-<text x="952.00" y="178.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="26" font-weight="700" letter-spacing="0" text-anchor="start">SummonDB</text>
-<rect x="50.00" y="200.00" width="1100.00" height="1.00" rx="0" fill="#345066"/>
-<text x="113.00" y="242.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="0" text-anchor="start">Native tables</text>
-<text x="572.00" y="242.00" fill="#55ecc1" font-family="Arial, sans-serif" font-size="25" font-weight="700" letter-spacing="0" text-anchor="end">3.5% less time</text>
-<text x="113.00" y="275.00" fill="#ffbf69" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">1,720.8 ms</text>
-<text x="259.00" y="275.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="21" font-weight="400" letter-spacing="0" text-anchor="start">vs</text>
-<text x="302.00" y="275.00" fill="#55ecc1" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">1,660.1 ms</text>
-<text x="113.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">0</text>
-<rect x="113.00" y="327.00" width="1.50" height="1011.00" rx="0" fill="#536e82"/>
-<text x="181.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">50</text>
-<rect x="181.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="249.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">100</text>
-<rect x="249.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="317.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">150</text>
-<rect x="317.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="385.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">200</text>
-<rect x="385.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="453.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">250</text>
-<rect x="453.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="521.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">300</text>
-<rect x="521.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="98.00" y="357.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q01</text>
-<g class="measurement"><title>Q1 native DuckDB 116.2220 ms</title>
-<rect x="113.00" y="333.60" width="158.06" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="278.06" y="346.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">116.2</text>
-</g>
-<g class="measurement"><title>Q1 native SummonDB 114.6900 ms</title>
-<rect x="113.00" y="352.80" width="155.98" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="275.98" y="365.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">114.7</text>
-</g>
-<rect x="47.00" y="373.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="403.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q02</text>
-<g class="measurement"><title>Q2 native DuckDB 5.9925 ms</title>
-<rect x="113.00" y="379.60" width="8.15" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="128.15" y="392.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">6.0</text>
-</g>
-<g class="measurement"><title>Q2 native SummonDB 8.2860 ms</title>
-<rect x="113.00" y="398.80" width="11.27" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="131.27" y="411.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">8.3</text>
-</g>
-<rect x="47.00" y="419.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="449.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q03</text>
-<g class="measurement"><title>Q3 native DuckDB 50.5405 ms</title>
-<rect x="113.00" y="425.60" width="68.74" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="188.74" y="438.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">50.5</text>
-</g>
-<g class="measurement"><title>Q3 native SummonDB 50.5875 ms</title>
-<rect x="113.00" y="444.80" width="68.80" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="188.80" y="457.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">50.6</text>
-</g>
-<rect x="47.00" y="465.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="495.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q04</text>
-<g class="measurement"><title>Q4 native DuckDB 43.9140 ms</title>
-<rect x="113.00" y="471.60" width="59.72" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="179.72" y="484.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">43.9</text>
-</g>
-<g class="measurement"><title>Q4 native SummonDB 44.2380 ms</title>
-<rect x="113.00" y="490.80" width="60.16" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="180.16" y="503.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">44.2</text>
-</g>
-<rect x="47.00" y="511.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="541.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q05</text>
-<g class="measurement"><title>Q5 native DuckDB 54.6840 ms</title>
-<rect x="113.00" y="517.60" width="74.37" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="194.37" y="530.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">54.7</text>
-</g>
-<g class="measurement"><title>Q5 native SummonDB 56.1080 ms</title>
-<rect x="113.00" y="536.80" width="76.31" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="196.31" y="549.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">56.1</text>
-</g>
-<rect x="47.00" y="557.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="587.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q06</text>
-<g class="measurement"><title>Q6 native DuckDB 25.9245 ms</title>
-<rect x="113.00" y="563.60" width="35.26" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="155.26" y="576.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">25.9</text>
-</g>
-<g class="measurement"><title>Q6 native SummonDB 26.0395 ms</title>
-<rect x="113.00" y="582.80" width="35.41" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="155.41" y="595.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">26.0</text>
-</g>
-<rect x="47.00" y="603.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="633.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q07</text>
-<g class="measurement"><title>Q7 native DuckDB 54.9270 ms</title>
-<rect x="113.00" y="609.60" width="74.70" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="194.70" y="622.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">54.9</text>
-</g>
-<g class="measurement"><title>Q7 native SummonDB 54.7955 ms</title>
-<rect x="113.00" y="628.80" width="74.52" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="194.52" y="641.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">54.8</text>
-</g>
-<rect x="47.00" y="649.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="679.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q08</text>
-<g class="measurement"><title>Q8 native DuckDB 51.1840 ms</title>
-<rect x="113.00" y="655.60" width="69.61" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="189.61" y="668.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">51.2</text>
-</g>
-<g class="measurement"><title>Q8 native SummonDB 53.1200 ms</title>
-<rect x="113.00" y="674.80" width="72.24" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="192.24" y="687.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">53.1</text>
-</g>
-<rect x="47.00" y="695.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="725.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q09</text>
-<g class="measurement"><title>Q9 native DuckDB 199.6045 ms</title>
-<rect x="113.00" y="701.60" width="271.46" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="391.46" y="714.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">199.6</text>
-</g>
-<g class="measurement"><title>Q9 native SummonDB 201.9920 ms</title>
-<rect x="113.00" y="720.80" width="274.71" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="394.71" y="733.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">202.0</text>
-</g>
-<rect x="47.00" y="741.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="771.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q10</text>
-<g class="measurement"><title>Q10 native DuckDB 99.6465 ms</title>
-<rect x="113.00" y="747.60" width="135.52" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="255.52" y="760.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">99.6</text>
-</g>
-<g class="measurement"><title>Q10 native SummonDB 68.3670 ms</title>
-<rect x="113.00" y="766.80" width="92.98" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="212.98" y="779.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">68.4</text>
-</g>
-<rect x="47.00" y="787.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="817.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q11</text>
-<g class="measurement"><title>Q11 native DuckDB 7.7535 ms</title>
-<rect x="113.00" y="793.60" width="10.54" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="130.54" y="806.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.8</text>
-</g>
-<g class="measurement"><title>Q11 native SummonDB 7.3310 ms</title>
-<rect x="113.00" y="812.80" width="9.97" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="129.97" y="825.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.3</text>
-</g>
-<rect x="47.00" y="833.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="863.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q12</text>
-<g class="measurement"><title>Q12 native DuckDB 54.8765 ms</title>
-<rect x="113.00" y="839.60" width="74.63" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="194.63" y="852.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">54.9</text>
-</g>
-<g class="measurement"><title>Q12 native SummonDB 55.8670 ms</title>
-<rect x="113.00" y="858.80" width="75.98" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="195.98" y="871.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">55.9</text>
-</g>
-<rect x="47.00" y="879.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="909.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q13</text>
-<g class="measurement"><title>Q13 native DuckDB 283.7030 ms</title>
-<rect x="113.00" y="885.60" width="385.84" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="505.84" y="898.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">283.7</text>
-</g>
-<g class="measurement"><title>Q13 native SummonDB 272.5535 ms</title>
-<rect x="113.00" y="904.80" width="370.67" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="490.67" y="917.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">272.6</text>
-</g>
-<rect x="47.00" y="925.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="955.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q14</text>
-<g class="measurement"><title>Q14 native DuckDB 40.6450 ms</title>
-<rect x="113.00" y="931.60" width="55.28" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="175.28" y="944.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">40.6</text>
-</g>
-<g class="measurement"><title>Q14 native SummonDB 37.9120 ms</title>
-<rect x="113.00" y="950.80" width="51.56" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="171.56" y="963.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">37.9</text>
-</g>
-<rect x="47.00" y="971.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1001.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q15</text>
-<g class="measurement"><title>Q15 native DuckDB 32.6270 ms</title>
-<rect x="113.00" y="977.60" width="44.37" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="164.37" y="990.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">32.6</text>
-</g>
-<g class="measurement"><title>Q15 native SummonDB 32.5070 ms</title>
-<rect x="113.00" y="996.80" width="44.21" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="164.21" y="1009.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">32.5</text>
-</g>
-<rect x="47.00" y="1017.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1047.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q16</text>
-<g class="measurement"><title>Q16 native DuckDB 31.1170 ms</title>
-<rect x="113.00" y="1023.60" width="42.32" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="162.32" y="1036.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">31.1</text>
-</g>
-<g class="measurement"><title>Q16 native SummonDB 31.2845 ms</title>
-<rect x="113.00" y="1042.80" width="42.55" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="162.55" y="1055.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">31.3</text>
-</g>
-<rect x="47.00" y="1063.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1093.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q17</text>
-<g class="measurement"><title>Q17 native DuckDB 53.4710 ms</title>
-<rect x="113.00" y="1069.60" width="72.72" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="192.72" y="1082.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">53.5</text>
-</g>
-<g class="measurement"><title>Q17 native SummonDB 49.4795 ms</title>
-<rect x="113.00" y="1088.80" width="67.29" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="187.29" y="1101.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">49.5</text>
-</g>
-<rect x="47.00" y="1109.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1139.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q18</text>
-<g class="measurement"><title>Q18 native DuckDB 252.5930 ms</title>
-<rect x="113.00" y="1115.60" width="343.53" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="463.53" y="1128.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">252.6</text>
-</g>
-<g class="measurement"><title>Q18 native SummonDB 232.3610 ms</title>
-<rect x="113.00" y="1134.80" width="316.01" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="436.01" y="1147.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">232.4</text>
-</g>
-<rect x="47.00" y="1155.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1185.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q19</text>
-<g class="measurement"><title>Q19 native DuckDB 37.6105 ms</title>
-<rect x="113.00" y="1161.60" width="51.15" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="171.15" y="1174.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">37.6</text>
-</g>
-<g class="measurement"><title>Q19 native SummonDB 37.8300 ms</title>
-<rect x="113.00" y="1180.80" width="51.45" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="171.45" y="1193.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">37.8</text>
-</g>
-<rect x="47.00" y="1201.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1231.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q20</text>
-<g class="measurement"><title>Q20 native DuckDB 61.6585 ms</title>
-<rect x="113.00" y="1207.60" width="83.86" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="203.86" y="1220.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">61.7</text>
-</g>
-<g class="measurement"><title>Q20 native SummonDB 58.5350 ms</title>
-<rect x="113.00" y="1226.80" width="79.61" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="199.61" y="1239.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">58.5</text>
-</g>
-<rect x="47.00" y="1247.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1277.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q21</text>
-<g class="measurement"><title>Q21 native DuckDB 130.8700 ms</title>
-<rect x="113.00" y="1253.60" width="177.98" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="297.98" y="1266.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">130.9</text>
-</g>
-<g class="measurement"><title>Q21 native SummonDB 133.8975 ms</title>
-<rect x="113.00" y="1272.80" width="182.10" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="302.10" y="1285.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">133.9</text>
-</g>
-<rect x="47.00" y="1293.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="98.00" y="1323.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q22</text>
-<g class="measurement"><title>Q22 native DuckDB 31.1870 ms</title>
-<rect x="113.00" y="1299.60" width="42.41" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="162.41" y="1312.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">31.2</text>
-</g>
-<g class="measurement"><title>Q22 native SummonDB 32.3245 ms</title>
-<rect x="113.00" y="1318.80" width="43.96" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="163.96" y="1331.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">32.3</text>
-</g>
-<text x="675.00" y="242.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="0" text-anchor="start">Iceberg v3</text>
-<text x="1134.00" y="242.00" fill="#55ecc1" font-family="Arial, sans-serif" font-size="25" font-weight="700" letter-spacing="0" text-anchor="end">9.1% less time</text>
-<text x="675.00" y="275.00" fill="#ffbf69" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">3,941.2 ms</text>
-<text x="821.00" y="275.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="21" font-weight="400" letter-spacing="0" text-anchor="start">vs</text>
-<text x="864.00" y="275.00" fill="#55ecc1" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">3,581.8 ms</text>
-<text x="675.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">0</text>
-<rect x="675.00" y="327.00" width="1.50" height="1011.00" rx="0" fill="#536e82"/>
-<text x="743.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">75</text>
-<rect x="743.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="811.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">150</text>
-<rect x="811.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="879.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">225</text>
-<rect x="879.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="947.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">300</text>
-<rect x="947.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="1015.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">375</text>
-<rect x="1015.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="1083.00" y="316.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">450</text>
-<rect x="1083.00" y="327.00" width="1.00" height="1011.00" rx="0" fill="#1c3447"/>
-<text x="660.00" y="357.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q01</text>
-<g class="measurement"><title>Q1 Iceberg v3 DuckDB 278.6130 ms</title>
-<rect x="675.00" y="333.60" width="252.61" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="934.61" y="346.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">278.6</text>
-</g>
-<g class="measurement"><title>Q1 Iceberg v3 SummonDB 246.0490 ms</title>
-<rect x="675.00" y="352.80" width="223.08" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="905.08" y="365.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">246.0</text>
-</g>
-<rect x="609.00" y="373.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="403.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q02</text>
-<g class="measurement"><title>Q2 Iceberg v3 DuckDB 25.6115 ms</title>
-<rect x="675.00" y="379.60" width="23.22" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="705.22" y="392.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">25.6</text>
-</g>
-<g class="measurement"><title>Q2 Iceberg v3 SummonDB 17.4915 ms</title>
-<rect x="675.00" y="398.80" width="15.86" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="697.86" y="411.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.5</text>
-</g>
-<rect x="609.00" y="419.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="449.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q03</text>
-<g class="measurement"><title>Q3 Iceberg v3 DuckDB 160.4040 ms</title>
-<rect x="675.00" y="425.60" width="145.43" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="827.43" y="438.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">160.4</text>
-</g>
-<g class="measurement"><title>Q3 Iceberg v3 SummonDB 160.8550 ms</title>
-<rect x="675.00" y="444.80" width="145.84" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="827.84" y="457.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">160.9</text>
-</g>
-<rect x="609.00" y="465.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="495.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q04</text>
-<g class="measurement"><title>Q4 Iceberg v3 DuckDB 86.4400 ms</title>
-<rect x="675.00" y="471.60" width="78.37" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="760.37" y="484.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">86.4</text>
-</g>
-<g class="measurement"><title>Q4 Iceberg v3 SummonDB 84.1305 ms</title>
-<rect x="675.00" y="490.80" width="76.28" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="758.28" y="503.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">84.1</text>
-</g>
-<rect x="609.00" y="511.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="541.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q05</text>
-<g class="measurement"><title>Q5 Iceberg v3 DuckDB 167.8270 ms</title>
-<rect x="675.00" y="517.60" width="152.16" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="834.16" y="530.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">167.8</text>
-</g>
-<g class="measurement"><title>Q5 Iceberg v3 SummonDB 171.6380 ms</title>
-<rect x="675.00" y="536.80" width="155.62" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="837.62" y="549.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">171.6</text>
-</g>
-<rect x="609.00" y="557.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="587.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q06</text>
-<g class="measurement"><title>Q6 Iceberg v3 DuckDB 97.2045 ms</title>
-<rect x="675.00" y="563.60" width="88.13" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="770.13" y="576.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">97.2</text>
-</g>
-<g class="measurement"><title>Q6 Iceberg v3 SummonDB 97.6875 ms</title>
-<rect x="675.00" y="582.80" width="88.57" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="770.57" y="595.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">97.7</text>
-</g>
-<rect x="609.00" y="603.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="633.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q07</text>
-<g class="measurement"><title>Q7 Iceberg v3 DuckDB 169.6985 ms</title>
-<rect x="675.00" y="609.60" width="153.86" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="835.86" y="622.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">169.7</text>
-</g>
-<g class="measurement"><title>Q7 Iceberg v3 SummonDB 168.4700 ms</title>
-<rect x="675.00" y="628.80" width="152.75" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="834.75" y="641.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">168.5</text>
-</g>
-<rect x="609.00" y="649.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="679.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q08</text>
-<g class="measurement"><title>Q8 Iceberg v3 DuckDB 217.3710 ms</title>
-<rect x="675.00" y="655.60" width="197.08" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="879.08" y="668.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">217.4</text>
-</g>
-<g class="measurement"><title>Q8 Iceberg v3 SummonDB 221.2635 ms</title>
-<rect x="675.00" y="674.80" width="200.61" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="882.61" y="687.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">221.3</text>
-</g>
-<rect x="609.00" y="695.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="725.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q09</text>
-<g class="measurement"><title>Q9 Iceberg v3 DuckDB 409.4170 ms</title>
-<rect x="675.00" y="701.60" width="371.20" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="1053.20" y="714.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">409.4</text>
-</g>
-<g class="measurement"><title>Q9 Iceberg v3 SummonDB 375.2705 ms</title>
-<rect x="675.00" y="720.80" width="340.25" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="1022.25" y="733.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">375.3</text>
-</g>
-<rect x="609.00" y="741.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="771.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q10</text>
-<g class="measurement"><title>Q10 Iceberg v3 DuckDB 205.7640 ms</title>
-<rect x="675.00" y="747.60" width="186.56" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="868.56" y="760.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">205.8</text>
-</g>
-<g class="measurement"><title>Q10 Iceberg v3 SummonDB 193.2250 ms</title>
-<rect x="675.00" y="766.80" width="175.19" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="857.19" y="779.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">193.2</text>
-</g>
-<rect x="609.00" y="787.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="817.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q11</text>
-<g class="measurement"><title>Q11 Iceberg v3 DuckDB 22.8725 ms</title>
-<rect x="675.00" y="793.60" width="20.74" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="702.74" y="806.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">22.9</text>
-</g>
-<g class="measurement"><title>Q11 Iceberg v3 SummonDB 15.1390 ms</title>
-<rect x="675.00" y="812.80" width="13.73" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="695.73" y="825.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">15.1</text>
-</g>
-<rect x="609.00" y="833.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="863.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q12</text>
-<g class="measurement"><title>Q12 Iceberg v3 DuckDB 106.0145 ms</title>
-<rect x="675.00" y="839.60" width="96.12" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="778.12" y="852.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">106.0</text>
-</g>
-<g class="measurement"><title>Q12 Iceberg v3 SummonDB 108.6070 ms</title>
-<rect x="675.00" y="858.80" width="98.47" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="780.47" y="871.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">108.6</text>
-</g>
-<rect x="609.00" y="879.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="909.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q13</text>
-<g class="measurement"><title>Q13 Iceberg v3 DuckDB 424.0855 ms</title>
-<rect x="675.00" y="885.60" width="384.50" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="1066.50" y="898.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">424.1</text>
-</g>
-<g class="measurement"><title>Q13 Iceberg v3 SummonDB 326.1065 ms</title>
-<rect x="675.00" y="904.80" width="295.67" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="977.67" y="917.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">326.1</text>
-</g>
-<rect x="609.00" y="925.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="955.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q14</text>
-<g class="measurement"><title>Q14 Iceberg v3 DuckDB 159.5030 ms</title>
-<rect x="675.00" y="931.60" width="144.62" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="826.62" y="944.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">159.5</text>
-</g>
-<g class="measurement"><title>Q14 Iceberg v3 SummonDB 145.8960 ms</title>
-<rect x="675.00" y="950.80" width="132.28" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="814.28" y="963.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">145.9</text>
-</g>
-<rect x="609.00" y="971.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1001.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q15</text>
-<g class="measurement"><title>Q15 Iceberg v3 DuckDB 95.8160 ms</title>
-<rect x="675.00" y="977.60" width="86.87" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="768.87" y="990.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">95.8</text>
-</g>
-<g class="measurement"><title>Q15 Iceberg v3 SummonDB 95.7450 ms</title>
-<rect x="675.00" y="996.80" width="86.81" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="768.81" y="1009.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">95.7</text>
-</g>
-<rect x="609.00" y="1017.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1047.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q16</text>
-<g class="measurement"><title>Q16 Iceberg v3 DuckDB 36.6530 ms</title>
-<rect x="675.00" y="1023.60" width="33.23" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="715.23" y="1036.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">36.7</text>
-</g>
-<g class="measurement"><title>Q16 Iceberg v3 SummonDB 38.3260 ms</title>
-<rect x="675.00" y="1042.80" width="34.75" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="716.75" y="1055.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">38.3</text>
-</g>
-<rect x="609.00" y="1063.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1093.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q17</text>
-<g class="measurement"><title>Q17 Iceberg v3 DuckDB 214.1840 ms</title>
-<rect x="675.00" y="1069.60" width="194.19" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="876.19" y="1082.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">214.2</text>
-</g>
-<g class="measurement"><title>Q17 Iceberg v3 SummonDB 211.3245 ms</title>
-<rect x="675.00" y="1088.80" width="191.60" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="873.60" y="1101.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">211.3</text>
-</g>
-<rect x="609.00" y="1109.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1139.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q18</text>
-<g class="measurement"><title>Q18 Iceberg v3 DuckDB 345.9845 ms</title>
-<rect x="675.00" y="1115.60" width="313.69" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="995.69" y="1128.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">346.0</text>
-</g>
-<g class="measurement"><title>Q18 Iceberg v3 SummonDB 312.9715 ms</title>
-<rect x="675.00" y="1134.80" width="283.76" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="965.76" y="1147.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">313.0</text>
-</g>
-<rect x="609.00" y="1155.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1185.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q19</text>
-<g class="measurement"><title>Q19 Iceberg v3 DuckDB 166.4085 ms</title>
-<rect x="675.00" y="1161.60" width="150.88" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="832.88" y="1174.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">166.4</text>
-</g>
-<g class="measurement"><title>Q19 Iceberg v3 SummonDB 156.5780 ms</title>
-<rect x="675.00" y="1180.80" width="141.96" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="823.96" y="1193.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">156.6</text>
-</g>
-<rect x="609.00" y="1201.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1231.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q20</text>
-<g class="measurement"><title>Q20 Iceberg v3 DuckDB 135.2665 ms</title>
-<rect x="675.00" y="1207.60" width="122.64" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="804.64" y="1220.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">135.3</text>
-</g>
-<g class="measurement"><title>Q20 Iceberg v3 SummonDB 133.1470 ms</title>
-<rect x="675.00" y="1226.80" width="120.72" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="802.72" y="1239.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">133.1</text>
-</g>
-<rect x="609.00" y="1247.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1277.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q21</text>
-<g class="measurement"><title>Q21 Iceberg v3 DuckDB 360.2170 ms</title>
-<rect x="675.00" y="1253.60" width="326.60" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="1008.60" y="1266.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">360.2</text>
-</g>
-<g class="measurement"><title>Q21 Iceberg v3 SummonDB 249.3400 ms</title>
-<rect x="675.00" y="1272.80" width="226.07" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="908.07" y="1285.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">249.3</text>
-</g>
-<rect x="609.00" y="1293.00" width="541.00" height="1.00" rx="0" fill="#162e42"/>
-<text x="660.00" y="1323.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="0" text-anchor="end">Q22</text>
-<g class="measurement"><title>Q22 Iceberg v3 DuckDB 55.8250 ms</title>
-<rect x="675.00" y="1299.60" width="50.61" height="13.60" rx="2" fill="#ffbf69"/>
-<text x="732.61" y="1312.70" fill="#ffbf69" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">55.8</text>
-</g>
-<g class="measurement"><title>Q22 Iceberg v3 SummonDB 52.5140 ms</title>
-<rect x="675.00" y="1318.80" width="47.61" height="13.60" rx="2" fill="#55ecc1"/>
-<text x="729.61" y="1331.90" fill="#55ecc1" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">52.5</text>
-</g>
-<rect x="604.00" y="219.00" width="1.00" height="1120.00" rx="0" fill="#35506e"/>
-<rect x="48.00" y="1357.00" width="1104.00" height="1.00" rx="0" fill="#345066"/>
-<text x="48.00" y="1393.00" fill="#edf5fc" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">22 queries  •  1 warmup + 2 measured runs  •  Each panel has its own scale</text>
-<text x="48.00" y="1431.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start">Bars show medians. Totals sum unrounded medians. Planning and binding excluded.</text>
-<text x="48.00" y="1469.00" fill="#aec3d5" font-family="Arial, sans-serif" font-size="21" font-weight="400" letter-spacing="0" text-anchor="start">DuckDB 2.0.1 physical executor for both planners  /  Unofficial benchmark</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500" role="img" aria-labelledby="tt desc"><title id="tt">TPC-H SF2 execution times by query</title><desc id="desc">All 22 queries. Each group compares DuckDB, SummonDB, DuckDB on Iceberg and SummonDB on Iceberg in milliseconds on one linear scale.</desc>
+<rect x="0.00" y="0.00" width="1200.00" height="1500.00" rx="0" fill="#081728"/>
+<rect x="42.00" y="39.00" width="8.00" height="15.00" rx="2" fill="#51e5ba"/>
+<rect x="54.00" y="31.00" width="8.00" height="23.00" rx="2" fill="#51e5ba"/>
+<rect x="66.00" y="23.00" width="8.00" height="31.00" rx="2" fill="#51e5ba"/>
+<text x="89.00" y="54.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="0" text-anchor="start">SummonDB</text>
+<text x="1158.00" y="53.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="1" text-anchor="end">TPC-H   /   SF2   /   4 THREADS</text>
+<text x="40.00" y="120.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="57" font-weight="700" letter-spacing="-1" text-anchor="start">Execution time by query</text>
+<text x="1158.00" y="117.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" text-anchor="end">Milliseconds  •  Lower is better</text>
+<rect x="42.00" y="149.00" width="26.00" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="77.00" y="163.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="start">DuckDB</text>
+<text x="77.00" y="199.00" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">532.5 ms total</text>
+<rect x="302.00" y="149.00" width="26.00" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="337.00" y="163.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="start">SummonDB</text>
+<text x="337.00" y="199.00" fill="#51e5ba" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">471.8 ms total</text>
+<rect x="570.00" y="149.00" width="26.00" height="13.00" rx="2" fill="#ff907b"/>
+<text x="605.00" y="163.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="start">DuckDB + Iceberg</text>
+<text x="605.00" y="199.00" fill="#ff907b" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">1,146.0 ms total</text>
+<rect x="860.00" y="149.00" width="26.00" height="13.00" rx="2" fill="#78bdff"/>
+<text x="895.00" y="163.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="start">SummonDB + Iceberg</text>
+<text x="895.00" y="199.00" fill="#78bdff" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="start">979.1 ms total</text>
+<rect x="42.00" y="222.00" width="1116.00" height="1.00" rx="0" fill="#32516a"/>
+<rect x="598.00" y="245.00" width="1.00" height="1118.00" rx="0" fill="#335069"/>
+<text x="110.00" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">0</text>
+<rect x="110.00" y="270.00" width="1.00" height="1088.00" rx="0" fill="#57758d"/>
+<text x="190.40" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">30</text>
+<rect x="190.40" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="270.80" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">60</text>
+<rect x="270.80" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="351.20" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">90</text>
+<rect x="351.20" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="431.60" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">120</text>
+<rect x="431.60" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="512.00" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">150</text>
+<rect x="512.00" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<g class="query" id="Q1"><title>Query 1</title>
+<text x="97.00" y="326.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q01</text>
+<g class="measurement"><title>Q1 DuckDB 31.8310 ms</title>
+<rect x="110.00" y="280.50" width="85.31" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="202.31" y="293.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">31.8</text>
+</g>
+<g class="measurement"><title>Q1 SummonDB 31.3665 ms</title>
+<rect x="110.00" y="301.50" width="84.06" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="201.06" y="314.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">31.4</text>
+</g>
+<g class="measurement"><title>Q1 DuckDB + Iceberg 70.2905 ms</title>
+<rect x="110.00" y="325.50" width="188.38" height="13.00" rx="2" fill="#ff907b"/>
+<text x="305.38" y="338.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">70.3</text>
+</g>
+<g class="measurement"><title>Q1 SummonDB + Iceberg 61.1420 ms</title>
+<rect x="110.00" y="346.50" width="163.86" height="13.00" rx="2" fill="#78bdff"/>
+<text x="280.86" y="359.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">61.1</text>
+</g>
+</g>
+<g class="query" id="Q2"><title>Query 2</title>
+<rect x="40.00" y="369.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="425.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q02</text>
+<g class="measurement"><title>Q2 DuckDB 3.0685 ms</title>
+<rect x="110.00" y="379.50" width="8.22" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="125.22" y="392.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">3.1</text>
+</g>
+<g class="measurement"><title>Q2 SummonDB 4.6980 ms</title>
+<rect x="110.00" y="400.50" width="12.59" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="129.59" y="413.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">4.7</text>
+</g>
+<g class="measurement"><title>Q2 DuckDB + Iceberg 12.8380 ms</title>
+<rect x="110.00" y="424.50" width="34.41" height="13.00" rx="2" fill="#ff907b"/>
+<text x="151.41" y="437.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">12.8</text>
+</g>
+<g class="measurement"><title>Q2 SummonDB + Iceberg 9.0170 ms</title>
+<rect x="110.00" y="445.50" width="24.17" height="13.00" rx="2" fill="#78bdff"/>
+<text x="141.17" y="458.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">9.0</text>
+</g>
+</g>
+<g class="query" id="Q3"><title>Query 3</title>
+<rect x="40.00" y="468.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="524.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q03</text>
+<g class="measurement"><title>Q3 DuckDB 16.4630 ms</title>
+<rect x="110.00" y="478.50" width="44.12" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="161.12" y="491.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">16.5</text>
+</g>
+<g class="measurement"><title>Q3 SummonDB 16.6085 ms</title>
+<rect x="110.00" y="499.50" width="44.51" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="161.51" y="512.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">16.6</text>
+</g>
+<g class="measurement"><title>Q3 DuckDB + Iceberg 35.8115 ms</title>
+<rect x="110.00" y="523.50" width="95.97" height="13.00" rx="2" fill="#ff907b"/>
+<text x="212.97" y="536.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">35.8</text>
+</g>
+<g class="measurement"><title>Q3 SummonDB + Iceberg 35.2440 ms</title>
+<rect x="110.00" y="544.50" width="94.45" height="13.00" rx="2" fill="#78bdff"/>
+<text x="211.45" y="557.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">35.2</text>
+</g>
+</g>
+<g class="query" id="Q4"><title>Query 4</title>
+<rect x="40.00" y="567.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="623.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q04</text>
+<g class="measurement"><title>Q4 DuckDB 14.6570 ms</title>
+<rect x="110.00" y="577.50" width="39.28" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="156.28" y="590.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">14.7</text>
+</g>
+<g class="measurement"><title>Q4 SummonDB 14.6815 ms</title>
+<rect x="110.00" y="598.50" width="39.35" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="156.35" y="611.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">14.7</text>
+</g>
+<g class="measurement"><title>Q4 DuckDB + Iceberg 25.5890 ms</title>
+<rect x="110.00" y="622.50" width="68.58" height="13.00" rx="2" fill="#ff907b"/>
+<text x="185.58" y="635.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">25.6</text>
+</g>
+<g class="measurement"><title>Q4 SummonDB + Iceberg 24.9860 ms</title>
+<rect x="110.00" y="643.50" width="66.96" height="13.00" rx="2" fill="#78bdff"/>
+<text x="183.96" y="656.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">25.0</text>
+</g>
+</g>
+<g class="query" id="Q5"><title>Query 5</title>
+<rect x="40.00" y="666.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="722.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q05</text>
+<g class="measurement"><title>Q5 DuckDB 17.0425 ms</title>
+<rect x="110.00" y="676.50" width="45.67" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="162.67" y="689.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.0</text>
+</g>
+<g class="measurement"><title>Q5 SummonDB 17.0845 ms</title>
+<rect x="110.00" y="697.50" width="45.79" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="162.79" y="710.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.1</text>
+</g>
+<g class="measurement"><title>Q5 DuckDB + Iceberg 41.4955 ms</title>
+<rect x="110.00" y="721.50" width="111.21" height="13.00" rx="2" fill="#ff907b"/>
+<text x="228.21" y="734.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">41.5</text>
+</g>
+<g class="measurement"><title>Q5 SummonDB + Iceberg 42.3815 ms</title>
+<rect x="110.00" y="742.50" width="113.58" height="13.00" rx="2" fill="#78bdff"/>
+<text x="230.58" y="755.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">42.4</text>
+</g>
+</g>
+<g class="query" id="Q6"><title>Query 6</title>
+<rect x="40.00" y="765.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="821.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q06</text>
+<g class="measurement"><title>Q6 DuckDB 6.9985 ms</title>
+<rect x="110.00" y="775.50" width="18.76" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="135.76" y="788.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.0</text>
+</g>
+<g class="measurement"><title>Q6 SummonDB 7.0595 ms</title>
+<rect x="110.00" y="796.50" width="18.92" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="135.92" y="809.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.1</text>
+</g>
+<g class="measurement"><title>Q6 DuckDB + Iceberg 7.3780 ms</title>
+<rect x="110.00" y="820.50" width="19.77" height="13.00" rx="2" fill="#ff907b"/>
+<text x="136.77" y="833.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.4</text>
+</g>
+<g class="measurement"><title>Q6 SummonDB + Iceberg 7.7565 ms</title>
+<rect x="110.00" y="841.50" width="20.79" height="13.00" rx="2" fill="#78bdff"/>
+<text x="137.79" y="854.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.8</text>
+</g>
+</g>
+<g class="query" id="Q7"><title>Query 7</title>
+<rect x="40.00" y="864.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="920.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q07</text>
+<g class="measurement"><title>Q7 DuckDB 17.3240 ms</title>
+<rect x="110.00" y="874.50" width="46.43" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="163.43" y="887.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.3</text>
+</g>
+<g class="measurement"><title>Q7 SummonDB 17.5660 ms</title>
+<rect x="110.00" y="895.50" width="47.08" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="164.08" y="908.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.6</text>
+</g>
+<g class="measurement"><title>Q7 DuckDB + Iceberg 35.8785 ms</title>
+<rect x="110.00" y="919.50" width="96.15" height="13.00" rx="2" fill="#ff907b"/>
+<text x="213.15" y="932.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">35.9</text>
+</g>
+<g class="measurement"><title>Q7 SummonDB + Iceberg 35.9645 ms</title>
+<rect x="110.00" y="940.50" width="96.38" height="13.00" rx="2" fill="#78bdff"/>
+<text x="213.38" y="953.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">36.0</text>
+</g>
+</g>
+<g class="query" id="Q8"><title>Query 8</title>
+<rect x="40.00" y="963.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="1019.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q08</text>
+<g class="measurement"><title>Q8 DuckDB 16.1735 ms</title>
+<rect x="110.00" y="973.50" width="43.34" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="160.34" y="986.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">16.2</text>
+</g>
+<g class="measurement"><title>Q8 SummonDB 16.7005 ms</title>
+<rect x="110.00" y="994.50" width="44.76" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="161.76" y="1007.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">16.7</text>
+</g>
+<g class="measurement"><title>Q8 DuckDB + Iceberg 61.3615 ms</title>
+<rect x="110.00" y="1018.50" width="164.45" height="13.00" rx="2" fill="#ff907b"/>
+<text x="281.45" y="1031.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">61.4</text>
+</g>
+<g class="measurement"><title>Q8 SummonDB + Iceberg 77.9035 ms</title>
+<rect x="110.00" y="1039.50" width="208.78" height="13.00" rx="2" fill="#78bdff"/>
+<text x="325.78" y="1052.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">77.9</text>
+</g>
+</g>
+<g class="query" id="Q9"><title>Query 9</title>
+<rect x="40.00" y="1062.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="1118.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q09</text>
+<g class="measurement"><title>Q9 DuckDB 62.9925 ms</title>
+<rect x="110.00" y="1072.50" width="168.82" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="285.82" y="1085.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">63.0</text>
+</g>
+<g class="measurement"><title>Q9 SummonDB 63.3260 ms</title>
+<rect x="110.00" y="1093.50" width="169.71" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="286.71" y="1106.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">63.3</text>
+</g>
+<g class="measurement"><title>Q9 DuckDB + Iceberg 139.1505 ms</title>
+<rect x="110.00" y="1117.50" width="372.92" height="13.00" rx="2" fill="#ff907b"/>
+<text x="489.92" y="1130.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">139.2</text>
+</g>
+<g class="measurement"><title>Q9 SummonDB + Iceberg 133.7390 ms</title>
+<rect x="110.00" y="1138.50" width="358.42" height="13.00" rx="2" fill="#78bdff"/>
+<text x="475.42" y="1151.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">133.7</text>
+</g>
+</g>
+<g class="query" id="Q10"><title>Query 10</title>
+<rect x="40.00" y="1161.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="1217.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q10</text>
+<g class="measurement"><title>Q10 DuckDB 34.9750 ms</title>
+<rect x="110.00" y="1171.50" width="93.73" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="210.73" y="1184.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">35.0</text>
+</g>
+<g class="measurement"><title>Q10 SummonDB 25.0980 ms</title>
+<rect x="110.00" y="1192.50" width="67.26" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="184.26" y="1205.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">25.1</text>
+</g>
+<g class="measurement"><title>Q10 DuckDB + Iceberg 83.4985 ms</title>
+<rect x="110.00" y="1216.50" width="223.78" height="13.00" rx="2" fill="#ff907b"/>
+<text x="340.78" y="1229.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">83.5</text>
+</g>
+<g class="measurement"><title>Q10 SummonDB + Iceberg 71.9875 ms</title>
+<rect x="110.00" y="1237.50" width="192.93" height="13.00" rx="2" fill="#78bdff"/>
+<text x="309.93" y="1250.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">72.0</text>
+</g>
+</g>
+<g class="query" id="Q11"><title>Query 11</title>
+<rect x="40.00" y="1260.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="97.00" y="1316.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q11</text>
+<g class="measurement"><title>Q11 DuckDB 2.9575 ms</title>
+<rect x="110.00" y="1270.50" width="7.93" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="124.93" y="1283.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">3.0</text>
+</g>
+<g class="measurement"><title>Q11 SummonDB 2.7225 ms</title>
+<rect x="110.00" y="1291.50" width="7.30" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="124.30" y="1304.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">2.7</text>
+</g>
+<g class="measurement"><title>Q11 DuckDB + Iceberg 11.5850 ms</title>
+<rect x="110.00" y="1315.50" width="31.05" height="13.00" rx="2" fill="#ff907b"/>
+<text x="148.05" y="1328.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">11.6</text>
+</g>
+<g class="measurement"><title>Q11 SummonDB + Iceberg 7.5725 ms</title>
+<rect x="110.00" y="1336.50" width="20.29" height="13.00" rx="2" fill="#78bdff"/>
+<text x="137.29" y="1349.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">7.6</text>
+</g>
+</g>
+<text x="683.00" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">0</text>
+<rect x="683.00" y="270.00" width="1.00" height="1088.00" rx="0" fill="#57758d"/>
+<text x="763.40" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">30</text>
+<rect x="763.40" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="843.80" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">60</text>
+<rect x="843.80" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="924.20" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">90</text>
+<rect x="924.20" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="1004.60" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">120</text>
+<rect x="1004.60" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<text x="1085.00" y="259.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="middle">150</text>
+<rect x="1085.00" y="270.00" width="1.00" height="1088.00" rx="0" fill="#1c3348"/>
+<g class="query" id="Q12"><title>Query 12</title>
+<text x="670.00" y="326.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q12</text>
+<g class="measurement"><title>Q12 DuckDB 16.7235 ms</title>
+<rect x="683.00" y="280.50" width="44.82" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="734.82" y="293.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">16.7</text>
+</g>
+<g class="measurement"><title>Q12 SummonDB 17.3330 ms</title>
+<rect x="683.00" y="301.50" width="46.45" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="736.45" y="314.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.3</text>
+</g>
+<g class="measurement"><title>Q12 DuckDB + Iceberg 20.0885 ms</title>
+<rect x="683.00" y="325.50" width="53.84" height="13.00" rx="2" fill="#ff907b"/>
+<text x="743.84" y="338.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">20.1</text>
+</g>
+<g class="measurement"><title>Q12 SummonDB + Iceberg 20.1255 ms</title>
+<rect x="683.00" y="346.50" width="53.94" height="13.00" rx="2" fill="#78bdff"/>
+<text x="743.94" y="359.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">20.1</text>
+</g>
+</g>
+<g class="query" id="Q13"><title>Query 13</title>
+<rect x="613.00" y="369.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="425.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q13</text>
+<g class="measurement"><title>Q13 DuckDB 95.7185 ms</title>
+<rect x="683.00" y="379.50" width="256.53" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="946.53" y="392.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">95.7</text>
+</g>
+<g class="measurement"><title>Q13 SummonDB 78.2450 ms</title>
+<rect x="683.00" y="400.50" width="209.70" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="899.70" y="413.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">78.2</text>
+</g>
+<g class="measurement"><title>Q13 DuckDB + Iceberg 137.9000 ms</title>
+<rect x="683.00" y="424.50" width="369.57" height="13.00" rx="2" fill="#ff907b"/>
+<text x="1059.57" y="437.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">137.9</text>
+</g>
+<g class="measurement"><title>Q13 SummonDB + Iceberg 95.5615 ms</title>
+<rect x="683.00" y="445.50" width="256.10" height="13.00" rx="2" fill="#78bdff"/>
+<text x="946.10" y="458.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">95.6</text>
+</g>
+</g>
+<g class="query" id="Q14"><title>Query 14</title>
+<rect x="613.00" y="468.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="524.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q14</text>
+<g class="measurement"><title>Q14 DuckDB 13.6940 ms</title>
+<rect x="683.00" y="478.50" width="36.70" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="726.70" y="491.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">13.7</text>
+</g>
+<g class="measurement"><title>Q14 SummonDB 11.8730 ms</title>
+<rect x="683.00" y="499.50" width="31.82" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="721.82" y="512.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">11.9</text>
+</g>
+<g class="measurement"><title>Q14 DuckDB + Iceberg 24.3300 ms</title>
+<rect x="683.00" y="523.50" width="65.20" height="13.00" rx="2" fill="#ff907b"/>
+<text x="755.20" y="536.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">24.3</text>
+</g>
+<g class="measurement"><title>Q14 SummonDB + Iceberg 15.3545 ms</title>
+<rect x="683.00" y="544.50" width="41.15" height="13.00" rx="2" fill="#78bdff"/>
+<text x="731.15" y="557.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">15.4</text>
+</g>
+</g>
+<g class="query" id="Q15"><title>Query 15</title>
+<rect x="613.00" y="567.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="623.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q15</text>
+<g class="measurement"><title>Q15 DuckDB 10.6755 ms</title>
+<rect x="683.00" y="577.50" width="28.61" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="718.61" y="590.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">10.7</text>
+</g>
+<g class="measurement"><title>Q15 SummonDB 10.5465 ms</title>
+<rect x="683.00" y="598.50" width="28.26" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="718.26" y="611.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">10.5</text>
+</g>
+<g class="measurement"><title>Q15 DuckDB + Iceberg 11.8240 ms</title>
+<rect x="683.00" y="622.50" width="31.69" height="13.00" rx="2" fill="#ff907b"/>
+<text x="721.69" y="635.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">11.8</text>
+</g>
+<g class="measurement"><title>Q15 SummonDB + Iceberg 12.3515 ms</title>
+<rect x="683.00" y="643.50" width="33.10" height="13.00" rx="2" fill="#78bdff"/>
+<text x="723.10" y="656.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">12.4</text>
+</g>
+</g>
+<g class="query" id="Q16"><title>Query 16</title>
+<rect x="613.00" y="666.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="722.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q16</text>
+<g class="measurement"><title>Q16 DuckDB 15.9245 ms</title>
+<rect x="683.00" y="676.50" width="42.68" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="732.68" y="689.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">15.9</text>
+</g>
+<g class="measurement"><title>Q16 SummonDB 18.0495 ms</title>
+<rect x="683.00" y="697.50" width="48.37" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="738.37" y="710.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">18.0</text>
+</g>
+<g class="measurement"><title>Q16 DuckDB + Iceberg 27.0310 ms</title>
+<rect x="683.00" y="721.50" width="72.44" height="13.00" rx="2" fill="#ff907b"/>
+<text x="762.44" y="734.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">27.0</text>
+</g>
+<g class="measurement"><title>Q16 SummonDB + Iceberg 28.1330 ms</title>
+<rect x="683.00" y="742.50" width="75.40" height="13.00" rx="2" fill="#78bdff"/>
+<text x="765.40" y="755.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">28.1</text>
+</g>
+</g>
+<g class="query" id="Q17"><title>Query 17</title>
+<rect x="613.00" y="765.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="821.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q17</text>
+<g class="measurement"><title>Q17 DuckDB 15.6850 ms</title>
+<rect x="683.00" y="775.50" width="42.04" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="732.04" y="788.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">15.7</text>
+</g>
+<g class="measurement"><title>Q17 SummonDB 13.9405 ms</title>
+<rect x="683.00" y="796.50" width="37.36" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="727.36" y="809.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">13.9</text>
+</g>
+<g class="measurement"><title>Q17 DuckDB + Iceberg 65.1480 ms</title>
+<rect x="683.00" y="820.50" width="174.60" height="13.00" rx="2" fill="#ff907b"/>
+<text x="864.60" y="833.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">65.1</text>
+</g>
+<g class="measurement"><title>Q17 SummonDB + Iceberg 64.7505 ms</title>
+<rect x="683.00" y="841.50" width="173.53" height="13.00" rx="2" fill="#78bdff"/>
+<text x="863.53" y="854.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">64.8</text>
+</g>
+</g>
+<g class="query" id="Q18"><title>Query 18</title>
+<rect x="613.00" y="864.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="920.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q18</text>
+<g class="measurement"><title>Q18 DuckDB 56.3095 ms</title>
+<rect x="683.00" y="874.50" width="150.91" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="840.91" y="887.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">56.3</text>
+</g>
+<g class="measurement"><title>Q18 SummonDB 23.1990 ms</title>
+<rect x="683.00" y="895.50" width="62.17" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="752.17" y="908.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">23.2</text>
+</g>
+<g class="measurement"><title>Q18 DuckDB + Iceberg 91.4870 ms</title>
+<rect x="683.00" y="919.50" width="245.19" height="13.00" rx="2" fill="#ff907b"/>
+<text x="935.19" y="932.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">91.5</text>
+</g>
+<g class="measurement"><title>Q18 SummonDB + Iceberg 44.9800 ms</title>
+<rect x="683.00" y="940.50" width="120.55" height="13.00" rx="2" fill="#78bdff"/>
+<text x="810.55" y="953.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">45.0</text>
+</g>
+</g>
+<g class="query" id="Q19"><title>Query 19</title>
+<rect x="613.00" y="963.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="1019.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q19</text>
+<g class="measurement"><title>Q19 DuckDB 12.1785 ms</title>
+<rect x="683.00" y="973.50" width="32.64" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="722.64" y="986.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">12.2</text>
+</g>
+<g class="measurement"><title>Q19 SummonDB 12.1810 ms</title>
+<rect x="683.00" y="994.50" width="32.65" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="722.65" y="1007.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">12.2</text>
+</g>
+<g class="measurement"><title>Q19 DuckDB + Iceberg 58.5040 ms</title>
+<rect x="683.00" y="1018.50" width="156.79" height="13.00" rx="2" fill="#ff907b"/>
+<text x="846.79" y="1031.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">58.5</text>
+</g>
+<g class="measurement"><title>Q19 SummonDB + Iceberg 52.4420 ms</title>
+<rect x="683.00" y="1039.50" width="140.54" height="13.00" rx="2" fill="#78bdff"/>
+<text x="830.54" y="1052.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">52.4</text>
+</g>
+</g>
+<g class="query" id="Q20"><title>Query 20</title>
+<rect x="613.00" y="1062.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="1118.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q20</text>
+<g class="measurement"><title>Q20 DuckDB 18.2480 ms</title>
+<rect x="683.00" y="1072.50" width="48.90" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="738.90" y="1085.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">18.2</text>
+</g>
+<g class="measurement"><title>Q20 SummonDB 17.2115 ms</title>
+<rect x="683.00" y="1093.50" width="46.13" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="736.13" y="1106.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">17.2</text>
+</g>
+<g class="measurement"><title>Q20 DuckDB + Iceberg 32.4665 ms</title>
+<rect x="683.00" y="1117.50" width="87.01" height="13.00" rx="2" fill="#ff907b"/>
+<text x="777.01" y="1130.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">32.5</text>
+</g>
+<g class="measurement"><title>Q20 SummonDB + Iceberg 30.4065 ms</title>
+<rect x="683.00" y="1138.50" width="81.49" height="13.00" rx="2" fill="#78bdff"/>
+<text x="771.49" y="1151.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">30.4</text>
+</g>
+</g>
+<g class="query" id="Q21"><title>Query 21</title>
+<rect x="613.00" y="1161.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="1217.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q21</text>
+<g class="measurement"><title>Q21 DuckDB 39.2955 ms</title>
+<rect x="683.00" y="1171.50" width="105.31" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="795.31" y="1184.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">39.3</text>
+</g>
+<g class="measurement"><title>Q21 SummonDB 40.8415 ms</title>
+<rect x="683.00" y="1192.50" width="109.46" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="799.46" y="1205.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">40.8</text>
+</g>
+<g class="measurement"><title>Q21 DuckDB + Iceberg 114.5345 ms</title>
+<rect x="683.00" y="1216.50" width="306.95" height="13.00" rx="2" fill="#ff907b"/>
+<text x="996.95" y="1229.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">114.5</text>
+</g>
+<g class="measurement"><title>Q21 SummonDB + Iceberg 80.8230 ms</title>
+<rect x="683.00" y="1237.50" width="216.61" height="13.00" rx="2" fill="#78bdff"/>
+<text x="906.61" y="1250.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">80.8</text>
+</g>
+</g>
+<g class="query" id="Q22"><title>Query 22</title>
+<rect x="613.00" y="1260.00" width="548.00" height="1.00" rx="0" fill="#233e55"/>
+<text x="670.00" y="1316.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="end">Q22</text>
+<g class="measurement"><title>Q22 DuckDB 13.5700 ms</title>
+<rect x="683.00" y="1270.50" width="36.37" height="13.00" rx="2" fill="#ffbf5e"/>
+<text x="726.37" y="1283.20" fill="#ffbf5e" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">13.6</text>
+</g>
+<g class="measurement"><title>Q22 SummonDB 11.5155 ms</title>
+<rect x="683.00" y="1291.50" width="30.86" height="13.00" rx="2" fill="#51e5ba"/>
+<text x="720.86" y="1304.20" fill="#51e5ba" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">11.5</text>
+</g>
+<g class="measurement"><title>Q22 DuckDB + Iceberg 37.8470 ms</title>
+<rect x="683.00" y="1315.50" width="101.43" height="13.00" rx="2" fill="#ff907b"/>
+<text x="791.43" y="1328.20" fill="#ff907b" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">37.8</text>
+</g>
+<g class="measurement"><title>Q22 SummonDB + Iceberg 26.4605 ms</title>
+<rect x="683.00" y="1336.50" width="70.91" height="13.00" rx="2" fill="#78bdff"/>
+<text x="760.91" y="1349.20" fill="#78bdff" font-family="Arial, sans-serif" font-size="18.5" font-weight="700" letter-spacing="0" text-anchor="start">26.5</text>
+</g>
+</g>
+<rect x="42.00" y="1370.00" width="1116.00" height="1.00" rx="0" fill="#32516a"/>
+<text x="42.00" y="1408.00" fill="#f0f6fc" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0" text-anchor="start">22 queries  •  1 warmup + 2 measured runs  •  Same scale for all four bars</text>
+<text x="42.00" y="1444.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="21" font-weight="400" letter-spacing="0" text-anchor="start">Physical execution only  •  Both planners use the same Iceberg layout per query</text>
+<text x="42.00" y="1478.00" fill="#abc2d7" font-family="Arial, sans-serif" font-size="20" font-weight="400" letter-spacing="0" text-anchor="start">DuckDB 2.0.1  •  Four threads  •  SF2  •  Unofficial benchmark</text>
 </svg>

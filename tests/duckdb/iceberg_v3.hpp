@@ -61,9 +61,26 @@ static string statusLabel(double speedup) {
     return "SLOWER";
 }
 
+// One shared choice for both engines, made before preparing either plan.
+// "sorted" clusters orders by order date and lineitem by ship date.
+// "yearly" retains order-key locality within each year for range joins.
+static string icebergFactLayout(int nr) {
+    switch (nr) {
+    case 1: case 3: case 6: case 10: case 12: case 14: case 15: case 20:
+        return "sorted";
+    case 4: case 5: case 7: case 8:
+        return "yearly";
+    case 2: case 9: case 11: case 13: case 16: case 17: case 18: case 19: case 21: case 22:
+        return "original";
+    default:
+        throw std::runtime_error("no fact layout for Q" + std::to_string(nr));
+    }
+}
+
 void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
     DBConfig config;
-    config.options.maximum_threads = 1;
+    const auto threads = benchmarkThreads();
+    config.options.maximum_threads = threads;
     DuckDB db(nullptr, &config);
     installHook(db);
     Connection con(db), reference(db);
@@ -74,9 +91,11 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         "nation", "region", "part", "supplier", "partsupp", "customer", "orders", "lineitem",
         "empty_orders", "evo_orders", "evo_orders_v2",
     };
-    for (const auto &t : tables) {
-        query(reference, "CREATE VIEW " + t + " AS SELECT * FROM iceberg_scan('" + path + "/" + t + "')");
-    }
+    auto bind_view = [&](const string &t, const string &root) {
+        query(reference, "CREATE OR REPLACE VIEW " + t + " AS SELECT * FROM iceberg_scan(" +
+              Value(root + "/" + t).ToSQLString() + ")");
+    };
+    for (const auto &t : tables) bind_view(t, path);
     configure(con, reference);
 
     string dir = ".lake/build/duckdb-test/";
@@ -90,6 +109,7 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         string duckdb_tree;
         string summon_tree;
         string error;
+        string layout;
     };
     vector<ReportEntry> acceptance_entries, tpch_entries;
 
@@ -142,75 +162,92 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         return state;
     };
 
-    std::cout << "\n=== Iceberg v3 End-to-End Acceptance Tests ===" << std::endl;
-    // The default fixture is SF1. Other scales supply the source count.
-    auto expected_lineitem = std::getenv("SUMMON_LINEITEM_ROWS");
-    run_check("1. COUNT(*) lineitem", "SELECT count(*) FROM lineitem", "iceberg-count-lineitem", true,
-              expected_lineitem ? std::stoll(expected_lineitem) : 6001215);
-
-    // 2. Empty Iceberg v3 table (empty_orders)
-    run_check("2a. COUNT(*) empty_orders", "SELECT count(*) FROM empty_orders", "iceberg-count-empty", true, 0);
-    run_check("2b. SELECT * empty_orders", "SELECT * FROM empty_orders", "iceberg-select-empty", true);
-
-    // 3. Sparse evidence (orders exact + uncertified range(5))
-    run_check("3. Sparse join (orders+range)",
-              "SELECT o.o_orderkey, r.k FROM orders o JOIN range(5) r(k) ON o.o_orderkey = r.k "
-              "ORDER BY o.o_orderkey",
-              "iceberg-sparse-join");
-
-    // 4. Redundant OFFSET & LIMIT on nation (25 rows)
-    run_check("4a. nation OFFSET 100",
-              "SELECT n_nationkey FROM nation ORDER BY n_nationkey OFFSET 100", "iceberg-nation-offset");
-    run_check("4b. nation LIMIT 100",
-              "SELECT n_nationkey FROM nation ORDER BY n_nationkey LIMIT 100", "iceberg-nation-limit");
-
-    // 5. Snapshot evolution / revalidation (evo_orders snap 1 = 100, evo_orders_v2 snap 2 = 150)
-    run_check("5a. evo_orders (snap 1)", "SELECT count(*) FROM evo_orders", "iceberg-evo-v1", true, 100);
-    run_check("5b. evo_orders_v2 (snap 2)", "SELECT count(*) FROM evo_orders_v2", "iceberg-evo-v2", true, 150);
-
-    // 6. Equality delete upper-bound: when delete_files=1, equality_deletes=1,
-    //    COUNT(*) is NOT short-circuited (scans >= 1), while OFFSET > N still eliminates.
-    {
-        const char *orig_ev = std::getenv("SUMMON_ICEBERG_EVIDENCE");
-        string saved_ev = orig_ev ? string(orig_ev) : "";
-        struct EnvGuard {
-            string saved;
-            bool had;
-            ~EnvGuard() {
-                if (had)
-                    setenv("SUMMON_ICEBERG_EVIDENCE", saved.c_str(), 1);
-                else
-                    unsetenv("SUMMON_ICEBERG_EVIDENCE");
-            }
-        } guard{saved_ev, orig_ev != nullptr};
-
-        string eq_del_path = dir + "eq_delete_evidence.json";
-        {
-            std::ofstream out(eq_del_path);
-            out << "{\n"
-                << "  \"nation\": {\n"
-                << "    \"table_uuid\": \"00000000-0000-0000-0000-000000000001\",\n"
-                << "    \"snapshot_id\": 1,\n"
-                << "    \"format_version\": 3,\n"
-                << "    \"total_records\": 25,\n"
-                << "    \"delete_files\": 1,\n"
-                << "    \"equality_deletes\": 1,\n"
-                << "    \"position_deletes\": 0\n"
-                << "  }\n"
-                << "}\n";
+    struct EvidenceGuard {
+        bool had = std::getenv("SUMMON_ICEBERG_EVIDENCE") != nullptr;
+        string saved = had ? std::getenv("SUMMON_ICEBERG_EVIDENCE") : "";
+        ~EvidenceGuard() {
+            if (had)
+                setenv("SUMMON_ICEBERG_EVIDENCE", saved.c_str(), 1);
+            else
+                unsetenv("SUMMON_ICEBERG_EVIDENCE");
         }
-        setenv("SUMMON_ICEBERG_EVIDENCE", eq_del_path.c_str(), 1);
-        auto st_cnt = run_check("6a. eq-del COUNT(*) nation", "SELECT count(*) FROM nation",
-                                "iceberg-eqdel-count", false, 25);
-        if (st_cnt.scans == 0) {
-            throw std::runtime_error(
-                "6a. eq-del COUNT(*) nation: COUNT(*) must NOT be short-circuited with equality deletes");
-        }
-        auto st_off = run_check("6b. eq-del nation OFFSET 100",
-                                "SELECT n_nationkey FROM nation OFFSET 100", "iceberg-eqdel-offset", true);
-        (void)st_off;
+    };
+
+    const char *layouts_env = std::getenv("SUMMON_ICEBERG_LAYOUTS");
+    const auto catalog = std::getenv("SUMMON_ICEBERG_PERSPECTIVES");
+    const bool automatic = catalog && *catalog;
+    const bool layouts = automatic || (layouts_env && string(layouts_env) == "1");
+    // Keep candidate binding on the logical source. Give the reference its
+    // own schema so its scans can follow the warmup's choices independently.
+    if (automatic) {
+        query(reference, "CREATE SCHEMA layout_reference");
+        query(reference, "SET schema='layout_reference'");
+        for (const auto &t : tables) bind_view(t, path);
     }
+    const auto single = std::getenv("SUMMON_ICEBERG_QUERY");
+    const int only = single ? std::stoi(single) : 0;
+    if (single && (only < 1 || only > 22)) throw std::runtime_error("invalid TPC-H query");
+    const idx_t expected_queries = only ? 1 : 22;
+    if (!layouts && !only) {
+        std::cout << "\n=== Iceberg v3 End-to-End Acceptance Tests ===" << std::endl;
+        // The default fixture is SF1. Other scales supply the source count.
+        auto expected_lineitem = std::getenv("SUMMON_LINEITEM_ROWS");
+        run_check("1. COUNT(*) lineitem", "SELECT count(*) FROM lineitem", "iceberg-count-lineitem", true,
+                  expected_lineitem ? std::stoll(expected_lineitem) : 6001215);
 
+        // 2. Empty Iceberg v3 table (empty_orders)
+        run_check("2a. COUNT(*) empty_orders", "SELECT count(*) FROM empty_orders", "iceberg-count-empty", true, 0);
+        run_check("2b. SELECT * empty_orders", "SELECT * FROM empty_orders", "iceberg-select-empty", true);
+
+        // 3. Sparse evidence (orders exact + uncertified range(5))
+        run_check("3. Sparse join (orders+range)",
+                  "SELECT o.o_orderkey, r.k FROM orders o JOIN range(5) r(k) ON o.o_orderkey = r.k "
+                  "ORDER BY o.o_orderkey",
+                  "iceberg-sparse-join");
+
+        // 4. Redundant OFFSET & LIMIT on nation (25 rows)
+        run_check("4a. nation OFFSET 100",
+                  "SELECT n_nationkey FROM nation ORDER BY n_nationkey OFFSET 100", "iceberg-nation-offset");
+        run_check("4b. nation LIMIT 100",
+                  "SELECT n_nationkey FROM nation ORDER BY n_nationkey LIMIT 100", "iceberg-nation-limit");
+
+        // 5. Snapshot evolution / revalidation (evo_orders snap 1 = 100, evo_orders_v2 snap 2 = 150)
+        run_check("5a. evo_orders (snap 1)", "SELECT count(*) FROM evo_orders", "iceberg-evo-v1", true, 100);
+        run_check("5b. evo_orders_v2 (snap 2)", "SELECT count(*) FROM evo_orders_v2", "iceberg-evo-v2", true, 150);
+
+        // 6. Equality delete upper-bound: when delete_files=1, equality_deletes=1,
+        //    COUNT(*) is NOT short-circuited (scans >= 1), while OFFSET > N still eliminates.
+        {
+            EvidenceGuard guard;
+
+            string eq_del_path = dir + "eq_delete_evidence.json";
+            {
+                std::ofstream out(eq_del_path);
+                out << "{\n"
+                    << "  \"nation\": {\n"
+                    << "    \"table_uuid\": \"00000000-0000-0000-0000-000000000001\",\n"
+                    << "    \"snapshot_id\": 1,\n"
+                    << "    \"format_version\": 3,\n"
+                    << "    \"total_records\": 25,\n"
+                    << "    \"delete_files\": 1,\n"
+                    << "    \"equality_deletes\": 1,\n"
+                    << "    \"position_deletes\": 0\n"
+                    << "  }\n"
+                    << "}\n";
+            }
+            setenv("SUMMON_ICEBERG_EVIDENCE", eq_del_path.c_str(), 1);
+            auto st_cnt = run_check("6a. eq-del COUNT(*) nation", "SELECT count(*) FROM nation",
+                                    "iceberg-eqdel-count", false, 25);
+            if (st_cnt.scans == 0) {
+                throw std::runtime_error(
+                    "6a. eq-del COUNT(*) nation: COUNT(*) must NOT be short-circuited with equality deletes");
+            }
+            auto st_off = run_check("6b. eq-del nation OFFSET 100",
+                                    "SELECT n_nationkey FROM nation OFFSET 100", "iceberg-eqdel-offset", true);
+            (void)st_off;
+        }
+
+    }
     // 7. TPC-H on Iceberg v3 (all 22 queries)
     std::cout << "\n=== TPC-H on Iceberg v3 (DuckDB vs SummonDB with Exact Evidence) ===" << std::endl;
     auto repeats = std::getenv("SUMMON_RUNS");
@@ -229,19 +266,35 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
               << std::setw(8) << "Nodes" << std::endl;
     std::cout << string(68, '-') << std::endl;
 
+    EvidenceGuard restore_evidence;
+    string active_layout;
     idx_t passed = 0;
     for (auto &row : *queries) {
         auto nr = row.GetValue<int>(0);
+        if (only && nr != only) continue;
         auto sql = row.GetValue<string>(1);
         char qbuf[8];
         std::snprintf(qbuf, sizeof(qbuf), "Q%02d", nr);
         ReportEntry entry;
         entry.id = qbuf;
+        if (layouts && !automatic) {
+            entry.layout = icebergFactLayout(nr);
+            if (entry.layout != active_layout) {
+                const string root = entry.layout == "original" ? path : path + "/../" + entry.layout;
+                const string evidence = root + "/catalog_evidence.json";
+                if (!std::ifstream(evidence) || setenv("SUMMON_ICEBERG_EVIDENCE", evidence.c_str(), 1))
+                    throw std::runtime_error("cannot select Iceberg evidence " + evidence);
+                bind_view("orders", root);
+                bind_view("lineitem", root);
+                active_layout = entry.layout;
+            }
+        }
         entry.label = "Query " + std::to_string(nr);
         string prefix = dir + "iceberg-q" + std::to_string(nr);
         try {
             vector<idx_t> duck_times, exec_times;
             idx_t last_scans = 0, last_selected = 0;
+            vector<std::pair<string,string>> choices;
             for (int run = 0; run <= runs; ++run) {
                 TestInfo state{rewrite, run ? "" : prefix};
                 unique_ptr<QueryResult> actual, expected;
@@ -270,13 +323,37 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
                     }
                     finish();
                 };
-                if ((run + nr) % 2) {
+                if (automatic && !run) {
+                    measure();
+                    choices = state.layouts;
+                    // SQL views can mirror only a single copy per table.
+                    // Require agreement instead of reporting unmatched layouts.
+                    for (const auto &table : tables) {
+                        string label;
+                        for (const auto &choice : choices) {
+                            if (choice.first != table) continue;
+                            if (!label.empty() && label != choice.second)
+                                throw std::runtime_error("multiple copies of one table in paired benchmark");
+                            label = choice.second;
+                        }
+                        if (!label.empty() && label != "iceberg") {
+                            if (!entry.layout.empty()) entry.layout += ", ";
+                            entry.layout += table + "=" + label;
+                            bind_view(table, path + "/../" + label);
+                        } else bind_view(table, path);
+                    }
+                    if (entry.layout.empty()) entry.layout = "original";
+                    std::cout << qbuf << " layouts " << entry.layout << std::endl;
+                    oracle();
+                } else if ((run + nr) % 2) {
                     oracle();
                     measure();
                 } else {
                     measure();
                     oracle();
                 }
+                if (automatic && state.layouts != choices)
+                    throw std::runtime_error("layout choice changed during benchmark");
                 if (!results_equal_iceberg(*actual, *expected)) {
                     std::cerr << "Q" << nr << " EXPECTED:\n" << expected->ToString()
                               << "\nQ" << nr << " ACTUAL:\n" << actual->ToString() << std::endl;
@@ -330,11 +407,19 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
     std::ofstream md(report_path);
     if (md) {
         md << "# Iceberg v3 Physical Plan Comparison: DuckDB v2.0.1 vs. SummonDB\n\n"
-           << "Captured on `" << path << "` (`threads=1`, `iceberg_scan` views). "
+           << "Captured on `" << path << "` (`threads=" << threads << "`, `iceberg_scan` views). "
            << "DuckDB plans are dumped directly from `PhysicalPlanGenerator::Plan(...)` (`PhysicalPlan::Root()`) via "
            << "`dumpPlanTree`; SummonDB plans are 100% Lean-planned with Iceberg v3 exact catalog evidence "
            << "(zero C++ planning) and dumped via the identical `dumpPlanTree`.\n\n";
 
+        if (automatic) {
+            md << "Lean selects layouts at planning time from snapshot-verified alternatives. "
+                  "Both engines read the same selected copies. Layout creation is excluded.\n\n";
+        } else if (layouts) {
+            md << "Both engines use the same orders and lineitem layout per query. Dimensions come from the "
+                  "original catalog. `sorted` clusters by order date and ship date, and `yearly` clusters by "
+                  "the respective year followed by order key. Layout construction is excluded from timings.\n\n";
+        }
         md << "## Summary Table — End-to-End Acceptance Tests (Execution Only)\n\n"
            << "| Test | DuckDB Exec (ms) | SummonDB Exec (ms) | Speedup (Duck/Summon) | Scans | Status |\n"
            << "|---|---:|---:|---:|---:|---|\n";
@@ -364,13 +449,14 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
                << " | " << e.summon_exec_ms << " | " << sp << "x | " << statusLabel(sp) << " |\n";
         }
         double geomean = passed ? std::exp(log_sum / double(passed)) : 0.0;
-        md << "\n**Totals (" << passed << "/22 passed):** DuckDB = `" << std::fixed << std::setprecision(1)
+        md << "\n**Totals (" << passed << "/" << expected_queries << " passed):** DuckDB = `" << std::fixed << std::setprecision(1)
            << tot_duck << " ms`, SummonDB Exec = `" << tot_summon << " ms` (geomean `"
            << std::setprecision(2) << geomean << "x`, `" << beats << "/" << passed << "` <= DuckDB).\n\n"
            << "---\n\n## Per-Query Physical Plans — End-to-End Acceptance Tests\n\n";
 
         auto emit_section = [&](const ReportEntry &e) {
             md << "### " << e.label << "\n\n";
+            if (!e.layout.empty()) md << (automatic ? "- Shared scan layouts `" : "- Shared fact layout `") << e.layout << "`\n";
             if (e.passed) {
                 double sp = e.summon_exec_ms > 0 ? e.duckdb_ms / e.summon_exec_ms : 0.0;
                 md << "- **Execution:** DuckDB `" << std::fixed << std::setprecision(4) << e.duckdb_ms
@@ -393,8 +479,8 @@ void benchmark_iceberg_v3(lean_object *rewrite, const string &path) {
         std::cout << "Wrote physical plan comparison report to " << report_path << std::endl;
     }
 
-    std::cout << "\nIceberg v3 summary: all acceptance tests PASSED, " << passed << "/22 TPC-H queries PASSED."
+    std::cout << "\nIceberg v3 summary: " << passed << "/" << expected_queries << " TPC-H queries PASSED."
               << std::endl;
-    if (passed != 22)
-        throw std::runtime_error(std::to_string(passed) + "/22 Iceberg v3 TPC-H queries passed");
+    if (passed != expected_queries)
+        throw std::runtime_error(std::to_string(passed) + "/" + std::to_string(expected_queries) + " Iceberg v3 TPC-H queries passed");
 }

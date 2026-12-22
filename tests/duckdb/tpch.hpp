@@ -1,6 +1,6 @@
 void benchmark(lean_object *rewrite, const string &path) {
     DBConfig config;
-    config.options.maximum_threads = 1;
+    config.options.maximum_threads = benchmarkThreads();
     config.options.access_mode = AccessMode::READ_ONLY;
     DuckDB db(path, &config);
     installHook(db);

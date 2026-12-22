@@ -1,0 +1,13 @@
+query,layout,total_groups,candidate_groups,candidate_rows
+Q14,iceberg,17,17,11997996
+Q14,sorted,18,1,700416
+Q14,yearly,18,3,2101248
+Q15,iceberg,17,17,11997996
+Q15,sorted,18,2,1400832
+Q15,yearly,18,4,2801664
+Q6 / Q20,iceberg,17,17,11997996
+Q6 / Q20,sorted,18,4,2801664
+Q6 / Q20,yearly,18,4,2801664
+Q7,iceberg,17,17,11997996
+Q7,sorted,18,6,4202496
+Q7,yearly,18,6,4202496

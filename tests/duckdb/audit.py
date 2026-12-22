@@ -14,8 +14,8 @@ for name in ("Optimizer::", "OptimizerExtension::", "PhysicalPlanGenerator::", "
              "ClientContext::PendingQuery", "Connection::PendingQuery"):
     if "duckdb::" + name in symbols:
         raise SystemExit(f"unexpected candidate dependency {name}")
-for name in ("Connection::ExtractStatements", "PlannerExtension::Register(", "Planner::CreatePlan(", "Executor::Initialize(",
-             "Executor::ExecuteTask(", "PhysicalTableScan::PhysicalTableScan(",
+for name in ("Connection::ExtractStatements", "PlannerExtension::Register(", "Planner::CreatePlan(", "PreparedStatement::PreparedStatement(",
+             "PreparedStatement::Execute(", "PhysicalTableScan::PhysicalTableScan(",
              "PhysicalHashJoin::PhysicalHashJoin("):
     if "duckdb::" + name not in symbols:
         raise SystemExit(f"missing candidate dependency {name}")

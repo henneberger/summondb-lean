@@ -34,13 +34,16 @@ static string dumpDuckDBPhysicalPlan(Connection &ref, const string &sql, const s
     auto stmts = ref.ExtractStatements(sql);
     if (stmts.size() != 1) return "(plan unavailable)\n";
     string tree;
+    PlanTransaction txn(ref);
+    auto prepared = make_shared_ptr<PreparedStatementData>(StatementType::SELECT_STATEMENT);
+    prepared->unbound_statement = stmts[0]->Copy();
     ref.context->RunFunctionInTransaction([&] {
         Planner planner(*ref.context);
         planner.CreatePlan(std::move(stmts[0]));
         Optimizer optimizer(*planner.binder, *ref.context);
         auto logical = optimizer.Optimize(std::move(planner.plan));
         PhysicalPlanGenerator phys(*ref.context);
-        PreparedStatementData data(StatementType::SELECT_STATEMENT);
+        auto &data = *prepared;
         data.names = planner.names;
         data.types = planner.types;
         data.physical_plan = phys.Plan(std::move(logical));
@@ -49,12 +52,9 @@ static string dumpDuckDBPhysicalPlan(Connection &ref, const string &sql, const s
             dumpPlanTree(ss, data.physical_plan->Root());
             tree = ss.str();
         }
-        if (result) {
-            auto start = Clock::now();
-            *result = execute(*ref.context, data);
-            *elapsed = micros(start);
-        }
     });
+    if (result) *result = execute(ref, prepared, *elapsed);
+    txn.finish();
     if (!dump_path.empty()) {
         std::ofstream out(dump_path);
         out << tree;
@@ -73,6 +73,13 @@ static unique_ptr<QueryResult> executeReference(Connection &ref, const string &s
     return result;
 }
 
+idx_t benchmarkThreads() {
+    auto setting = std::getenv("SUMMON_THREADS");
+    if (!setting) return 1;
+    auto n = std::stoi(setting);
+    if (n < 1) throw std::runtime_error("SUMMON_THREADS must be positive");
+    return idx_t(n);
+}
 #include "tpch.hpp"
 #include "iceberg_v3.hpp"
 
