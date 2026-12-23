@@ -385,40 +385,6 @@ theorem rescale_widen_exact (m : Int) {s₁ s₂ : Nat} (hle : s₁ ≤ s₂) :
   push_cast
   rw [mul_assoc, mul_comm ((10 : ℚ) ^ (s₂ - s₁)), ← mul_assoc]
 
-/-- Analytical decimal storage layout for BigQuery/Snowflake exact numeric declarations. -/
-inductive DecimalLayout where
-  | native (precision scale : Nat)
-  | words (params : Option (Nat × Nat))
-  deriving Repr, DecidableEq
-
-def DecimalLayout.grid : DecimalLayout → Grid
-  | .native p s | .words (some (p, s)) => decimal p s
-  | .words none => bigNumericGrid
-
-def decimalLayout (d : Declaration) : Option DecimalLayout := do
-  guard (d.effectiveVersion.engine == d.engine)
-  let col ← d.column
-  if d.engine == .snowflake then
-    let .decimal p s ← Types.classify d | none
-    let dst : Declaration := { engine := .analytical, name := "DECIMAL", args := [p, s], nullable := d.nullable }
-    guard (Types.check d dst)
-    return .native p s
-  guard (d.engine == .bigquery)
-  let big := isBigNumericName d.name
-  guard (big || d.name == "NUMERIC" || d.name == "DECIMAL")
-  if big && d.args.isEmpty then
-    guard (col.grid == bigNumericGrid)
-    return .words none
-  let (p, s) ← match d.args with
-    | [] => some (38, 9) | [p] => some (p, 0) | [p, s] => some (p, s) | _ => none
-  if p ≤ 38 then
-    let dst : Declaration := { engine := .analytical, name := "DECIMAL", args := [p, s], nullable := d.nullable }
-    guard (Types.check d dst)
-    return .native p s
-  guard (big && col.grid == decimal p s &&
-         bigNumericGrid.lo ≤ col.grid.lo && col.grid.hi ≤ bigNumericGrid.hi)
-  return .words (some (p, s))
-
 /-- Combined verified scalar rule set ready for `DAG.Registry`. -/
 def numericRules : List DAG.Rule :=
   [dialectCastElimRule, absIdemRule, decimalAddRule]

@@ -9,4 +9,7 @@ import SummonDB.Semantics.NullLaws
 import SummonDB.Semantics.Refinement
 import SummonDB.Stream.DBSP
 import SummonDB.Statistics.Frequency
+import SummonDB.Statistics.Snapshot
 import SummonDB.Metadata.Cardinality
+import SummonDB.Metadata.Properties.LogicalTypes
+import SummonDB.Cost.Resources.LogicalSizing

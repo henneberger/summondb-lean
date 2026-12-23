@@ -4,12 +4,7 @@ import SummonDB.IR.Types.Row
 import SummonDB.Rewrite.Registry.Core
 
 /-!
-# Multi-Dialect Type Profiles & Exact Promotion Contracts
-
-Ported and adapted from `cypher-lean`:
-- `CypherLean/Database/Types/{Domain,Storage,Binding,Promotion}.lean`
-- `CypherLean/Database/{BigQuery,Databricks,Flink,MySQL,Postgres,Snowflake,Analytical}/Types.lean`
-- `CypherLean/Conversion/Types/{Profiles,Contracts,Coercion}.lean`
+# Exact Fixed-Point Type Grids & Promotion Contracts
 
 Builds directly on `SummonDB.ScalarType`, `SummonDB.DataType`, `SummonDB.Cell`,
 `SummonDB.Builtin`, `SummonDB.Expr`, and `SummonDB.DAG.Rule` (no parallel IR).
@@ -40,12 +35,6 @@ def unsigned (bits : Nat) : Grid :=
 def decimal (precision scale : Nat) : Grid :=
   let n : Int := 10 ^ precision - 1
   ⟨.number, -n, n, 10 ^ scale⟩
-
-def bigNumericScale : Nat := 38
-def bigNumericGrid : Grid := { signed 256 with radix := 10 ^ 38 }
-
-def isBigNumericName (name : String) : Bool :=
-  name == "BIGNUMERIC" || name == "BIGDECIMAL"
 
 /-- Shared portable temporal profile covering 1900-01-01 through 2100-01-01. -/
 def temporal (base : ScalarType) (places : Nat) : Grid :=
@@ -182,13 +171,11 @@ def Evidence.check (src dst : Column) : Bool :=
 inductive NumericKind where
   | signedInt (bits : Nat)
   | decimal (precision scale : Nat)
-  | bigNumeric
   deriving DecidableEq, Repr, Hashable
 
 def NumericKind.grid : NumericKind → Grid
   | .signedInt bits => signed bits
   | .decimal p s => Types.decimal p s
-  | .bigNumeric => bigNumericGrid
 
 def Storage.fixedKind (p s maxP maxS : Nat) : Option NumericKind := do
   guard (0 < p && p ≤ maxP && s ≤ p && s ≤ maxS)
@@ -244,7 +231,6 @@ def mergeNumeric (integerName : Nat → Option String) (decimalName : String)
   | .decimal p1 s1, .decimal p2 s2 =>
     let (p, s) ← mergeDecimal maxP maxS p1 s1 p2 s2
     return (decimalName, [p, s])
-  | _, _ => none
 
 structure NumericSyntax where
   classify : String → List Nat → Option NumericKind
@@ -255,192 +241,10 @@ structure StorageCatalog where
   storage : String → List Nat → Option Grid
   numeric : Option NumericSyntax := none
 
-/-! ## All 7 engine profiles -/
-
-namespace BigQuery
-open Storage
-
-def numeric : String → List Nat → Option NumericKind
-  | "INT64", [] | "INTEGER", [] | "INT", [] | "BIGINT", [] => some (.signedInt 64)
-  | "NUMERIC", [] | "DECIMAL", [] => some (.decimal 38 9)
-  | "NUMERIC", [p] | "DECIMAL", [p] => fixedKind p 0 29 9
-  | "NUMERIC", [p, s] | "DECIMAL", [p, s] => fixedKind p s (29 + s) 9
-  | "BIGNUMERIC", [] | "BIGDECIMAL", [] => some .bigNumeric
-  | "BIGNUMERIC", [p] | "BIGDECIMAL", [p] => fixedKind p 0 38 bigNumericScale
-  | "BIGNUMERIC", [p, s] | "BIGDECIMAL", [p, s] => fixedKind p s (38 + s) bigNumericScale
-  | _, _ => none
-
-def storage : String → List Nat → Option Grid
-  | "BOOL", [] | "BOOLEAN", [] => some boolean
-  | "STRING", [] => some (text portableLength)
-  | "STRING", [n] => bounded text n
-  | "BYTES", [] => some (bytes portableLength)
-  | "BYTES", [n] => bounded bytes n
-  | "DATE", [] => some (temporal .date 0)
-  | "TIME", [] => some (temporal .interval 6)
-  | "DATETIME", [] => some (temporal .timestamp 6)
-  | "TIMESTAMP", [] => some (temporal .timestamp 6)
-  | name, args => (numeric name args).map NumericKind.grid
-
-def coercions : NumericSyntax where
-  classify := numeric
-  integerName | 64 => some "INT64" | _ => none
-  common := fun a b ka kb =>
-    if isBigNumericName a || isBigNumericName b then some ("BIGNUMERIC", [])
-    else match ka, kb with
-      | .signedInt _, .signedInt _ => some ("INT64", [])
-      | _, _ => some ("NUMERIC", [])
-
-end BigQuery
-
-namespace Databricks
-open Storage
-
-def storage : String → List Nat → Option Grid
-  | "BOOLEAN", [] => some boolean
-  | "TINYINT", [] | "BYTE", [] => some (signed 8)
-  | "SMALLINT", [] | "SHORT", [] => some (signed 16)
-  | "INT", [] | "INTEGER", [] => some (signed 32)
-  | "BIGINT", [] | "LONG", [] => some (signed 64)
-  | "DECIMAL", [] => some (decimal 10 0)
-  | "DECIMAL", [p] => fixed p 0 38 38
-  | "DECIMAL", [p, s] => fixed p s 38 38
-  | "STRING", [] => some (text portableLength)
-  | "BINARY", [] => some (bytes portableLength)
-  | "DATE", [] => some (temporal .date 0)
-  | "TIMESTAMP_NTZ", [] => some (temporal .timestamp 6)
-  | _, _ => none
-
-end Databricks
-
-namespace Flink
-open Storage
-
-def numeric : String → List Nat → Option NumericKind
-  | "TINYINT", [] => some (.signedInt 8)
-  | "SMALLINT", [] => some (.signedInt 16)
-  | "INT", [] | "INTEGER", [] => some (.signedInt 32)
-  | "BIGINT", [] => some (.signedInt 64)
-  | "DECIMAL", [] => some (.decimal 10 0)
-  | "DECIMAL", [p] => fixedKind p 0 38 38
-  | "DECIMAL", [p, s] => fixedKind p s 38 38
-  | _, _ => none
-
-def storage : String → List Nat → Option Grid
-  | "BOOLEAN", [] => some boolean
-  | "STRING", [] => some (text portableLength)
-  | "BYTES", [] => some (bytes portableLength)
-  | "VARCHAR", [n] => bounded text n
-  | "VARBINARY", [n] => bounded bytes n
-  | "DATE", [] => some (temporal .date 0)
-  | "TIME", [] | "TIME", [0] => some (temporal .interval 0)
-  | "TIMESTAMP", [p] => fractionalMax 9 .timestamp p
-  | "TIMESTAMP_LTZ", [p] => fractionalMax 9 .timestamp p
-  | name, args => (numeric name args).map NumericKind.grid
-
-private def integerName : Nat → Option String
-  | 8 => some "TINYINT" | 16 => some "SMALLINT" | 32 => some "INT" | 64 => some "BIGINT" | _ => none
-
-def coercions : NumericSyntax where
-  classify := numeric
-  integerName := integerName
-  common := fun _ _ => mergeNumeric integerName "DECIMAL" 38 38
-
-end Flink
-
-namespace MySQL
-open Storage
-
-def storage : String → List Nat → Option Grid
-  | "BOOLEAN", [] | "BOOL", [] => some boolean
-  | "TINYINT", [] => some (signed 8) | "TINYINT UNSIGNED", [] => some (unsigned 8)
-  | "SMALLINT", [] => some (signed 16) | "SMALLINT UNSIGNED", [] => some (unsigned 16)
-  | "MEDIUMINT", [] => some (signed 24) | "MEDIUMINT UNSIGNED", [] => some (unsigned 24)
-  | "INT", [] | "INTEGER", [] => some (signed 32)
-  | "INT UNSIGNED", [] | "INTEGER UNSIGNED", [] => some (unsigned 32)
-  | "BIGINT", [] => some (signed 64) | "BIGINT UNSIGNED", [] => some (unsigned 64)
-  | "DECIMAL", [] | "NUMERIC", [] => some (decimal 10 0)
-  | "DECIMAL", [p] | "NUMERIC", [p] => fixed p 0 65 30
-  | "DECIMAL", [p, s] | "NUMERIC", [p, s] => fixed p s 65 30
-  | "VARCHAR", [n] | "CHAR", [n] => bounded text n
-  | "TINYTEXT", [] => some (text 255) | "TEXT", [] => some (text 65535)
-  | "MEDIUMTEXT", [] | "LONGTEXT", [] => some (text portableLength)
-  | "VARBINARY", [n] | "BINARY", [n] => bounded bytes n
-  | "TINYBLOB", [] => some (bytes 255) | "BLOB", [] => some (bytes 65535)
-  | "MEDIUMBLOB", [] | "LONGBLOB", [] => some (bytes portableLength)
-  | "DATE", [] => some (temporal .date 0)
-  | "TIME", [] => some (temporal .interval 0) | "TIME", [p] => fractionalMax 6 .interval p
-  | "DATETIME", [] => some (temporal .timestamp 0) | "DATETIME", [p] => fractionalMax 6 .timestamp p
-  | "TIMESTAMP", [] => some (temporal .timestamp 0) | "TIMESTAMP", [p] => fractionalMax 6 .timestamp p
-  | _, _ => none
-
-end MySQL
-
-namespace Postgres
-open Storage
-
-def numeric : String → List Nat → Option NumericKind
-  | "SMALLINT", [] | "INT2", [] => some (.signedInt 16)
-  | "INTEGER", [] | "INT", [] | "INT4", [] => some (.signedInt 32)
-  | "BIGINT", [] | "INT8", [] => some (.signedInt 64)
-  | "NUMERIC", [p] | "DECIMAL", [p] => fixedKind p 0 65 38
-  | "NUMERIC", [p, s] | "DECIMAL", [p, s] => fixedKind p s 65 38
-  | _, _ => none
-
-def storage : String → List Nat → Option Grid
-  | "BOOLEAN", [] | "BOOL", [] => some boolean
-  | "TEXT", [] | "VARCHAR", [] | "CHARACTER VARYING", [] => some (text portableLength)
-  | "VARCHAR", [n] | "CHARACTER VARYING", [n] | "CHAR", [n] | "CHARACTER", [n] => bounded text n
-  | "BYTEA", [] => some (bytes portableLength)
-  | "DATE", [] => some (temporal .date 0)
-  | "TIME", [] | "TIME WITHOUT TIME ZONE", [] => some (temporal .interval 6)
-  | "TIME", [p] => fractionalMax 6 .interval p
-  | "TIMESTAMP", [] | "TIMESTAMP WITHOUT TIME ZONE", [] => some (temporal .timestamp 6)
-  | "TIMESTAMP", [p] => fractionalMax 6 .timestamp p
-  | "TIMESTAMPTZ", [] | "TIMESTAMP WITH TIME ZONE", [] => some (temporal .timestamp 6)
-  | "TIMESTAMPTZ", [p] => fractionalMax 6 .timestamp p
-  | name, args => (numeric name args).map NumericKind.grid
-
-end Postgres
-
-namespace Snowflake
-open Storage
-
-def numeric : String → List Nat → Option NumericKind
-  | "NUMBER", [] | "DECIMAL", [] | "NUMERIC", [] | "INT", [] | "BIGINT", []
-  | "INTEGER", [] | "SMALLINT", [] | "TINYINT", [] => some (.decimal 38 0)
-  | "NUMBER", [p] | "DECIMAL", [p] | "NUMERIC", [p] => fixedKind p 0 38 37
-  | "NUMBER", [p, s] | "DECIMAL", [p, s] | "NUMERIC", [p, s] => fixedKind p s 38 37
-  | _, _ => none
-
-def storage : String → List Nat → Option Grid
-  | "BOOLEAN", [] => some boolean
-  | "VARCHAR", [] | "STRING", [] => some (text portableLength)
-  | "VARCHAR", [n] => bounded text n
-  | "BINARY", [] => some (bytes portableLength)
-  | "BINARY", [n] => bounded bytes n
-  | "DATE", [] => some (temporal .date 0)
-  | "TIME", [p] => fractionalMax 9 .interval p
-  | "TIMESTAMP_NTZ", [p] => fractionalMax 9 .timestamp p
-  | "TIMESTAMP_LTZ", [p] => fractionalMax 9 .timestamp p
-  | name, args => (numeric name args).map NumericKind.grid
-
-def coercions : NumericSyntax where
-  classify := numeric
-  common
-    | _, _, .decimal p₁ s₁, .decimal p₂ s₂ => do
-      let (p, s) ← mergeDecimal 38 37 p₁ s₁ p₂ s₂
-      return ("NUMBER", [p, s])
-    | _, _, _, _ => none
-
-end Snowflake
+/-! ## Generic analytical type profile -/
 
 namespace Analytical
 open Storage
-
-inductive Version where
-  | v1_0_0 | v1_2 | v2_0_1
-  deriving DecidableEq, Repr, Hashable
 
 def numeric : String → List Nat → Option NumericKind
   | "TINYINT", [] | "INT1", [] => some (.signedInt 8)
@@ -453,7 +257,7 @@ def numeric : String → List Nat → Option NumericKind
   | "DECIMAL", [p, s] | "NUMERIC", [p, s] => fixedKind p s 38 38
   | _, _ => none
 
-def storage (version : Version) : String → List Nat → Option Grid
+def storage : String → List Nat → Option Grid
   | "BOOLEAN", [] | "BOOL", [] => some boolean
   | "UTINYINT", [] => some (unsigned 8) | "USMALLINT", [] => some (unsigned 16)
   | "UINTEGER", [] | "UINT", [] => some (unsigned 32) | "UBIGINT", [] => some (unsigned 64)
@@ -468,7 +272,7 @@ def storage (version : Version) : String → List Nat → Option Grid
   | "TIMESTAMP", [] => some (temporal .timestamp 6)
   | "TIMESTAMP_NS", [] => some (temporal .timestamp 9)
   | "TIMESTAMPTZ", [] | "TIMESTAMP WITH TIME ZONE", [] => some (temporal .timestamp 6)
-  | "TIMESTAMPTZ_NS", [] => if version != .v1_0_0 then some (temporal .timestamp 9) else none
+  | "TIMESTAMPTZ_NS", [] => some (temporal .timestamp 9)
   | name, args => (numeric name args).map NumericKind.grid
 
 private def integerName : Nat → Option String
@@ -482,114 +286,7 @@ def coercions : NumericSyntax where
 
 end Analytical
 
-/-! ## Unified engine registry, declarations, and restriction contracts -/
-
-inductive Engine where
-  | bigquery | databricks | flink | mysql | postgres | snowflake | analytical
-  deriving DecidableEq, Repr, Hashable
-
-inductive EngineVersion where
-  | flink_1_20 | flink_2_2_1
-  | bigquery_2026_12
-  | snowflake_docs_2026_12_13
-  | analytical_1_0_0 | analytical_1_2 | analytical_2_0_1
-  | postgres_14 | postgres_16 | postgres_17
-  | mysql_8_0 | mysql_8_4
-  | databricks_sql_v1
-  deriving DecidableEq, Repr, Hashable
-
-def EngineVersion.engine : EngineVersion → Engine
-  | .flink_1_20 | .flink_2_2_1 => .flink
-  | .bigquery_2026_12 => .bigquery
-  | .snowflake_docs_2026_12_13 => .snowflake
-  | .analytical_1_0_0 | .analytical_1_2 | .analytical_2_0_1 => .analytical
-  | .postgres_14 | .postgres_16 | .postgres_17 => .postgres
-  | .mysql_8_0 | .mysql_8_4 => .mysql
-  | .databricks_sql_v1 => .databricks
-
-def EngineVersion.label : EngineVersion → String
-  | .flink_1_20 => "flink@1.20" | .flink_2_2_1 => "flink@2.2.1"
-  | .bigquery_2026_12 => "bigquery@2026-12"
-  | .snowflake_docs_2026_12_13 => "snowflake@docs-2026-12-13"
-  | .analytical_1_0_0 => "analytical@1.0.0" | .analytical_1_2 => "analytical@1.2" | .analytical_2_0_1 => "analytical@2.0.1"
-  | .postgres_14 => "postgres@14" | .postgres_16 => "postgres@16" | .postgres_17 => "postgres@17"
-  | .mysql_8_0 => "mysql@8.0" | .mysql_8_4 => "mysql@8.4"
-  | .databricks_sql_v1 => "databricks@sql-v1"
-
-def Engine.defaultVersion : Engine → EngineVersion
-  | .flink => .flink_2_2_1 | .bigquery => .bigquery_2026_12
-  | .snowflake => .snowflake_docs_2026_12_13 | .analytical => .analytical_2_0_1
-  | .postgres => .postgres_16 | .mysql => .mysql_8_4 | .databricks => .databricks_sql_v1
-
-def engine? (raw : String) : Option Engine :=
-  match raw.trim.toLower with
-  | "flink" => some .flink | "bigquery" | "bq" => some .bigquery
-  | "snowflake" => some .snowflake | "analytical" => some .analytical
-  | "postgres" | "postgresql" | "pg" => some .postgres
-  | "mysql" => some .mysql | "databricks" => some .databricks
-  | _ => none
-
-def engineVersion? (raw : String) : Option EngineVersion :=
-  match raw.trim.toLower.splitOn "@" with
-  | [eng] => (engine? eng).map Engine.defaultVersion
-  | [eng, ver] =>
-    match engine? eng, ver with
-    | some .flink, "1.20" => some .flink_1_20
-    | some .flink, "2.2.1" | some .flink, "2.2" => some .flink_2_2_1
-    | some .bigquery, "2026-12" | some .bigquery, "latest" => some .bigquery_2026_12
-    | some .snowflake, "docs-2026-12-13" | some .snowflake, "latest" => some .snowflake_docs_2026_12_13
-    | some .analytical, "1.0" | some .analytical, "1.0.0" => some .analytical_1_0_0
-    | some .analytical, "1.2" | some .analytical, "1.2.0" => some .analytical_1_2
-    | some .analytical, "2.0" | some .analytical, "2.0.1" => some .analytical_2_0_1
-    | some .postgres, "14" => some .postgres_14 | some .postgres, "16" => some .postgres_16
-    | some .postgres, "17" => some .postgres_17
-    | some .mysql, "8.0" => some .mysql_8_0 | some .mysql, "8.4" => some .mysql_8_4
-    | some .databricks, "sql-v1" => some .databricks_sql_v1
-    | _, _ => none
-  | _ => none
-
-def catalog : EngineVersion → StorageCatalog
-  | .flink_1_20 | .flink_2_2_1 => ⟨Flink.storage, some Flink.coercions⟩
-  | .bigquery_2026_12 => ⟨BigQuery.storage, some BigQuery.coercions⟩
-  | .snowflake_docs_2026_12_13 => ⟨Snowflake.storage, some Snowflake.coercions⟩
-  | .analytical_1_0_0 => ⟨Analytical.storage .v1_0_0, some Analytical.coercions⟩
-  | .analytical_1_2 => ⟨Analytical.storage .v1_2, some Analytical.coercions⟩
-  | .analytical_2_0_1 => ⟨Analytical.storage .v2_0_1, some Analytical.coercions⟩
-  | .postgres_14 | .postgres_16 | .postgres_17 => ⟨Postgres.storage, none⟩
-  | .mysql_8_0 | .mysql_8_4 => ⟨MySQL.storage, none⟩
-  | .databricks_sql_v1 => ⟨Databricks.storage, none⟩
-
-def resolveVersion (ev : EngineVersion) : String → List Nat → Option Grid := (catalog ev).storage
-def resolve (e : Engine) : String → List Nat → Option Grid := resolveVersion e.defaultVersion
-
-structure Declaration where
-  engine : Engine
-  name : String
-  args : List Nat := []
-  nullable : Bool := true
-  version : Option EngineVersion := none
-  deriving Repr, DecidableEq, Hashable
-
-def Declaration.effectiveVersion (d : Declaration) : EngineVersion :=
-  d.version.getD d.engine.defaultVersion
-
-def Declaration.column (d : Declaration) : Option Column :=
-  if d.effectiveVersion.engine = d.engine then
-    (resolveVersion d.effectiveVersion d.name d.args).map fun g => ⟨g, d.nullable⟩
-  else none
-
-def Declaration.toDataType (d : Declaration) : Option DataType :=
-  d.column.map Column.toDataType
-
-def classify (d : Declaration) : Option NumericKind := do
-  guard (d.effectiveVersion.engine == d.engine)
-  let rules ← (catalog d.effectiveVersion).numeric
-  rules.classify d.name d.args
-
-def commonTypeSpec (a b : Declaration) : Option (String × List Nat) := do
-  guard (a.engine == b.engine && a.effectiveVersion == b.effectiveVersion)
-  let rules ← (catalog a.effectiveVersion).numeric
-  rules.common a.name b.name (← classify a) (← classify b)
+/-! ## Restriction contracts -/
 
 structure Assumptions where
   range : Bool := false
@@ -632,22 +329,6 @@ theorem restrict_subset (src dst : Column) (flags : Assumptions) (x : Cell)
                      Int.le_trans hx.2.2 (Int.min_le_left _ _)⟩
       · exact hx
   | _ => exact False.elim hx
-
-/-- Check exact widenability between two dialect declarations. -/
-def check (src dst : Declaration) : Bool :=
-  match src.column, dst.column with
-  | some a, some b => Evidence.check a b
-  | _, _ => false
-
-theorem check_sound {src dst : Declaration} (h : check src dst = true)
-    {a b : Column} (hs : src.column = some a) (ht : dst.column = some b)
-    (x : Cell) (hx : a.accepts x) :
-    b.accepts x ∧ b.toDataType.accepts x = true := by
-  unfold check at h
-  rw [hs, ht] at h
-  have hev : Evidence a b (Int.ofNat (b.grid.radix / a.grid.radix)) := of_decide_eq_true h
-  have hb := hev.sound x hx
-  exact ⟨hb, Column.accepts_implies_dataType hb⟩
 
 /-! ## Directly composable `SummonDB.DAG.Scalar` / `DAG.Rule` -/
 
@@ -700,42 +381,5 @@ def dialectCastElimRule : DAG.Rule :=
   .ofScalar
     ⟨"dialect.cast-elim", "scalar", DAG.cleanupPhases, 12, fun _ => true⟩
     dialectCastElimScalar
-
-/-! ## Cross-dialect profile sanity theorems -/
-
-theorem analytical_timestamptz_ns_versioned :
-    resolveVersion .analytical_1_0_0 "TIMESTAMPTZ_NS" [] = none ∧
-    resolveVersion .analytical_1_2 "TIMESTAMPTZ_NS" [] = some (temporal .timestamp 9) ∧
-    resolveVersion .analytical_2_0_1 "TIMESTAMPTZ_NS" [] = some (temporal .timestamp 9) := by
-  decide
-
-theorem bigquery_numeric_default :
-    resolve .bigquery "NUMERIC" [] = some (decimal 38 9) := by
-  unfold resolve Engine.defaultVersion resolveVersion catalog BigQuery.storage BigQuery.numeric NumericKind.grid
-  rfl
-
-theorem snowflake_int_is_number38 :
-    resolve .snowflake "BIGINT" [] = some (decimal 38 0) := by
-  unfold resolve Engine.defaultVersion resolveVersion catalog Snowflake.storage Snowflake.numeric NumericKind.grid
-  rfl
-
-theorem flink_decimal_default :
-    resolve .flink "DECIMAL" [] = some (decimal 10 0) := by
-  unfold resolve Engine.defaultVersion resolveVersion catalog Flink.storage Flink.numeric NumericKind.grid
-  rfl
-
-theorem mysql_unsigned_bigint :
-    resolve .mysql "BIGINT UNSIGNED" [] = some (unsigned 64) := by
-  decide
-
-theorem postgres_numeric_exact :
-    resolve .postgres "NUMERIC" [18, 4] = some (decimal 18 4) := by
-  unfold resolve Engine.defaultVersion resolveVersion catalog Postgres.storage Postgres.numeric
-    Storage.fixedKind NumericKind.grid
-  rfl
-
-theorem databricks_long_is_int64 :
-    resolve .databricks "LONG" [] = some (signed 64) := by
-  decide
 
 end SummonDB.Dialects.Types
