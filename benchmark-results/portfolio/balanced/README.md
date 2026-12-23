@@ -1,5 +1,7 @@
 # SF100 balanced Iceberg workload
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 ## Quick check
 
 Run `tests/duckdb/bench_sf100_quick.sh` from the repository root to use the existing fixture. It writes results to `.lake/build/duckdb-test/quick-sf100/report`.

@@ -4,7 +4,7 @@ import SummonDB.Tests.Fixtures
 import SummonDB.Verification.Coverage
 import SummonDB.Optimizer.Pipeline.Optimize
 import SummonDB.Optimizer.Execution.Run
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 import SummonDB.Rules.Stream.Registry
 
 /-!

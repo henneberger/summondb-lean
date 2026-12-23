@@ -385,7 +385,7 @@ example (srcs : Schemas) (g : Graph) (s : Schema) (h : validate srcs g = some s)
   composeLimits_step_validate srcs g s h
 
 example (q : OptimizationRequest) (r : OptimizationResult opt q) :
-    r.plan.Equivalent q.plan ∧ r.plan.validate q.sources = q.plan.validate q.sources :=
+    Refines (fun db => db.Conforms q.sources) .bag r.plan q.plan ∧ r.plan.validate q.sources = q.plan.validate q.sources :=
   ⟨r.sound, r.typed⟩
 
 /-- Counterexample: composing an ordered outer limit with an unordered inner limit is unsound. -/

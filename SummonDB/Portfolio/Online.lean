@@ -20,7 +20,7 @@ private def publishedRoute (r : Ready) (shapes : List String) (q : Query) : Exce
   -- Most programs can be regenerated from a single incoming root.
   -- Retry the full family only when cross-root key or measure unions
   -- are needed to reconstruct the published program.
-  let localOffers := catalog [q] [Temporal.predicates q]
+  let localOffers := catalog [q]
   let single := (id.splitOn "+").all fun name =>
     localOffers.any (fun c => producerId c == name)
   -- Try only the roots that use this state. The complete family remains
@@ -28,12 +28,12 @@ private def publishedRoute (r : Ready) (shapes : List String) (q : Query) : Exce
   let active := r.routes.zipIdx.filterMap fun (route,j) =>
     if route == id then some j else none
   let family := active.map fun j => if j == i then q else r.examples[j]!
-  let partialOffers := if single then [] else catalog family (family.map Temporal.predicates)
+  let partialOffers := if single then [] else catalog family
   let matched := !single && (id.splitOn "+").all fun name =>
     partialOffers.any (fun c => producerId c == name && (c.readers.lookup (active.idxOf i)).isSome)
   let offers := if single then localOffers else if matched then partialOffers else
     let qs := r.examples.set i q
-    catalog qs (qs.map Temporal.predicates)
+    catalog qs
   let i := if single then 0 else if matched then active.idxOf i else i
   let mut verified := []
   for name in id.splitOn "+" do
@@ -53,12 +53,6 @@ private def publishedRoute (r : Ready) (shapes : List String) (q : Query) : Exce
     return toJson (id,sql)
   | _ => return .null
 
-def lookup (r : Ready) (shapes : List String) (q : Query) : Except String Json := do
-  let route ← publishedRoute r shapes q
-  if route != .null then return route
-  if let some sql := immediate q then return toJson ("",sql)
-  return .null
-
 -- Persistent checked dispatcher avoids a process start per foreground query.
 def serve : IO Unit := do
   let stdin ← IO.getStdin
@@ -73,7 +67,7 @@ def serve : IO Unit := do
         ready := ← IO.ofExcept (fromJson? j)
         shapes := ready.examples.map shape
         pure Json.null
-      else IO.ofExcept (fromJson? j >>= lookup ready shapes)
+      else IO.ofExcept (fromJson? j >>= publishedRoute ready shapes)
     stdout.putStrLn result.compress
     stdout.flush
 

@@ -1,5 +1,4 @@
 import SummonDB.Portfolio.DAG
-import SummonDB.Adapters.Iceberg.Rules
 
 namespace SummonDB.Tests.Workload
 open DAG
@@ -22,7 +21,7 @@ private def check : Option Bool := do
   let [alt] := rule.offer checked.val | none
   let db : DB := fun _ => [[3,1],[3,1],[9,1],[10,0],[.null,2]]
   guard (alt.output.dag.eval db == q.plan.eval db)
-  let r ← o.optimizeWorkload q
+  let r ← o.withWorkloadRules.optimize q
   guard (r.cost ≤ o.objective q.plan && r.plan.eval db == q.plan.eval db)
   guard (r.plan.roots.length == 2)
   let plan ← (Portfolio.chooseShared r (128*1024*1024) 12).toOption

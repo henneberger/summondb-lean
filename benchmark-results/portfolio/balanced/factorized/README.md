@@ -1,5 +1,7 @@
 # Iceberg factorization
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 The Lean planner enumerates choices before charging for storage and scheduling construction. The default allows both specialized summaries and generic factors. Run the three policies independently to see which choices the cost model makes. They have separate off arms, so differences across runs include cache and timing variance.
 
 ## Measured serving times
@@ -14,7 +16,7 @@ Each policy used the full SF1 Iceberg fixture, 22 templates and four distinct pa
 
 The [earlier generic run](before-repricing/sf1.md) selected two factors for Q10. On four requests the pair took 805 ms versus 415 ms direct. It retained almost all the rows and still had to join them. The pair now pays the same residual work charge and minimum predicted savings as a single join factor. The new generic run selected Q1 and Q6 only. The shared policy draws on specialized rules as well. The unrestricted result includes single-template summaries. None of these timings includes refresh latency.
 
-The [two-sided regression](../../../../tests/duckdb/portfolio_joint_factors_test.py) checks shared selection, a new literal, invalidation on either input, append and withdrawal. [Scratch admission](../../../../tests/duckdb/FactorScratch.lean) checks the low-cardinality bridge that caused an earlier generic build to spill.
+The [two-sided regression](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/tests/duckdb/portfolio_joint_factors_test.py) checks shared selection, a new literal, invalidation on either input, append and withdrawal. [Scratch admission](../../../../tests/duckdb/FactorScratch.lean) checks the low-cardinality bridge that caused an earlier generic build to spill.
 
 ## What is reusable
 
@@ -35,7 +37,7 @@ A reader joins these outputs on k, applies the current bounds on the retained ke
 * [Join extraction](../../../../SummonDB/Portfolio/JoinFactors.lean) uses aliases as vertices and references in predicates as hyperedges. It enumerates all separating widths through eight relations and up to width two above that, plus individual vertices and equality edges. It requires a connected inner equijoin graph. Each reader can combine two independent single-table factors or consume one detached subgraph.
 * [Measure extraction](../../../../SummonDB/Portfolio/MeasureFactors.lean) tries each fact family and each pair. It compares lifting filters into grouping keys with retaining common conjuncts, shares aggregate terms, and keeps the finest date grain required by a consumer. A fresh request must reconstruct the published program before using a filtered producer.
 * [Online planning](../../../../SummonDB/Portfolio/Online.lean) prices residual work and schedules joint dependencies. The bounded solver uses row counts and distinct counts as estimates. These statistics never establish uniqueness. The planner retains direct routes. The algebra checks cover bag laws and filtered join updates, with executable differential tests for SQL generation.
-* [Refresh](../../../../tests/duckdb/portfolio.py) keeps immutable file contributions and filters withdrawn units from mixed segments. A changed version of a file replaces its contribution. Two independently updated sides join at read time, including new rows against new rows. A packed multi-table factor may require full invalidation when a dependency changes. The local Iceberg adapter conservatively invalidates visibility on delete-file changes. The cap counts live Parquet payloads including dead space until compaction. Staging, metadata and query scratch need separate capacity.
+* [Refresh](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/tests/duckdb/portfolio.py) keeps immutable file contributions and filters withdrawn units from mixed segments. A changed version of a file replaces its contribution. Two independently updated sides join at read time, including new rows against new rows. A packed multi-table factor may require full invalidation when a dependency changes. The local Iceberg adapter conservatively invalidates visibility on delete-file changes. The cap counts live Parquet payloads including dead space until compaction. Staging, metadata and query scratch need separate capacity.
 
 ## Reproduction
 

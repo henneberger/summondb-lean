@@ -52,9 +52,7 @@ def prepare (o : Optimizer) (q : OptimizationRequest) {p : CertifiedPlan q.sourc
     (a : Alternative p) (e : Physical.Estimates o.stats o.weights o.sizing a.output.dag) :
     Candidate o q p :=
   let elig := e.availableDecisions a.output.analysis q.maxBuildRows q.access q.streamAggregates
-  let hashPolicy : Physical.Policy :=
-    { maxBuildRows := q.maxBuildRows
-      decisions := elig.filter fun (_, d) => match d with | .hashJoin _ => true | _ => false }
+  let hashPolicy := Physical.hashJoinPolicy q.maxBuildRows elig
   let rsDef := o.adjustResources a.output.dag default
     (o.withUpdates a.output.dag default e (e.resources default))
   let rsHash := o.adjustResources a.output.dag hashPolicy
@@ -92,20 +90,13 @@ def implement (x : Candidate o q input) (p : Physical.Policy) : Candidate o q in
   {x with policy := p, resources := rs, resources_eq := rfl, price := o.prices.price rs, price_eq := rfl}
 
 def physical (i : Nat) (x : Candidate o q input) :=
-  match x.eligible[i]? with
-  | some d =>
-    if x.policy.decisions.contains d then
-      [x.implement { x.policy with decisions := x.policy.decisions.filter (· != d) }]
-    else
-      (Physical.extExtend x.eligible q.maxBuildRows i x.policy).map x.implement
-  | none => []
+  (Physical.stepPolicy x.eligible q.maxBuildRows i x.policy).map x.implement
 
 def logicalStep (r : Rule) (x : Candidate o q input) :=
   (r.follow x.logical).map x.rewrite
 
 def physicalDepth (q : OptimizationRequest) : Nat :=
-  q.physicalDepth.getD (Physical.maxPhysicalDecisions q.plan +
-    q.plan.graph.countP fun | .correlate .. => true | _ => false)
+  q.physicalDepth.getD (Physical.defaultPhysicalDepth q.plan)
 
 /-- Recheck structural identity, schema and current physical eligibility before
     installing a cached policy. No hash or statistics equality is assumed. -/

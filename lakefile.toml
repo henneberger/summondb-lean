@@ -15,8 +15,6 @@ defaultTargets = [
   "SummonPhysical",
   "SummonStorage",
   "SummonStream",
-  "SummonDialects",
-  "SummonFactorization",
   "SummonPortfolio",
   "SummonOptimizer",
   "SummonAdapters",
@@ -114,16 +112,6 @@ name = "SummonStream"
 roots = ["SummonDB.Stream"]
 globs = ["SummonDB.Stream.+"]
 
-[[lean_lib]]
-name = "SummonDialects"
-roots = ["SummonDB.Dialects"]
-globs = ["SummonDB.Dialects.+"]
-
-[[lean_lib]]
-name = "SummonFactorization"
-roots = ["SummonDB.Factorization"]
-globs = ["SummonDB.Factorization.+"]
-
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
@@ -133,20 +121,3 @@ rev = "v4.19.0"
 name = "SummonPortfolio"
 roots = ["SummonDB.Portfolio"]
 globs = ["SummonDB.Portfolio.+"]
-
-[[lean_exe]]
-name = "icebergPortfolio"
-srcDir = "tests/duckdb"
-root = "PortfolioMain"
-moreLinkArgs = ["-Wl,-no_data_const"]
-
-[[lean_lib]]
-name = "DuckDBTest"
-srcDir = "tests/duckdb"
-globs = ["DuckDBTest.+"]
-
-[[lean_exe]]
-name = "icebergStreamProbe"
-srcDir = "tests/duckdb"
-root = "StreamProbe"
-moreLinkArgs = ["-Wl,-no_data_const"]

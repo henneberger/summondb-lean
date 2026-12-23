@@ -1,4 +1,4 @@
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 import SummonDB.Storage.Packed.Text
 import SummonDB.Storage.Encoding.Dictionary
 import SummonDB.Verification.Coverage

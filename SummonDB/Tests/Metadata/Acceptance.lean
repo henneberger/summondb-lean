@@ -3,8 +3,8 @@ import SummonDB.Tests.Metadata.Relational
 import SummonDB.Metadata.Cardinality
 import SummonDB.Metadata.Cardinality.Deductions
 import SummonDB.Metadata.Cardinality.ReverseTransfer
-import SummonDB.Metadata.Cardinality.MatchDeductions
-import SummonDB.Optimizer.Evidence
+import SummonDB.Catalog.MatchDeductions
+import SummonDB.Metadata.Evidence
 import SummonDB.Optimizer.Result.Conditional
 import SummonDB.Statistics.Cardinality
 import SummonDB.DAG.Validation

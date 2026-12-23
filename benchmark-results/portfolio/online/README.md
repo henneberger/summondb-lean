@@ -1,5 +1,7 @@
 # Learning Iceberg materializations from completed queries
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 The [40-pass continuous run](continuous/README.md) covers 1,040 unique requests and the updated scheduler. [Results and query breakdown](continuous/sf10.md).
 
 See the [full scheduled run and per-query breakdown](scheduled/README.md) for measurements after the planner changes.
@@ -35,7 +37,7 @@ The previous learner estimated a missing direct baseline as twice the average hi
 
 The join reader estimate adds scan-equivalent work for retained grouping, sorting, distinct and join operators in the supported SQL. An unmeasured join route needs at least 5% estimated headroom. These weights and the pause threshold are heuristics. They do not measure CPU contention or price each physical operator individually.
 
-[CustomerRevenue.lean](../../../SummonDB/Portfolio/CustomerRevenue.lean) offers a Q10 producer grouped by orders file, month and customer key. The invariant return filter is applied before summation. Customer and nation joins, final grouping and the top 20 stay in the reader. This preserves dimension multiplicities and avoids truncating individual months. A partial month, a changed return flag or a changed lineitem snapshot cannot use the old result. Estimated SF10 size is about 100 MiB under the half-orders and 14 bytes per group assumptions. Actual size and speed remain unmeasured.
+[CustomerRevenue.lean](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/CustomerRevenue.lean) offers a Q10 producer grouped by orders file, month and customer key. The invariant return filter is applied before summation. Customer and nation joins, final grouping and the top 20 stay in the reader. This preserves dimension multiplicities and avoids truncating individual months. A partial month, a changed return flag or a changed lineitem snapshot cannot use the old result. Estimated SF10 size is about 100 MiB under the half-orders and 14 bytes per group assumptions. Actual size and speed remain unmeasured.
 
 ### Offline diagnostic
 

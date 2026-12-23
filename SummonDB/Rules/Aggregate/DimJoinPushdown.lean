@@ -1,7 +1,8 @@
 import SummonDB.Metadata.Properties.Keys
 import SummonDB.Metadata.Properties.Equivalence
 import SummonDB.Metadata.Schema.Soundness
-import SummonDB.Optimizer.Evidence
+import SummonDB.Metadata.Evidence
+import SummonDB.Rules.Factorization.LeftJoinHistogram
 import SummonDB.Semantics.Laws.Projection
 import SummonDB.Semantics.Refinement.Aggregates
 

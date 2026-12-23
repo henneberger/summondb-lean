@@ -1,5 +1,7 @@
 # Continuous Iceberg workload
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 [Measured results and per-query breakdown](sf10.md) · [Full trace](sf10.json)
 
 The live driver runs until its input closes. Each line contains a JSON object with an optional id and a sql string. Send trusted read-only DuckDB TPC-H catalogue statements or supported temporal SELECTs. This local harness is unsuited to untrusted SQL. The worker retains a rolling profile and a bounded job log. The database, cache and materializations survive between requests in the same process. The current adapter binds a fixed Iceberg snapshot for the session.
@@ -29,8 +31,8 @@ The [Lean scheduler](../../../../SummonDB/Portfolio/Online.lean) considers the l
 ## SQL changes
 
 * **Rolling dates.** Keep aligned order-date buckets at month grain for rolling years. A January binding cannot cause a change to yearly grain and a subsequent rebuild for February.
-* **Q13 and Q22.** [Comment summaries](../../../../SummonDB/Portfolio/JoinIndex.lean) collapse rows by customer when fewer than two distinct supported words appear. The remaining rows retain exact text and counts. The reader applies LIKE in the requested order. A null comment never contributes to the count, but the key survives for existence checks. The eight-word dictionary supports 56 ordered pairs. A repeated word or an unknown word falls back to direct execution.
-* **Q15.** [Supplier totals](../../../../SummonDB/Portfolio/CustomerRevenue.lean) sum discounted revenue by supplier and month. The reader merges months before finding the maximum and joining supplier details. Monthly leaders alone would lose suppliers who win across the combined period. This candidate uses a whole lineitem snapshot witness and requires aligned boundaries. It competes with Q10 for space.
+* **Q13 and Q22.** [Comment summaries](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/JoinIndex.lean) collapse rows by customer when fewer than two distinct supported words appear. The remaining rows retain exact text and counts. The reader applies LIKE in the requested order. A null comment never contributes to the count, but the key survives for existence checks. The eight-word dictionary supports 56 ordered pairs. A repeated word or an unknown word falls back to direct execution.
+* **Q15.** [Supplier totals](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/CustomerRevenue.lean) sum discounted revenue by supplier and month. The reader merges months before finding the maximum and joining supplier details. Monthly leaders alone would lose suppliers who win across the combined period. This candidate uses a whole lineitem snapshot witness and requires aligned boundaries. It competes with Q10 for space.
 
 ## What the run showed
 

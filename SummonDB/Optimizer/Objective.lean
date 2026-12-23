@@ -1,6 +1,6 @@
 import SummonDB.Optimizer.Config
-import SummonDB.Physical.PolicyExt
-import SummonDB.Stream.DBSP.Plan
+import SummonDB.Physical.Planning
+import SummonDB.Stream.DBSP.Cost
 
 namespace SummonDB
 
@@ -12,33 +12,12 @@ def Optimizer.planSignature (m : DAG.MultiRoot) (p : Physical.Policy := default)
 def Optimizer.maintenancePolicy (o : Optimizer) (p : Physical.Policy) : Physical.Policy :=
   if o.updates.isSome then p else default
 
-private def Optimizer.updateCharge (o : Optimizer) (u : UpdateWorkload)
-    (p : Physical.Policy) : Cost.Charge := fun offset n get e =>
-  let work := match Stream.DBSP.modeAt p offset n, n with
-    | .inner, .join _ _ i j =>
-      o.weights.pair * u.changes * ((get i).rows + (get j).rows + u.changes)
-    | .hashRefresh, .join k pred i j =>
-      (Physical.hashCharge o.stats o.weights o.sizing k pred i j
-        ((p.widthAt offset).getD 0) get e).work + e.rows
-    | .constant, _ => 0
-    | .source, _ | .filter, _ | .forward, _ | .unionAll, _ => u.changes
-    | .project, .project es _ => u.changes * es.length
-    | .calc, .calc _ es _ => u.changes * (1 + es.length)
-    | .keyed, .aggregate spec _ =>
-      u.changes * (Stream.DBSP.groupSets spec).length * (1 + spec.calls.length)
-    | .regroup, .aggregate spec i =>
-      let groups := max 1 e.rows
-      min groups u.changes * (1 + (get i).rows / groups) * (1 + spec.calls.length)
-    | _, _ => e.resources.work + e.rows
-  { maintenance := u.batches * work
-    materialization := e.rows * (o.sizing.forStats e.stats).rowBytes }
-
 def Optimizer.withUpdates (o : Optimizer) (m : DAG.MultiRoot) (p : Physical.Policy)
     (e : Physical.Estimates o.stats o.weights o.sizing m) (base : Cost.ResourceVector) :=
   match o.updates with
   | none => base
   | some u => base.serial (Cost.chargeCached o.stats o.weights o.sizing m.graph
-      e.entries e.correct (o.updateCharge u p))
+      e.entries e.correct (Stream.DBSP.updateCharge o.stats o.weights o.sizing u.batches u.changes p))
 
 def Optimizer.adjustResources (o : Optimizer) (m : DAG.MultiRoot) (p : Physical.Policy)
     (base : Cost.ResourceVector) : Cost.ResourceVector :=

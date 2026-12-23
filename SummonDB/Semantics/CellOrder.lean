@@ -1,4 +1,4 @@
-import SummonDB.IR.Compat
+import SummonDB.Semantics.Compat
 import SummonDB.Semantics.Predicates
 
 namespace SummonDB

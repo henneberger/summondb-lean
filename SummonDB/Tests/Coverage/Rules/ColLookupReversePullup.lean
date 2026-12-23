@@ -1,5 +1,5 @@
 import SummonDB.Optimizer
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 import SummonDB.DAG.MultiRoot
 import SummonDB.Storage.Packed.Selection
 import SummonDB.Storage.AdvancedIndex

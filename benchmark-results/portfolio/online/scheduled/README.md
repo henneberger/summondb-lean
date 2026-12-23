@@ -1,5 +1,7 @@
 # SF10 continuous workload with scheduled materialization
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 All 156 answers matched. Direct DuckDB took **41.599 s** and the adaptive arm took **40.031 s** including result verification and worker shutdown. The adaptive arm used 3.8% less wall time.
 
 ![Foreground times](sf10.png)

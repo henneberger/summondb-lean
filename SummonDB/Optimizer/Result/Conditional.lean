@@ -1,4 +1,4 @@
-import SummonDB.Optimizer.Evidence
+import SummonDB.Metadata.Evidence
 import SummonDB.Optimizer.Pipeline.Optimize
 import SummonDB.Optimizer.Result.Core
 import SummonDB.Metadata.Cardinality
@@ -10,7 +10,7 @@ import SummonDB.Metadata.Schema.Inference
 import SummonDB.Metadata.Schema.Soundness
 import SummonDB.Rules.Aggregate.Deduplicate
 import SummonDB.Rules.Projection.Compose
-import SummonDB.Factorization.LeftJoinHistogram
+import SummonDB.Rules.Factorization.LeftJoinHistogram
 import SummonDB.Rules.Join.SplitPred
 import SummonDB.Rules.Aggregate.DimJoinPushdown
 import SummonDB.Rules.Sort.TopKJoinPush
@@ -914,6 +914,25 @@ theorem specializeWithEvidence_sound (ev : EvidenceBundle) (sources : Schemas) (
   exact h8.trans (h7.trans (h6f.trans (h6e2.trans (h6e1.trans (h6e.trans (h6d.trans (h6c2.trans (h6c1.trans (h6c.trans (h6b.trans (h6a.trans (h6.trans (h5.trans (h4.trans (h3.trans (h2.trans (h1.trans h0)))))))))))))))))
 
 /-! ## 3. Conditional Optimization Result & Revalidating Prepared Plan -/
+
+/-- Override `Stats.rows` for tables with a certified exact count in `ev`, preserving `s.rows`
+    unchanged for all other tables. -/
+def EvidenceBundle.toStatsOverride (ev : EvidenceBundle) (s : Stats) : Stats :=
+  { s with
+    rows := fun name =>
+      match ev.toExactRowCounts.rowCount name with
+      | some n => n
+      | none => s.rows name }
+
+theorem EvidenceBundle.toStatsOverride_preserves_absent (ev : EvidenceBundle) (s : Stats) (name : String)
+    (hnone : ev.toExactRowCounts.rowCount name = none) :
+    (ev.toStatsOverride s).rows name = s.rows name := by
+  simp [toStatsOverride, hnone]
+
+theorem EvidenceBundle.toStatsOverride_uses_exact (ev : EvidenceBundle) (s : Stats) (name : String) (n : Nat)
+    (hsome : ev.toExactRowCounts.rowCount name = some n) :
+    (ev.toStatsOverride s).rows name = n := by
+  simp [toStatsOverride, hsome]
 
 /-- Adjust an optimizer's row-count statistics using certified exact counts from `ev`. -/
 def Optimizer.withEvidence (o : Optimizer) (ev : EvidenceBundle) : Optimizer :=

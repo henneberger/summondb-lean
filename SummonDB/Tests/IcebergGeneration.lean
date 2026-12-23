@@ -1,5 +1,5 @@
 import SummonDB.Adapters.Iceberg.Generation
-import SummonDB.Optimizer.Evidence
+import SummonDB.Metadata.Evidence
 
 namespace SummonDB.Tests.IcebergGeneration
 open SummonDB.Adapters.Iceberg.Generation

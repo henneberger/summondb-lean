@@ -19,7 +19,7 @@ private def ident (s : String) :=
   !s.isEmpty && !s.toLower.startsWith "__factor" &&
     s.toList.all (fun c => c.isAlphanum || c == '_')
 
--- Pairs are (alias, table). Synthetic schemas require qualified references.
+-- Pairs are (alias, table). Require qualified references until the binder supplies column ownership.
 private abbrev Env := List (String × String)
 private partial def sources (j : Json) : Option (Env × List Json) := do
   guard (get j "sample" == .null && (items j "column_name_alias").isEmpty)
@@ -38,18 +38,10 @@ private partial def sources (j : Json) : Option (Env × List Json) := do
     return (l ++ r, p ++ q ++ [get j "condition"])
   | _ => none
 
-private def tpch := [("l","lineitem"),("o","orders"),("c","customer"),("p","part"),
-  ("s","supplier"),("ps","partsupp"),("n","nation"),("r","region")]
-
 private def col (env : Env) (j : Json) : Option String := do
   guard (txt j "type" == "COLUMN_REF")
   let (a,k) ← match items j "column_names" with
     | [.str a,.str k] => some (a,k)
-    | [.str k] => do
-      guard (env.all (fun (_,t) => (tpch.map Prod.snd).contains t))
-      let t ← tpch.lookup (cut k "_").1
-      let [(a,_)] := env.filter (·.2 == t) | none
-      pure (a,k)
     | _ => none
   guard ((env.lookup a).isSome && ident k && k != "filename")
   return a ++ "." ++ k

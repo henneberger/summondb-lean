@@ -83,10 +83,11 @@ admission accounts for cache coverage and foreground contention.
 
 The [dispatcher](SummonDB/Portfolio/Online.lean) rematches the incoming
 binding against that catalog. Both inputs of a paired reader must match
-the published programs, table identities and file versions. The
-[cross-adapter test](tests/duckdb/portfolio_joint_factors_test.py) builds
-through the batch API, resumes from live observations and changes each
-input separately.
+the published programs, table identities and file versions. Unsupported queries run directly.
+The SQL adapter accepts qualified join columns. Single-table rewrites
+that depend on exact input types require bound `inputTypes` metadata.
+Run `lake env lean --run tests/duckdb/MeasureFactors.lean /path/to/duckdb`
+to check generic partial aggregates against DuckDB 2.0.1.
 
 ### Bound graph diagnostics
 
@@ -97,8 +98,7 @@ standard optimizer. [State admission](SummonDB/Portfolio/DAG.lean) considers
 shared internal nodes of the selected graph. The byte limit applies to
 estimated retained output. Graph offsets are local to this optimization.
 
-Build with `lake build icebergPortfolio SummonDB.Tests.Workload`. Run
-`python3 tests/duckdb/portfolio_workload_test.py` for the bound-wire example.
+Build with `lake build icebergPortfolio SummonDB.Tests.Workload`.
 The `icebergPortfolio workload` command reads one JSON object with ordered
 roots, table pins, a byte budget and a repeat count. Each root supplies native
 node instructions and an explicit mapping from local scan IDs to pinned
@@ -110,17 +110,9 @@ For the SF10 bound fixtures, run
 `bash tests/duckdb/stream_probe.sh "$INPUT_DIR" normalize stats`. This checks
 synthetic updates against all 22 roots. The reference prebuild substitutes
 selected values for an immutable database. The graph probe and durable
-planner share admission. The SQL planner uses typed graph domain matching
-for stable temporal predicates and SQL rules for the remaining producer
-families. Arbitrary graph cuts have no durable Parquet lowering yet.
+planner share admission. The SQL adapter generates aggregate and join factors.
+Arbitrary graph cuts have no durable Parquet lowering yet.
 
-## Benchmark a portfolio of Iceberg queries
-
-The [Iceberg portfolio benchmark](benchmark-results/portfolio/varying/README.md)
-uses Lean to find and price partial aggregates and shared lookups across all
-22 TPC-H queries. It compares independent and joint admission, including
-the cost of building state, and tests refresh across Iceberg v3 snapshots.
-
-The [continuous Iceberg workload](benchmark-results/portfolio/online/README.md)
-starts empty and learns reusable state from completed queries while DuckDB
-continues serving new bindings through a shared HTTP cache.
+The [archived portfolio results](benchmark-results/portfolio/README.md)
+predate removal of the TPC-H-specific rewrites and Python harness.
+They do not measure the current planner.

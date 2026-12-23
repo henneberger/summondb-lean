@@ -80,7 +80,7 @@ private def checkWitnessBag (w : Witness) : Bool := Id.run do
    .scan "a", .scan "b", .scan "c"]}
 
 private def improves (id : String) : Bool := Id.run do
-  let opt : Optimizer := {stats := {rows := fun _ => 100, selectivity := fun _ => 1000}}
+  let opt : Optimizer := Optimizer.standard {rows := fun _ => 100, selectivity := fun _ => 1000}
   let q : OptimizationRequest :=
     {plan := ⟨productChain, [0,0]⟩, sources := fun _ => some [.number],
      disabled := (standardRules.map (·.id)).erase id, physicalDepth := some 0}

@@ -1,4 +1,4 @@
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 import SummonDB.Rules.Access.TopFetch
 import SummonDB.Semantics.Laws.Order
 import SummonDB.Tests.Fixtures

@@ -1,5 +1,7 @@
 # From the workload to materializations to Lean rules
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 Start with the smallest relation that still answers a family of queries with new literals. Share the expensive scans when building related summaries. A common join input is rarely the best published result. The [last paired run](shared/sf100.md) still spent 16.68 of its 24.09 foreground seconds on Q6 and Q12, and the three Q16 supplier hits saved no measurable time.
 
 ## Five materializations checked on SF100

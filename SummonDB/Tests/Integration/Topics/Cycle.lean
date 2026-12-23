@@ -24,7 +24,7 @@ def CycleWitness : Witness :=
 
 theorem cycleTopicRule_offer_sound {s : Schemas} (p : CertifiedPlan s)
     {a : Alternative p} (ha : a ∈ CycleTopicRule.offer p) :
-    a.output.dag.Equivalent p.dag ∧ a.output.dag.validate s = some p.schemas :=
+    Refines (fun db => db.Conforms s) .bag a.output.dag p.dag ∧ a.output.dag.validate s = some p.schemas :=
   ⟨Rule.offer_preserves ha, a.validate_eq⟩
 
 theorem cycleWitness_nonempty_iteration :

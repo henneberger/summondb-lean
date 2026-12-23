@@ -2,7 +2,10 @@ import SummonDB.Metadata.Properties.Keys
 import SummonDB.Metadata.Properties.NonNull
 import SummonDB.Metadata.Schema.Soundness
 import SummonDB.Metadata.Cardinality
-import SummonDB.Optimizer.Evidence
+import SummonDB.Metadata.Evidence
+import SummonDB.DAG.BagReplacement
+import SummonDB.DAG.Compaction.Roots
+import SummonDB.DAG.Equivalence.Outputs
 import SummonDB.Semantics.Laws.Projection
 import SummonDB.Semantics.Laws.Order
 
@@ -39,7 +42,12 @@ Pushes `.sort ks offset (some k) i` (with or without a column-selecting `.projec
 
 namespace SummonDB.Rules.Sort.TopKJoinPush
 
-open SummonDB SummonDB.DAG SummonDB.Factorization.LeftJoinHistogram
+open SummonDB SummonDB.DAG
+
+private theorem test_eq_comm (a b : Expr) (r : Row) :
+    test (.eq a b) r = test (.eq b a) r := by
+  simp only [test, Pred.eval, Cell.sqlEq]
+  by_cases ha : a.eval r = .null <;> by_cases hb : b.eval r = .null <;> simp [ha, hb, eq_comm]
 
 /-! ## 1. Certified Foreign-Key Propagation Analysis (`FKFact`, `FKSet`, `fkStep`) -/
 

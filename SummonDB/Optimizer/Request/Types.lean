@@ -1,5 +1,6 @@
 import SummonDB.Optimizer.Request.Requirements
 import SummonDB.DAG.Equivalence.Outputs
+import SummonDB.Metadata.Schema
 import SummonDB.Semantics.Typing.Conformance
 import SummonDB.Physical.Policy
 import SummonDB.Physical.Access.Capabilities
@@ -44,5 +45,20 @@ structure OptimizationRequest where
   physicalDepth : Option Nat := none
   cache : List (PreparedPlan sources) := []
   requirements : Requirements := {}
+
+/-- Build a multi-root optimization request from ordered query graphs bound against one schema.
+    Child offsets are relative to their consumer; each graph is validated before concatenation. -/
+def OptimizationRequest.ofRoots (sources : Schemas) (roots : List DAG.Graph)
+    (strategy : Strategy := .bounded 4) : Option OptimizationRequest := do
+  guard (!roots.isEmpty)
+  let mut offsets := []
+  let mut start := 0
+  for g in roots do
+    guard (DAG.MultiRoot.single g).valid
+    offsets := start :: offsets
+    start := start + g.length
+  let plan : DAG.MultiRoot := ⟨roots.flatten, offsets.reverse⟩
+  guard (plan.validate sources).isSome
+  return {plan, sources, strategy}
 
 end SummonDB

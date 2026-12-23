@@ -1,4 +1,4 @@
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 
 namespace SummonDB.Catalog
 

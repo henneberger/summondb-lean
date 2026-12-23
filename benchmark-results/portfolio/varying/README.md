@@ -1,5 +1,7 @@
 # Different parameters on every pass
 
+> Archived experiment. The commands and results apply to [the original revision](https://github.com/henneberger/summondb-lean/tree/f4811bd8c1f965870a6d2e0354ccb61836d596fb). The Python harness and workload-specific rewrites have since been removed.
+
 **SF10 took 20.74 seconds with SummonDB and 25.09 seconds with direct DuckDB**, a 1.21× overall speedup. Both arms ran all 22 queries with four distinct parameter vectors per query. All 88 results matched. The initial pass took 14.24 s versus 6.40 s direct. The small cumulative lead after pass three is within normal timing variation. By pass four, reuse had saved 4.35 s.
 
 [Query chart](tpch-sf10-queries.png) · [Cumulative chart](tpch-iceberg.png) · [Refresh tests](transitions.txt)
@@ -19,22 +21,22 @@ All 15 structures were built in the first pass. All 15 had unchanged producer id
 
 | Consumers | Retained structure and read operation |
 |---|---|
-| Q1, Q4–8, Q12, Q14, Q21 | [Rollups](../../../SummonDB/Portfolio/Rollup.lean) keep the dimensions used by later filters. For example, Q6 keeps year, quantity and discount. Q8 retains both region and supplier nation for the ratio. |
-| Q2, Q11, Q20 | A shared [supplier and nation lookup](../../../SummonDB/Portfolio/JoinIndex.lean) preserves join multiplicities and serves different region and country tests. |
+| Q1, Q4–8, Q12, Q14, Q21 | [Rollups](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/Rollup.lean) keep the dimensions used by later filters. For example, Q6 keeps year, quantity and discount. Q8 retains both region and supplier nation for the ratio. |
+| Q2, Q11, Q20 | A shared [supplier and nation lookup](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/JoinIndex.lean) preserves join multiplicities and serves different region and country tests. |
 | Q13, Q22 | One customer-keyed index stores valid order counts and exclusions for the 16 supported word pairs. The presence of a key also answers the unfiltered existence check. |
 | Q16 | Supplier exclusions retain NULL semantics for NOT IN. |
-| Q17 | [Factorization by part](../../../SummonDB/Portfolio/Bitmap.lean) evaluates the correlated average before attaching brand and container. The retained groups cover all brands and containers. |
-| Q18 | [Ranked runs](../../../SummonDB/Portfolio/Rank.lean) by orders file and quantity band support thresholds at least 300. The reader checks partial bands and merges overlapping groups before applying the final limit. Changes to lineitem or customer invalidate all runs. |
-| Q19 | [32-bit predicate masks](../../../SummonDB/Portfolio/Bitmap.lean) index all supported quantity windows across the three container classes. Brand and window choices are applied during the read. |
+| Q17 | [Factorization by part](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/Bitmap.lean) evaluates the correlated average before attaching brand and container. The retained groups cover all brands and containers. |
+| Q18 | [Ranked runs](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/Rank.lean) by orders file and quantity band support thresholds at least 300. The reader checks partial bands and merges overlapping groups before applying the final limit. Changes to lineitem or customer invalidate all runs. |
+| Q19 | [32-bit predicate masks](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/SummonDB/Portfolio/Bitmap.lean) index all supported quantity windows across the three container classes. Brand and window choices are applied during the read. |
 | Q3, Q9, Q10, Q15 | Direct execution. No eligible parameter-independent producer was admitted. |
 
 The cap is 128 MiB (134,217,728 bytes) of published compressed payload. The measured joint SF10 payload was 8,918,534 bytes plus 67,124 bytes of metadata. The benchmark process peaked at 3,368,009,728 bytes RSS. DuckDB had a separate 4 GB memory limit and 1 GB spill limit. These figures cover local SF10 runs. They do not establish resource use at multi-TB scale.
 
 ## Method and limits
 
-[The seeded generator](../../../tests/duckdb/portfolio_bindings.py) uses local substitution domains for DuckDB 2.0.1 and seed 20261221. Each full vector is unique within its query. Individual values can recur. Four passes exhaust the four Q18 thresholds. This is an unaudited workload using the installed SQL catalogue, not official qgen streams. The JSON files contain the substitutions, timing pairs in query order, published program digests, budget estimates and per-pass reuse decisions.
+[The seeded generator](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/tests/duckdb/portfolio_bindings.py) uses local substitution domains for DuckDB 2.0.1 and seed 20261221. Each full vector is unique within its query. Individual values can recur. Four passes exhaust the four Q18 thresholds. This is an unaudited workload using the installed SQL catalogue, not official qgen streams. The JSON files contain the substitutions, timing pairs in query order, published program digests, budget estimates and per-pass reuse decisions.
 
-The [driver](../../../tests/duckdb/portfolio.py) alternates engine order by query and pass. Timers include fetching. Comparison checks result names, types, order, row counts and multiplicity, using 1e-12 relative and absolute tolerances for floating-point values. Both engines read the same immutable, unpartitioned Iceberg v3 snapshots with four threads. File caches may be warm. Data changes and repeated idle reads are tested separately. The [transition suite](../../../tests/duckdb/portfolio_test.py) includes real deletion vectors and a simulated append with overlapping order keys, changed limits and alternate ranking.
+The [driver](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/tests/duckdb/portfolio.py) alternates engine order by query and pass. Timers include fetching. Comparison checks result names, types, order, row counts and multiplicity, using 1e-12 relative and absolute tolerances for floating-point values. Both engines read the same immutable, unpartitioned Iceberg v3 snapshots with four threads. File caches may be warm. Data changes and repeated idle reads are tested separately. The [transition suite](https://github.com/henneberger/summondb-lean/blob/f4811bd8c1f965870a6d2e0354ccb61836d596fb/tests/duckdb/portfolio_test.py) includes real deletion vectors and a simulated append with overlapping order keys, changed limits and alternate ranking.
 
 These producers cover the supported TPC-H template domains. Arbitrary SQL and unbounded new predicates are outside the adapter. The execution path uses a serialized publisher. Whole-table support indexes and joined dependencies may require a full refresh. No background catalog watcher or concurrent update benchmark is included.
 

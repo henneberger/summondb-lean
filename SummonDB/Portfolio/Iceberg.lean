@@ -1,15 +1,6 @@
 import SummonDB.Portfolio.JoinFactors
 import SummonDB.Portfolio.MeasureFactors
-import SummonDB.Portfolio.Geography
-import SummonDB.Portfolio.PartitionRanks
-import SummonDB.Portfolio.OrderUnits
-import SummonDB.Portfolio.Guarded
-import SummonDB.Portfolio.FinalGroups
 import SummonDB.Portfolio.Advisor
-import SummonDB.Portfolio.JoinIndex
-import SummonDB.Portfolio.Rollup
-import SummonDB.Portfolio.Rank
-import SummonDB.Portfolio.Bitmap
 import SummonDB.Adapters.Iceberg.Generation
 
 namespace SummonDB.Portfolio.Iceberg
@@ -23,7 +14,6 @@ structure Pin where
   files : Array (String × String)
   records : Nat
   ndv : List (String × Nat)
-  orderBounds : Option (List (String × Int × Int × Nat)) := none
   deriving FromJson, ToJson
 
 structure Published where
@@ -38,7 +28,6 @@ structure Input where
   queries : List Query
   budget : Nat
   repeats : Nat
-  varying : Bool
   updatesBp : Nat
   joint : Bool
   previous : List Published
@@ -58,18 +47,6 @@ structure Action where
   estimate : Nat
   delta : Option String
   deriving ToJson
-
-def estimateGroups (pins : List Pin) (c : Candidate) : Nat :=
-  let stats := pins.flatMap Pin.ndv
-  c.keys.foldl (fun n k =>
-    let col := match k with
-      | "bucket_year" => 8
-      | "bucket_month" => 96
-      | "l_year" | "o_year" => 8
-      | "nation" | "supp_nation" | "cust_nation" => (stats.lookup "n_name").getD 25
-      | "supplier_no" => (stats.lookup "l_suppkey").getD 100000
-      | _ => (stats.lookup k).getD 1000000
-    n * (col + 1)) 1
 
 def keys (p : Published) : Array FileKey :=
   p.files.map fun (file,v) => ⟨p.uuid,file,p.program,some v⟩
@@ -93,55 +70,8 @@ def refreshSql (c : Candidate) (keep rebuild : List String) (stable : Bool) : Op
     else if rebuild.isEmpty then some carried
     else some ("(" ++ fresh ++ ") UNION ALL " ++ carried)
 
--- For each orders file the identity includes exactly the potentially
--- intersecting lineitem inputs. Non-overlap is the only safe pruning proof.
-private abbrev FileEntry := String × String
-private abbrev Bounds := Std.HashMap String (Int × Int × Nat)
-
--- Index nonoverlapping runs by upper endpoint. This is the common sorted
--- layout. For overlapping runs retain all intersecting files. Unknown bounds
--- always participate, including a file with no visible output rows.
-private def related (p q : Pin) : String → List FileEntry := Id.run do
-  let left : Bounds := Std.HashMap.ofList (p.orderBounds.getD [])
-  let right : Bounds := Std.HashMap.ofList (q.orderBounds.getD [])
-  let mut known : Array (Int × Int × FileEntry) := #[]
-  let mut unknown := []
-  for f in q.files do
-    match right[f.1]? with
-    | some (lo,hi,_) =>
-      if lo ≤ hi then known := known.push (lo,hi,f) else unknown := f :: unknown
-    | none => unknown := f :: unknown
-  let runs := known.qsort (fun x y => x.1 < y.1)
-  let disjoint := (List.range (runs.size-1)).all fun i => decide (runs[i]!.2.1 < runs[i+1]!.1)
-  return fun a => Id.run do
-    let some (lo,hi,_) := left[a]? | return q.files.toList
-    if lo > hi then return q.files.toList
-    let mut start := 0
-    if disjoint then
-      let mut stop := runs.size
-      for _ in [:runs.size] do
-        if start >= stop then break
-        let i := (start+stop)/2
-        if runs[i]!.2.1 < lo then start := i+1 else stop := i
-    let mut overlaps := unknown
-    for i in [start:runs.size] do
-      let (l,h,f) := runs[i]!
-      if l > hi then break
-      if h ≥ lo then overlaps := f :: overlaps
-    return overlaps.reverse
-
 def makeTarget (pins : List Pin) (id version : String) (c : Candidate) : Except String Published := do
   let some p := pins.find? (·.name == c.fact) | throw "unknown fact"
-  if OrderUnits.enabled c then
-    let some lines := pins.find? (·.name == "lineitem") | throw "missing lines"
-    let dims ← (c.deps.erase "lineitem").mapM fun name => do
-      let some d := pins.find? (·.name == name) | throw ("missing dependency " ++ name)
-      pure (frame [name,d.uuid,d.snapshot,d.mapping])
-    let program := frame ([version,c.build,p.mapping,lines.uuid,lines.mapping] ++ dims)
-    let neighbors := related p lines
-    let files := p.files.map fun (a,v) =>
-      (a,frame (v :: (neighbors a).map fun (b,w) => frame [b,w]))
-    return ⟨id,program,p.uuid,files⟩
   let deps ← c.deps.mapM fun name => do
     let some d := pins.find? (·.name == name) | throw ("missing dependency " ++ name)
     pure (frame [name,d.uuid,d.snapshot,d.mapping])
@@ -183,81 +113,16 @@ def joinVolume (pins : List Pin) (c : Candidate) : Nat := Id.run do
 -- charge the entire table. SQL branches are executed serially by the adapter.
 def workingRows (pins : List Pin) (c : Candidate) (rows : String → Nat) : Nat := Id.run do
   if !c.grains.isEmpty then return rows c.fact
-  if !OrderUnits.enabled c then return (c.deps.map rows).sum + joinVolume pins c
-  let some p := pins.find? (·.name == "orders") | return rows "orders" + rows "lineitem"
-  let some q := pins.find? (·.name == "lineitem") | return rows "orders" + rows "lineitem"
-  let neighbors := related p q
-  let leftCounts : Bounds := Std.HashMap.ofList (p.orderBounds.getD [])
-  let rightCounts : Bounds := Std.HashMap.ofList (q.orderBounds.getD [])
-  let mut peak := 0
-  for (a,_) in p.files do
-    let left := (leftCounts[a]?.map (·.2.2)).getD p.records
-    let right := min q.records ((neighbors a).map fun (b,_) =>
-      (rightCounts[b]?.map (·.2.2)).getD q.records).sum
-    peak := max peak (left + right)
-  return peak + ((c.deps.erase "lineitem").map rows).sum
+  return (c.deps.map rows).sum + joinVolume pins c
 
-private def literal (s : String) := "'" ++ s.replace "'" "''" ++ "'"
+def buildSql (c : Candidate) (keep rebuild : List String)
+    (stable : Bool) (deltaOnly := false) : Option String := do
+  if deltaOnly then
+    guard (!stable && !rebuild.isEmpty && !keep.isEmpty && !c.whole)
+    let src := "(FROM units_" ++ c.fact ++ " WHERE " ++ membership rebuild ++ ")"
+    return c.build.replace "@unit" src
+  refreshSql c keep rebuild stable
 
-def buildSql (pins : List Pin) (c : Candidate) (keep rebuild : List String)
-    (stable : Bool) (deltaOnly := false) : Except String (Option String) := do
-  if deltaOnly && (stable || rebuild.isEmpty || keep.isEmpty || c.whole) then return none
-  if !OrderUnits.enabled c then
-    if deltaOnly then
-      let src := "(FROM units_" ++ c.fact ++ " WHERE " ++ membership rebuild ++ ")"
-      return some (c.build.replace "@unit" src)
-    return refreshSql c keep rebuild stable
-  if stable then return none
-  let some p := pins.find? (·.name == "orders") | throw "missing orders"
-  let some q := pins.find? (·.name == "lineitem") | throw "missing lines"
-  let neighbors := related p q
-  let mut units := #[]
-  if !deltaOnly && !keep.isEmpty then units := units.push ("FROM @old WHERE " ++ membership keep)
-  -- Preserve a typed empty relation when the last order file is removed.
-  let names := if keep.isEmpty && rebuild.isEmpty then [""] else rebuild
-  for a in names do
-    let bs := if a.isEmpty then [] else (neighbors a).map Prod.fst
-    let src := "(FROM units_orders WHERE " ++ membership [a] ++ ")"
-    let dep := "(FROM units_lineitem WHERE " ++ membership bs ++ ")"
-    let sql := (c.build.replace "@unit" src).replace "@lines" dep
-    units := units.push ("SELECT " ++ literal a ++ " AS filename,* FROM (" ++ sql ++ ")")
-  -- Bound simultaneous branches by the same scratch allowance as admission.
-  -- Batching amortizes cursor setup when foreground requests are continuous.
-  let rows := fun n => ((pins.find? (·.name == n)).map Pin.records).getD 0
-  let peak := max 1 (workingRows pins c rows * 48)
-  let batch := max 1 (min 4 (4000000000 / peak))
-  let mut batches := #[]
-  for j in [:(units.size + batch - 1) / batch] do
-    let i := j * batch
-    batches := batches.push (String.intercalate " UNION ALL " (units.extract i (i+batch)).toList)
-  return some (String.intercalate "\nUNION ALL /* serial unit */\n" batches.toList)
-
--- Relative build work against a full direct scan. Different from state
--- width: distinct grouping and ranking can emit tiny but costly outputs.
-def setupFactor (c : Candidate) : Nat :=
-  if (finalGroupCost c (fun _ => 1)).isSome then 6
-  else if (partitionRankCost c (fun _ => 1)).isSome then
-    if c.fact == "partsupp" then 40 else if c.keys.contains "bucket" then 24 else 4
-  else if isRankedInventory c then 16
-  else if isDictionary c then 6
-  else if OrderUnits.enabled c then 2
-  else joinBuildFactor c
-
-def reusablePlans (qs : List Query) (joint : Bool) (rolling : Bool := false) :=
-  let units := OrderUnits.candidates qs joint ++ Geography.candidates qs joint
-  -- Prefer bounded joins over duplicate unbounded folds for the same roots.
-  let covered := units.flatMap fun c => c.readers.map Prod.fst
-  let general := (rollups qs rolling ++ markets qs rolling).filter (fun c => !c.readers.all (fun r => covered.contains r.1))
-  partitionRanks qs ++ units ++ finalGroups qs ++ guardedPlans qs ++
-  general ++ ranks qs ++ bitmaps qs joint ++ joinIndexes qs joint
-
-def indexCost (c : Candidate) (rows : String → Nat) : Option (Nat × Nat × Nat) :=
-  partitionRankCost c rows <|> OrderUnits.cost c rows <|> finalGroupCost c rows <|> guardedCost c rows <|>
-  rankGroups c rows <|> cubeCost c rows <|> bitmapGroups c rows <|> joinGroups c rows
-
--- Generic factors enter the same byte-constrained search as specialized
--- rollups. Per-file key cardinality is an estimate only. Publication uses
--- measured compressed bytes. Column statistics are scoped to source pins.
 def multiplicity (c : Candidate) : Bool := (c.build.splitOn " AS __factor_count").length > 1
 
 def factorHint (pins : List Pin) (c : Candidate) : Option (Nat × Nat × Nat) := do
@@ -266,10 +131,7 @@ def factorHint (pins : List Pin) (c : Candidate) : Option (Nat × Nat × Nat) :=
   let fact ← pins.find? (·.name == c.fact)
   let stats := (pins.filter fun p => (c.fact :: c.deps).contains p.name).flatMap Pin.ndv
   let cardinality := fun (keys : List String) => keys.foldl (fun acc k =>
-    let d := match k with
-      | "bucket_month" => 96
-      | "bucket_year" => 8
-      | _ => (stats.lookup k).getD fact.records
+    let d := (stats.lookup k).getD fact.records
     acc * (1+d)) (max 1 fact.files.size)
   if !c.grains.isEmpty then
     let costs := c.grains.map fun (keys,count) =>

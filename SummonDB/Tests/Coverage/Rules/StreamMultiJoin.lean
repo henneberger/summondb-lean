@@ -1,6 +1,6 @@
 import SummonDB.Stream.Maintenance
 import SummonDB.Verification.Coverage
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 import SummonDB.Rules.Stream.Registry
 import SummonDB.Optimizer.Request.Core
 import SummonDB.Optimizer.Execution.Run

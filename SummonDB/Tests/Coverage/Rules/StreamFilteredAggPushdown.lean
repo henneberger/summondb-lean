@@ -1,7 +1,7 @@
 import SummonDB.Stream.Maintenance
 import SummonDB.Stream.Updates
 import SummonDB.Verification.Coverage
-import SummonDB.Rules.Schedule
+import SummonDB.Catalog.Schedule
 
 /-!
 # Stream Filtered Aggregate Pushdown (`stream.filtered-agg-pushdown`)

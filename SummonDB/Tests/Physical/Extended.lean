@@ -1,7 +1,8 @@
 import SummonDB.Optimizer
 import Lean
 import SummonDB.DAG.Traversal.Indexed
-import SummonDB.Physical.PolicyExt
+import SummonDB.Physical.Planning
+import SummonDB.Physical.Ordering
 import SummonDB.Rules.Physical.Registry
 import SummonDB.Rules.Access.Registry
 
@@ -252,15 +253,15 @@ private def diamondElig := diamondEst.eligibleExt none diamondAnalysis
 -- All three physical decision types are eligible: streamAgg @ 0, hashJoin @ 1, indexFilter @ 2
 #guard diamondElig == [(0, .streamAgg), (1, .hashJoin 2), (2, .indexFilter)]
 
-private def diamondPolicy : ExtPolicy := ⟨diamondElig, none⟩
+private def diamondPolicy : Policy := ⟨diamondElig, none⟩
 
--- Cached price agreement for `ExtPolicy`
-#guard diamondEst.extResources diamondPolicy ==
-  extResources diamondStats {} {} diamondDAG diamondPolicy
-#guard (extResources diamondStats {} {} diamondDAG diamondPolicy).work <
-  (extResources diamondStats {} {} diamondDAG default).work
+-- Cached price agreement for `Policy`
+#guard diamondEst.resources diamondPolicy ==
+  resources diamondStats {} {} diamondDAG diamondPolicy
+#guard (resources diamondStats {} {} diamondDAG diamondPolicy).work <
+  (resources diamondStats {} {} diamondDAG default).work
 
--- Exact execution of `runNodeExt` across every node in the shared diamond (with and without index)
+-- Exact execution of `runNodeWithIndex` across every node in the shared diamond (with and without index)
 private def idxProvider : IndexProvider :=
   fun t => some ⟨EquiIndex.build [0] t, EquiIndex.build_matches [0] t⟩
 
@@ -285,7 +286,7 @@ private def selection (useIndex ordered stream : Bool) : Option (List (Nat × De
 #guard selection false true false == some []
 
 private def execDiamond (prov : IndexProvider) : List Table :=
-  let cache := tabulateAt (fun off => runNodeExt prov diamondPolicy off diamondDB) diamondDAG.graph 0
+  let cache := tabulateAt (fun off => runNodeWithIndex prov diamondPolicy off diamondDB) diamondDAG.graph 0
   diamondDAG.roots.map (read cache)
 
 #guard execDiamond idxProvider == diamondDAG.eval diamondDB
@@ -368,8 +369,8 @@ run_cmd do
       `SummonDB.Physical.leftJoin_preserves_sortedBy,
       `SummonDB.Physical.extPolicyPath_iff,
       `SummonDB.Physical.extPolicyPath_complete,
-      `SummonDB.Physical.Estimates.extResources_eq,
-      `SummonDB.Physical.runNodeExt_correct ]
+      `SummonDB.Physical.Estimates.resources_eq,
+      `SummonDB.Physical.runNodeWithIndex_correct ]
   for decl in targets do
     let axioms ← Lean.collectAxioms decl
     for ax in axioms do

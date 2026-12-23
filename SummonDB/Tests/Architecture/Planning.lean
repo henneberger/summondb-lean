@@ -11,8 +11,9 @@ example (o : SummonDB.Optimizer) (q : SummonDB.OptimizationRequest) :
 
 open SummonDB in
 #guard Id.run do
-  let o : Optimizer := {stats := {rows := fun _ => 100, selectivity := fun _ => 1000}}
+  let o : Optimizer := Optimizer.standard {rows := fun _ => 100, selectivity := fun _ => 1000}
   let q : OptimizationRequest :=
     { plan := .single [.scan "items"], sources := fun _ => some [.number] }
   let some r := o.optimize q | return false
-  return r.certificate.complete && r.plan == q.plan && (o.optimize {q with sources := fun _ => none}).isNone
+  let invalid : OptimizationRequest := { plan := q.plan, sources := fun _ => none }
+  return r.certificate.complete && r.plan == q.plan && (o.optimize invalid).isNone

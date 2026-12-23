@@ -1,6 +1,6 @@
 import SummonDB.Rules.JoinOrder.Algebra
 import SummonDB.Metadata.Properties.Keys
-import SummonDB.Factorization.SumRollupRule
+import SummonDB.Rules.Factorization.SumRollupRule
 import SummonDB.Rules.Aggregate.Simplify
 import SummonDB.DAG.BagReplacement
 import SummonDB.Rewrite.Registry.Core

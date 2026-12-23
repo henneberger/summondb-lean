@@ -1,4 +1,4 @@
-import SummonDB.Factorization.LeftJoinHistogram
+import SummonDB.Rules.Factorization.LeftJoinHistogram
 import SummonDB.Rules.Aggregate.ArgmaxJoin
 import SummonDB.Rules.Aggregate.Subsumption
 import SummonDB.Rules.Aggregate.GlobalRollup

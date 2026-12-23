@@ -1,7 +1,7 @@
 import SummonDB.Portfolio.Temporal
 
 /-! Share exact partial aggregates between direct scans of the same
-TPC-H table. A fixed conjunct is part of the producer identity. A lifted
+table. A fixed conjunct is part of the producer identity. A lifted
 conjunct is evaluated only after retaining the columns it references. -/
 namespace SummonDB.Portfolio.Fold.MeasureFactors
 open Lean Temporal
@@ -21,7 +21,7 @@ private structure Complement where
 -- Match x * (1 - y) only after checking exact arithmetic. The schema
 -- columns are DECIMAL(15,2) and both original and reconstructed outputs
 -- have four fractional places. Do not distribute over floating point.
-private def complement (p : Json) (typ : String) (m : Agg) : Option Complement := do
+private def complement (q : Query) (p : Json) (typ : String) (m : Agg) : Option Complement := do
   guard (typ == "DECIMAL(38,4)" && m.op == "sum")
   let [mul] := args p | none
   guard (txt mul "function_name" == "*")
@@ -32,7 +32,7 @@ private def complement (p : Json) (typ : String) (m : Agg) : Option Complement :
   guard (txt lit "kind" == "INTEGER" && txt lit "text" == "1")
   let x ← col a
   let y ← col b
-  guard (decimalColumns.contains x && decimalColumns.contains y)
+  guard ([x,y].all fun k => (q.inputTypes.getD []).lookup k == some "DECIMAL(15,2)")
   return ⟨m.call,x,y,s!"sum(({x} * {y}))"⟩
 
 private structure Site where
@@ -89,8 +89,7 @@ private def site (q : Query) (i : Nat) : Option Site := do
     let alias := txt p "alias"
     guard (!alias.startsWith "__measure" && (!filterKeys.contains alias || col p == some alias))
     if let some (m,_) := measurement then
-      if !knownCatalog consumer.fact then continue
-      if let some factor := complement p t m then complements := factor :: complements
+      if let some factor := complement q p t m then complements := factor :: complements
   return ⟨consumer,projections.filterMap col,whereTerms,afterWhere,complements⟩
 
 private def whereSql (xs : List Term) :=

@@ -24,13 +24,57 @@ private def likePattern (s pat : String) : Bool := Id.run do
     state := next
   return state[s.length]!
 
--- March-based Gregorian cycles, relative to 1970-01-01.
-private def yearOfDay (days : Int) : Int :=
+-- Howard Hinnant's civil-from-days / days-from-civil Gregorian calendar algorithms (1970-01-01 = 0).
+private def ymdOfDay (days : Int) : Int × Nat × Nat :=
   let z := days + 719468
-  let d := z % 146097
-  let y := (d - d / 1460 + d / 36524 - d / 146096) / 365
-  let doy := d - (365 * y + y / 4 - y / 100)
-  z / 146097 * 400 + y + if doy ≥ 306 then 1 else 0
+  let era := (if z ≥ 0 then z else z - 146096) / 146097
+  let doe : Nat := (z - era * 146097).toNat
+  let yoe : Nat := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  let y : Int := (yoe : Int) + era * 400
+  let doy : Nat := doe - (365 * yoe + yoe / 4 - yoe / 100)
+  let mp : Nat := (5 * doy + 2) / 153
+  let d : Nat := doy - (153 * mp + 2) / 5 + 1
+  let m : Nat := if mp < 10 then mp + 3 else mp - 9
+  (if m ≤ 2 then y + 1 else y, m, d)
+
+private def daysOfYmd (y : Int) (m d : Nat) : Int :=
+  let y' := if m ≤ 2 then y - 1 else y
+  let era := (if y' ≥ 0 then y' else y' - 399) / 400
+  let yoe : Int := y' - era * 400
+  let m' : Int := if m > 2 then (m : Int) - 3 else (m : Int) + 9
+  let doy : Int := (153 * m' + 2) / 5 + (d : Int) - 1
+  let doe : Int := yoe * 365 + yoe / 4 - yoe / 100 + doy
+  era * 146097 + doe - 719468
+
+private def yearOfDay (days : Int) : Int :=
+  (ymdOfDay days).1
+
+private def ratFloor (q : ℚ) : Int :=
+  q.num / (q.den : Int) - if q.num < 0 && q.num % (q.den : Int) ≠ 0 then 1 else 0
+
+private def ratCeil (q : ℚ) : Int :=
+  -ratFloor (-q)
+
+private def ratRound (places : Int) (q : ℚ) : ℚ :=
+  if places ≥ 0 then
+    let scale : ℚ := ((10 ^ places.toNat : Nat) : ℚ)
+    let scaled := q * scale
+    let half := scaled + (1 : ℚ) / 2
+    ((ratFloor half : Int) : ℚ) / scale
+  else
+    let scale : ℚ := ((10 ^ (-places).toNat : Nat) : ℚ)
+    let scaled := q / scale
+    let half := scaled + (1 : ℚ) / 2
+    ((ratFloor half : Int) : ℚ) * scale
+
+private def stringContains (s sub : String) : Bool :=
+  (s.splitOn sub).length > 1
+
+private def stringInstr (s sub : String) : Nat :=
+  if sub.isEmpty then 1
+  else match s.splitOn sub with
+    | [] | [_] => 0
+    | pre :: _ => pre.length + 1
 
 def Builtin.raw (op : Builtin) (a b : Cell) : Cell :=
   match op with
@@ -103,6 +147,167 @@ def Builtin.raw (op : Builtin) (a b : Cell) : Cell :=
             (.scalar pair.1) (.scalar pair.2))) (Cell.num 0)
       else .null
     | _, _ => .null
+  -- Numeric & conditional builtins
+  | .modulo =>
+    match a.number?, b.number? with
+    | some x, some y =>
+      if y == 0 then .null
+      else
+        let q := x / y
+        let truncQ : Int := q.num / (q.den : Int)
+        .num (x - (truncQ : ℚ) * y)
+    | _, _ => .null
+  | .negate =>
+    match a.number? with
+    | some x => .num (-x)
+    | none => .null
+  | .floor =>
+    match a.number? with
+    | some x => .num ((ratFloor x : Int) : ℚ)
+    | none => .null
+  | .ceil =>
+    match a.number? with
+    | some x => .num ((ratCeil x : Int) : ℚ)
+    | none => .null
+  | .round places =>
+    match a.number? with
+    | some x => .num (ratRound places x)
+    | none => .null
+  | .least _ =>
+    if a = .null then b
+    else if b = .null then a
+    else match a.compare? b with
+      | some .gt => b
+      | some _ => a
+      | none => .null
+  | .greatest _ =>
+    if a = .null then b
+    else if b = .null then a
+    else match a.compare? b with
+      | some .lt => b
+      | some _ => a
+      | none => .null
+  | .nullif _ =>
+    if a.sqlEq b == some true then .null else a
+  -- String builtins
+  | .lower =>
+    match a with
+    | .scalar (.text s) => .text s.toLower
+    | _ => .null
+  | .upper =>
+    match a with
+    | .scalar (.text s) => .text s.toUpper
+    | _ => .null
+  | .concat =>
+    match a, b with
+    | .scalar (.text s1), .scalar (.text s2) => .text (s1 ++ s2)
+    | _, _ => .null
+  | .contains =>
+    match a, b with
+    | .scalar (.text s), .scalar (.text sub) => .scalar (.bool (stringContains s sub))
+    | _, _ => .null
+  | .endsWith =>
+    match a, b with
+    | .scalar (.text s), .scalar (.text suf) => .scalar (.bool (s.endsWith suf))
+    | _, _ => .null
+  | .trim =>
+    match a with
+    | .scalar (.text s) => .text s.trim
+    | _ => .null
+  | .instr =>
+    match a, b with
+    | .scalar (.text s), .scalar (.text sub) => .num (stringInstr s sub)
+    | _, _ => .null
+  | .replace oldStr =>
+    match a, b with
+    | .scalar (.text s), .scalar (.text newStr) => .text (s.replace oldStr newStr)
+    | _, _ => .null
+  -- Temporal builtins
+  | .datePart part =>
+    match a with
+    | .scalar (.date d) =>
+      let (y, m, day) := ymdOfDay d
+      match part with
+      | .year => .num y
+      | .quarter => .num (((m - 1) / 3 + 1 : Nat) : ℚ)
+      | .month => .num (m : ℚ)
+      | .day => .num (day : ℚ)
+      | .dayOfWeek => .num ((((d + 4) % 7 + 7) % 7 : Int) : ℚ)
+      | .dayOfYear => .num ((d - daysOfYmd y 1 1 + 1 : Int) : ℚ)
+      | .week => .num ((((d - daysOfYmd y 1 1) / 7 + 1) : Int) : ℚ)
+      | .hour | .minute | .second => .num 0
+    | .scalar (.timestamp us) =>
+      let secs := us / 1000000
+      let days := (if secs ≥ 0 then secs else secs - 86399) / 86400
+      let rem := secs - days * 86400
+      let (y, m, day) := ymdOfDay days
+      match part with
+      | .year => .num y
+      | .quarter => .num (((m - 1) / 3 + 1 : Nat) : ℚ)
+      | .month => .num (m : ℚ)
+      | .day => .num (day : ℚ)
+      | .dayOfWeek => .num ((((days + 4) % 7 + 7) % 7 : Int) : ℚ)
+      | .dayOfYear => .num ((days - daysOfYmd y 1 1 + 1 : Int) : ℚ)
+      | .week => .num ((((days - daysOfYmd y 1 1) / 7 + 1) : Int) : ℚ)
+      | .hour => .num ((rem / 3600 : Int) : ℚ)
+      | .minute => .num (((rem % 3600) / 60 : Int) : ℚ)
+      | .second => .num ((rem % 60 : Int) : ℚ)
+    | _ => .null
+  | .dateTrunc part =>
+    match a with
+    | .scalar (.date d) =>
+      let (y, m, _) := ymdOfDay d
+      match part with
+      | .year => .scalar (.date (daysOfYmd y 1 1))
+      | .quarter => .scalar (.date (daysOfYmd y (((m - 1) / 3) * 3 + 1) 1))
+      | .month => .scalar (.date (daysOfYmd y m 1))
+      | .week =>
+        let dow := ((d + 3) % 7 + 7) % 7
+        .scalar (.date (d - dow))
+      | _ => .scalar (.date d)
+    | _ => .null
+  | .dateAdd part =>
+    match a, b.number? with
+    | .scalar (.date d), some n =>
+      let k := ratFloor n
+      match part with
+      | .day => .scalar (.date (d + k))
+      | .week => .scalar (.date (d + k * 7))
+      | .month =>
+        let (y, m, day) := ymdOfDay d
+        let totalM := (y * 12 + ((m : Int) - 1)) + k
+        let y' := (if totalM ≥ 0 then totalM else totalM - 11) / 12
+        let m' := (totalM - y' * 12).toNat + 1
+        .scalar (.date (daysOfYmd y' m' day))
+      | .quarter =>
+        let (y, m, day) := ymdOfDay d
+        let totalM := (y * 12 + ((m : Int) - 1)) + k * 3
+        let y' := (if totalM ≥ 0 then totalM else totalM - 11) / 12
+        let m' := (totalM - y' * 12).toNat + 1
+        .scalar (.date (daysOfYmd y' m' day))
+      | .year =>
+        let (y, m, day) := ymdOfDay d
+        .scalar (.date (daysOfYmd (y + k) m day))
+      | _ => .scalar (.date d)
+    | _, _ => .null
+  | .dateDiff part =>
+    match a, b with
+    | .scalar (.date d1), .scalar (.date d2) =>
+      let (y1, m1, _) := ymdOfDay d1
+      let (y2, m2, _) := ymdOfDay d2
+      match part with
+      | .day => .num ((d2 - d1 : Int) : ℚ)
+      | .week => .num (((d2 - d1) / 7 : Int) : ℚ)
+      | .month => .num (((y2 - y1) * 12 + ((m2 : Int) - (m1 : Int)) : Int) : ℚ)
+      | .quarter => .num ((((y2 - y1) * 4 + (((m2 - 1) / 3 : Nat) : Int) - (((m1 - 1) / 3 : Nat) : Int)) : Int) : ℚ)
+      | .year => .num ((y2 - y1 : Int) : ℚ)
+      | _ => .num 0
+    | _, _ => .null
+  -- Comparison builtins
+  | .lessThan => truthCell ((a.compare? b).map (· == .lt))
+  | .lessEq => truthCell ((a.compare? b).map (· != .gt))
+  | .greaterThan => truthCell (a.sqlGt b)
+  | .greaterEq => truthCell ((a.compare? b).map (· != .lt))
 
 def Builtin.eval (op : Builtin) (a b : Cell) := op.result.checked (op.raw a b)
 

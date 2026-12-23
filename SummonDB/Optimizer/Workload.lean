@@ -2,25 +2,10 @@ import SummonDB.Optimizer.Core
 import SummonDB.Optimizer.MultiRootSharing
 import SummonDB.DAG.Compaction.Dense
 
-/-! Workload entry point. All roots must be bound against the same catalog
-and snapshot. Scan identifiers are relation identities, never local aliases. -/
+/-! Workload rules and multi-root sharing helpers. All roots must be bound against
+the same catalog and snapshot. Scan identifiers are relation identities, never local aliases. -/
 namespace SummonDB
 open DAG Rules.Storage
-
-/-- Child offsets are relative to their consumer. Validate each graph before
-concatenation so a dangling reference cannot be satisfied by the next query. -/
-def OptimizationRequest.ofRoots (sources : Schemas) (roots : List Graph)
-    (strategy : Strategy := .bounded 4) : Option OptimizationRequest := do
-  guard (!roots.isEmpty)
-  let mut offsets := []
-  let mut start := 0
-  for g in roots do
-    guard (MultiRoot.single g).valid
-    offsets := start :: offsets
-    start := start + g.length
-  let plan : MultiRoot := ⟨roots.flatten, offsets.reverse⟩
-  guard (plan.validate sources).isSome
-  return {plan, sources, strategy}
 
 namespace Optimizer
 
@@ -81,9 +66,6 @@ def workloadRules : List Rule := [
 
 def withWorkloadRules (o : Optimizer) : Optimizer :=
   {o with registry := o.registry.extendDedup workloadRules}
-
-def optimizeWorkload (o : Optimizer) (q : OptimizationRequest) :=
-  o.withWorkloadRules.optimize q
 
 end Optimizer
 end SummonDB

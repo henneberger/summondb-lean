@@ -15,25 +15,33 @@ private def allowed (src dst : String) : Bool :=
   | "Statistics" => ["IR", "DAG", "Metadata", "Semantics"].contains dst
   | "Cost" => ["IR", "DAG", "Metadata", "Statistics"].contains dst
   | "Rewrite" => ["IR", "DAG", "Semantics", "Metadata"].contains dst
-  | "Physical" => ["IR", "Semantics", "DAG", "Metadata", "Cost"].contains dst
+  | "Physical" => ["IR", "Semantics", "DAG", "Metadata", "Statistics", "Cost"].contains dst
   | "Storage" | "Stream" => ["IR", "Semantics", "DAG", "Metadata", "Physical"].contains dst
   | "Rules" => ["IR", "DAG", "Semantics", "Metadata", "Rewrite"].contains dst
+  | "Catalog" => ["IR", "DAG", "Semantics", "Metadata", "Statistics", "Cost", "Rewrite", "Rules"].contains dst
   | "Search" => ["IR", "DAG", "Metadata", "Rewrite"].contains dst
-  | "Optimizer" | "" => !["Tests", "Verification"].contains dst
+  | "Optimizer" => !["Tests", "Verification", "Adapters", "Portfolio"].contains dst
+  | "Portfolio" => !["Tests", "Verification", "Adapters"].contains dst
+  | "Adapters" | "" => !["Tests", "Verification"].contains dst
   | _ => false
 
 run_cmd do
   let env := (← getEnv).header
+  let mut bad : Array String := #[]
   for name in env.moduleNames, data in env.moduleData do
     unless (`SummonDB).isPrefixOf name do continue
     for dep in data.imports do
       unless (`SummonDB).isPrefixOf dep.module do continue
       unless allowed (layer name) (layer dep.module) do
-        throwError "Invalid dependency {name} → {dep.module}"
+        bad := bad.push s!"{name} → {dep.module}"
+  if !bad.isEmpty then
+    throwError "Invalid dependencies ({bad.size}):\n{String.intercalate "\n" bad.toList}"
 
 #guard !allowed "Search" "Rules"
 #guard !allowed "Statistics" "Cost"
 #guard !allowed "Rules" "Optimizer"
+#guard !allowed "Optimizer" "Adapters"
+#guard !allowed "Portfolio" "Adapters"
 #guard !allowed "IR" "DAG"
 
 run_cmd do

@@ -60,6 +60,14 @@ def Expr.optimizeCall (op : Builtin) (a b : Expr) : Expr :=
     match a with
     | .call .isTrue _ _ => a
     | _ => .call op a b
+  | .negate =>
+    match a with
+    | .call .negate x _ => castTo .number x
+    | _ => .call op a b
+  | .nullif _ =>
+    match a with
+    | .lit .null => .lit .null
+    | _ => .call op a b
   | _ => .call op a b
 
 private theorem checked_idem (t : DataType) (v : Cell) :
@@ -123,6 +131,32 @@ theorem Expr.optimizeCall_eval (r : Row) (op : Builtin) (a b : Expr) :
         cases h : (x.eval r == .scalar (.bool true)) <;>
           simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, h,
             DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind]
+      | _ => rfl
+    | _ => rfl
+  | negate =>
+    cases a with
+    | call f x y =>
+      cases f with
+      | negate =>
+        cases hx : x.eval r with
+        | scalar a =>
+          cases a <;>
+            simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
+              hx, Cell.number?, Cell.num, Cell.null, DataType.checked, DataType.accepts,
+              DataType.number, ScalarType.accepts, Atom.kind]
+        | array _ | record _ | map _ =>
+          simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
+            hx, Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
+      | _ => rfl
+    | _ => rfl
+  | nullif _ =>
+    cases a with
+    | lit v =>
+      cases v with
+      | scalar a =>
+        cases a <;>
+          simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result,
+            Cell.sqlEq, Cell.null, DataType.checked, DataType.accepts]
       | _ => rfl
     | _ => rfl
   | _ => rfl
