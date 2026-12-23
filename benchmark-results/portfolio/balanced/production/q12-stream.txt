@@ -1,0 +1,15 @@
+1 4304.326 None
+2 2782.425 None
+3 2037.279 None
+4 2003.984 None
+building 4024007776742887340 [1]
+5 2218.296 None
+6 2183.717 None
+7 2221.446 None
+8 2908.088 None
+9 2261.672 None
+10 2486.923 None
+11 2045.526 None
+12 108.859 4024007776742887340
+[{"observed": 2, "published": 2, "bytes": 0, "states": []}, {"observed": 4, "published": 10, "bytes": 3007740, "states": [{"id": "4024007776742887340", "bytes": 3007740, "reused": false, "consumers": [1], "build_ms": 14696.061}]}, {"observed": 11, "published": 12, "bytes": 3007740, "states": [{"id": "4024007776742887340", "bytes": 3007740, "reused": true, "consumers": [1], "build_ms": 0.243}]}]
+12/12 verified

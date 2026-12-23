@@ -19,7 +19,7 @@ Key properties:
   it returns an upper bound (`CardBound.atMost physicalRecords`) and never subtracts
   delete-file record totals.
 - **Revalidation**: `EvidenceBundle.revalidates` checks every base dependency against
-  live snapshot bindings on `tableUuid`, `snapshotId`, `schemaId`, `deleteFiles`,
+  live snapshot bindings on `tableUuid`, `snapshotId`, `schemaId`, `formatVersion`, `deleteFiles`,
   `equalityDeletes`, and `positionDeletes`.
 -/
 
@@ -50,23 +50,16 @@ structure SnapshotBinding where
 
 namespace SnapshotBinding
 
-/-- Revalidation match check comparing the pinned table, snapshot, schema, and delete counts. -/
+/-- Revalidation match check comparing the pinned table, snapshot, schema, format version, and delete counts. -/
 def matchesLive (a b : SnapshotBinding) : Bool :=
-  a.tableUuid == b.tableUuid &&
-  a.snapshotId == b.snapshotId &&
-  a.schemaId == b.schemaId &&
-  a.deleteFiles == b.deleteFiles &&
-  a.equalityDeletes == b.equalityDeletes &&
-  a.positionDeletes == b.positionDeletes
+  decide (a = b)
 
 theorem matchesLive_refl (a : SnapshotBinding) : a.matchesLive a = true := by
   simp [matchesLive]
 
 theorem matchesLive_symm {a b : SnapshotBinding} (h : a.matchesLive b = true) :
     b.matchesLive a = true := by
-  simp only [matchesLive, Bool.and_eq_true, beq_iff_eq] at h ⊢
-  rcases h with ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
-  exact ⟨⟨⟨⟨⟨h1.symm, h2.symm⟩, h3.symm⟩, h4.symm⟩, h5.symm⟩, h6.symm⟩
+  simpa [matchesLive, eq_comm] using h
 
 end SnapshotBinding
 
@@ -266,7 +259,7 @@ def dependencies (ev : EvidenceBundle) : List SnapshotBinding :=
   ev.base.map (·.binding)
 
 /-- Verify that every base-scan entry in `ev.base` has a matching live snapshot binding
-    agreeing on `tableUuid`, `snapshotId`, `schemaId`, `deleteFiles`, `equalityDeletes`,
+    agreeing on `tableUuid`, `snapshotId`, `schemaId`, `formatVersion`, `deleteFiles`, `equalityDeletes`,
     and `positionDeletes`. -/
 def revalidates (ev : EvidenceBundle) (live : List SnapshotBinding) : Bool :=
   ev.base.all fun b => live.any fun l => b.binding.matchesLive l

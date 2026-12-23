@@ -1,0 +1,41 @@
+online
+comment pairs, monthly maxima, customer revenue, scheduling, online admission, cache gate, budget, shared daily rollup, drift, invalidation and expiry OK
+order_units
+Shared readers, overlapping lines, NULL priority, changed visibility, removal, missing bounds and empty input OK
+temporal_pairs
+Shared temporal pair plus independent direct route OK
+final_groups
+Exact distinct, duplicate suppliers, NULLs, changed filters and pins OK
+guarded
+Dictionary and inventory prefix tests passed
+balanced
+Q 2 single-pass OK
+Q 4 OK
+Q 5 OK
+Q 6 OK
+Q 7 OK
+Q 8 OK
+Q 11 single-pass OK
+Q 12 OK
+Q 14 OK
+planner
+[5, 7, 8] verified 6 fresh bindings, 6 covered, bytes 1447338
+[4, 12, 21] verified 6 fresh bindings, 6 covered, bytes 135352
+[2] verified 2 fresh bindings, 2 covered, bytes 1645617
+[3] verified 2 fresh bindings, 2 covered, bytes 1973659
+[9] verified 3 fresh bindings, 2 covered, bytes 89551
+[11] verified 4 fresh bindings, 1 covered, bytes 52186
+[16] verified 2 fresh bindings, 2 covered, bytes 92925
+[18] verified 2 fresh bindings, 2 covered, bytes 607696
+initial 22/22 cold + replay 0 1 832426 bytes
+append 22/22 cold + replay 1 1 833425 bytes
+replacement 22/22 cold + replay 1 1 832893 bytes
+dv1 22/22 cold + replay 0 2 832666 bytes
+dv2 22/22 cold + replay 0 2 832700 bytes
+compact 22/22 cold + replay 0 1 832013 bytes
+empty 22/22 cold + replay 0 0 818698 bytes
+rollback 22/22 cold + replay 0 2 833433 bytes
+dimension change and identical-schema UUID collision OK
+shifted bounds, corrupt payload recovery, zero budget OK
+ranked runs, overlapping orders, partial bands, alternate ranking and withdrawal OK
+tests-ok

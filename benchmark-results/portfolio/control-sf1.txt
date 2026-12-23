@@ -1,0 +1,41 @@
+
+=== Iceberg v3 End-to-End Acceptance Tests ===
+  [PASS] 1. COUNT(*) lineitem             duckdb=     432 us  summon=   2492 us (exec=    17 us)  scans=0 limits=0 nodes=1
+  [PASS] 2a. COUNT(*) empty_orders        duckdb=     238 us  summon=    998 us (exec=    33 us)  scans=0 limits=0 nodes=1
+  [PASS] 2b. SELECT * empty_orders        duckdb=     255 us  summon=   1034 us (exec=    16 us)  scans=0 limits=0 nodes=1
+  [PASS] 3. Sparse join (orders+range)    duckdb=    4348 us  summon=   6736 us (exec=  3903 us)  scans=2 limits=0 nodes=6
+  [PASS] 4a. nation OFFSET 100            duckdb=     532 us  summon=   1365 us (exec=    18 us)  scans=0 limits=0 nodes=1
+  [PASS] 4b. nation LIMIT 100             duckdb=     527 us  summon=   1507 us (exec=   192 us)  scans=1 limits=0 nodes=3
+  [PASS] 5a. evo_orders (snap 1)          duckdb=     394 us  summon=   1130 us (exec=    24 us)  scans=0 limits=0 nodes=1
+  [PASS] 5b. evo_orders_v2 (snap 2)       duckdb=     371 us  summon=   1290 us (exec=    15 us)  scans=0 limits=0 nodes=1
+  [PASS] 6a. eq-del COUNT(*) nation       duckdb=     331 us  summon=   1674 us (exec=   191 us)  scans=1 limits=0 nodes=3
+  [PASS] 6b. eq-del nation OFFSET 100     duckdb=     473 us  summon=   1112 us (exec=    21 us)  scans=0 limits=0 nodes=1
+
+=== TPC-H on Iceberg v3 (DuckDB vs SummonDB with Exact Evidence) ===
+Query   DuckDB(ms)    Exec(ms)   Speedup   Scans   Nodes
+--------------------------------------------------------------------
+Q1           41.40       35.97     1.15x       1       6
+Q2           10.20        6.73     1.52x       5      28
+Q3           30.52       30.95     0.99x       3      16
+Q4           19.41       19.05     1.02x       2      10
+Q5           30.48       30.78     0.99x       6      26
+Q6           15.72       15.39     1.02x       1       4
+Q7           30.85       30.67     1.01x       6      27
+Q8           38.36       39.01     0.98x       8      35
+Q9           67.43       74.84     0.90x       6      25
+Q10          53.21       46.21     1.15x       4      21
+Q11           7.04        6.61     1.06x       3      17
+Q12          20.96       21.36     0.98x       2       9
+Q13         120.39       86.55     1.39x       1      10
+Q14          28.93       25.19     1.15x       2       9
+Q15          15.59       16.14     0.97x       2      12
+Q16          15.72       16.35     0.96x       3      13
+Q17          34.09       34.03     1.00x       3      21
+Q18          49.42       28.77     1.72x       3      14
+Q19          30.97       28.45     1.09x       2      10
+Q20          28.99       28.24     1.03x       5      25
+Q21          61.86       45.46     1.36x       6      27
+Q22          20.27       15.28     1.33x       2      14
+Wrote physical plan comparison report to .lake/build/duckdb-test/iceberg-v3-physical-plan-comparison.md
+
+Iceberg v3 summary: 22/22 TPC-H queries PASSED.

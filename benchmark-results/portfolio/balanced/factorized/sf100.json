@@ -1,0 +1,400 @@
+{
+  "shared_inputs_only": false,
+  "budget": 134217728,
+  "seed": 20261222,
+  "cache_mib": 4096,
+  "threads": 4,
+  "trace": [
+    {
+      "epoch": 1,
+      "q": 2,
+      "band": 3,
+      "params": {
+        "p_size = 15": "p_size = 25",
+        "%BRASS": "%COPPER",
+        "EUROPE": "EUROPE"
+      },
+      "rows": 100,
+      "off_ms": 813.825,
+      "off_rewrite": true,
+      "on_ms": 34.427,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 12,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1992-02-27",
+        "1995-01-01": "1993-02-09",
+        "'MAIL', 'SHIP'": "'REG AIR', 'SHIP'"
+      },
+      "rows": 2,
+      "off_ms": 2318.168,
+      "off_rewrite": false,
+      "on_ms": 8.323,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 11,
+      "band": 3,
+      "params": {
+        "GERMANY": "PERU",
+        "0.0001000000": "0.0000930000"
+      },
+      "rows": 0,
+      "off_ms": 470.852,
+      "off_rewrite": true,
+      "on_ms": 4.063,
+      "hit": "4875989492395883659",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 16,
+      "band": 0,
+      "params": {
+        "Brand#45": "Brand#42",
+        "MEDIUM POLISHED%": "SMALL BURNISHED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "6, 14, 15, 16, 18, 22, 26, 47"
+      },
+      "rows": 27840,
+      "off_ms": 892.099,
+      "off_rewrite": false,
+      "on_ms": 16.898,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 6,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1996-10-25",
+        "1995-01-01": "1996-12-01",
+        "0.05": "0.05",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 31"
+      },
+      "rows": 1,
+      "off_ms": 2124.497,
+      "off_rewrite": false,
+      "on_ms": 4.983,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 2,
+      "band": 0,
+      "params": {
+        "p_size = 15": "p_size = 46",
+        "%BRASS": "%NICKEL",
+        "EUROPE": "AFRICA"
+      },
+      "rows": 100,
+      "off_ms": 529.611,
+      "off_rewrite": true,
+      "on_ms": 8.291,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 11,
+      "band": 0,
+      "params": {
+        "GERMANY": "MOROCCO",
+        "0.0001000000": "0.0000910000"
+      },
+      "rows": 0,
+      "off_ms": 336.063,
+      "off_rewrite": true,
+      "on_ms": 3.339,
+      "hit": "4875989492395883659",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 16,
+      "band": 1,
+      "params": {
+        "Brand#45": "Brand#22",
+        "MEDIUM POLISHED%": "ECONOMY ANODIZED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "1, 19, 31, 32, 36, 37, 43, 48"
+      },
+      "rows": 27840,
+      "off_ms": 839.572,
+      "off_rewrite": false,
+      "on_ms": 13.551,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 12,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1994-02-11",
+        "1995-01-01": "1997-09-23",
+        "'MAIL', 'SHIP'": "'SHIP', 'TRUCK'"
+      },
+      "rows": 2,
+      "off_ms": 2907.795,
+      "off_rewrite": false,
+      "on_ms": 6.566,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 6,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1995-12-31",
+        "1995-01-01": "1996-10-31",
+        "0.05": "0.07",
+        "0.07": "0.10",
+        "l_quantity < 24": "l_quantity < 49"
+      },
+      "rows": 1,
+      "off_ms": 1900.775,
+      "off_rewrite": false,
+      "on_ms": 4.434,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 16,
+      "band": 2,
+      "params": {
+        "Brand#45": "Brand#32",
+        "MEDIUM POLISHED%": "SMALL BURNISHED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "16, 19, 24, 34, 35, 38, 49, 50"
+      },
+      "rows": 27840,
+      "off_ms": 897.573,
+      "off_rewrite": false,
+      "on_ms": 13.123,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 12,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1993-05-26",
+        "1995-01-01": "1993-06-02",
+        "'MAIL', 'SHIP'": "'RAIL', 'TRUCK'"
+      },
+      "rows": 2,
+      "off_ms": 1924.13,
+      "off_rewrite": false,
+      "on_ms": 5.257,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 6,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1994-12-26",
+        "1995-01-01": "1997-10-16",
+        "0.05": "0.04",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 13"
+      },
+      "rows": 1,
+      "off_ms": 2046.351,
+      "off_rewrite": false,
+      "on_ms": 6.361,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 11,
+      "band": 1,
+      "params": {
+        "GERMANY": "EGYPT",
+        "0.0001000000": "0.0001100000"
+      },
+      "rows": 0,
+      "off_ms": 468.742,
+      "off_rewrite": true,
+      "on_ms": 3.359,
+      "hit": "4875989492395883659",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 2,
+      "band": 1,
+      "params": {
+        "p_size = 15": "p_size = 46",
+        "%BRASS": "%STEEL",
+        "EUROPE": "EUROPE"
+      },
+      "rows": 100,
+      "off_ms": 339.7,
+      "off_rewrite": true,
+      "on_ms": 6.828,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 6,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1997-09-20",
+        "1995-01-01": "1997-09-22",
+        "0.05": "0.08",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 11"
+      },
+      "rows": 1,
+      "off_ms": 1902.719,
+      "off_rewrite": false,
+      "on_ms": 3.603,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 2,
+      "band": 2,
+      "params": {
+        "p_size = 15": "p_size = 24",
+        "%BRASS": "%BRASS",
+        "EUROPE": "AMERICA"
+      },
+      "rows": 100,
+      "off_ms": 646.47,
+      "off_rewrite": true,
+      "on_ms": 6.427,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 12,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1993-09-18",
+        "1995-01-01": "1993-12-12",
+        "'MAIL', 'SHIP'": "'MAIL', 'REG AIR'"
+      },
+      "rows": 2,
+      "off_ms": 2418.634,
+      "off_rewrite": false,
+      "on_ms": 4.735,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 11,
+      "band": 2,
+      "params": {
+        "GERMANY": "JORDAN",
+        "0.0001000000": "0.0001180000"
+      },
+      "rows": 0,
+      "off_ms": 509.171,
+      "off_rewrite": true,
+      "on_ms": 3.061,
+      "hit": "4875989492395883659",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 16,
+      "band": 3,
+      "params": {
+        "Brand#45": "Brand#12",
+        "MEDIUM POLISHED%": "ECONOMY PLATED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "2, 6, 8, 14, 18, 29, 38, 40"
+      },
+      "rows": 27840,
+      "off_ms": 938.903,
+      "off_rewrite": false,
+      "on_ms": 13.312,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    }
+  ],
+  "scale": 100,
+  "tags": [
+    2,
+    6,
+    11,
+    12,
+    16
+  ],
+  "off_http_bytes": 62766603216,
+  "setup_ms": 58161.394,
+  "bytes": 11847272,
+  "states": [
+    {
+      "id": "13678629168439718250",
+      "bytes": 1736427,
+      "reused": false,
+      "consumers": [
+        1
+      ],
+      "build_ms": 29372.534
+    },
+    {
+      "id": "4024007776742887340",
+      "bytes": 3023170,
+      "reused": false,
+      "consumers": [
+        4
+      ],
+      "build_ms": 4946.983
+    },
+    {
+      "id": "7092934162600543906",
+      "bytes": 198930,
+      "reused": false,
+      "consumers": [
+        5
+      ],
+      "build_ms": 8940.364
+    },
+    {
+      "id": "4875989492395883659",
+      "bytes": 54829,
+      "reused": false,
+      "consumers": [
+        3
+      ],
+      "build_ms": 3306.648
+    },
+    {
+      "id": "15711632648133314625",
+      "bytes": 6833916,
+      "reused": false,
+      "consumers": [
+        2
+      ],
+      "build_ms": 9430.21
+    }
+  ],
+  "rejected": [],
+  "build_sql": [
+    "WITH dims AS MATERIALIZED (SELECT row_number() OVER () AS sid, s_suppkey,s_acctbal,s_name,n_name,r_name,s_address,s_phone,s_comment FROM supplier JOIN nation ON s_nationkey=n_nationkey JOIN region ON n_regionkey=r_regionkey), minima AS (SELECT ps_partkey,sid FROM units_partsupp JOIN dims ON ps_suppkey=s_suppkey QUALIFY ps_supplycost=min(ps_supplycost) OVER (PARTITION BY ps_partkey,r_name)), tagged AS (SELECT p_partkey,p_size,p_mfgr,CASE WHEN ends_with(p_type,'TIN') THEN 'TIN' WHEN ends_with(p_type,'NICKEL') THEN 'NICKEL' WHEN ends_with(p_type,'BRASS') THEN 'BRASS' WHEN ends_with(p_type,'STEEL') THEN 'STEEL' WHEN ends_with(p_type,'COPPER') THEN 'COPPER' END AS material FROM part), best AS (SELECT p_partkey,p_size,p_mfgr,material,sid FROM minima JOIN tagged ON ps_partkey=p_partkey JOIN dims USING (sid) WHERE material IS NOT NULL QUALIFY rank() OVER (PARTITION BY p_size,material,r_name ORDER BY s_acctbal DESC, n_name, s_name, p_partkey) <= 100) SELECT p_size,material,r_name,s_acctbal, s_name, n_name, p_partkey, p_mfgr, s_address, s_phone, s_comment FROM best JOIN dims USING (sid) ORDER BY p_size,material,r_name",
+    "SELECT 'http://127.0.0.1:61532/01f0be8f94b242f7b7360711f2012f1e.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/107187b230044b11bec03fe4aaa335d5.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/01f0be8f94b242f7b7360711f2012f1e.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/056c2990019648dab14de7dc2feea0f3.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/bce37fe190924eb5bcbe4037d869fbf0.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/056c2990019648dab14de7dc2feea0f3.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/06afabc375dc41dab17c248968e33c87.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/04c9b776af2c4834921702e8a46d3c16.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/06afabc375dc41dab17c248968e33c87.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/06e6cce110da4ef6873ea231814783d5.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/5c1ce2419ebc428f8c8234cc0aaaa0e4.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/06e6cce110da4ef6873ea231814783d5.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/1043993c89914d92ad67f28ba71c1311.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/af215418aed646ada3eb1852313b0458.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/1043993c89914d92ad67f28ba71c1311.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/14d4587488fa4e5084f915db022ade0d.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/d7a27098b89343c7a1ece93427c0dca0.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/14d4587488fa4e5084f915db022ade0d.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/1b87f2368d13411ebf661c4d9e17437e.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/7138b867cc5c41bd97e6f67f67f8d3b2.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/1b87f2368d13411ebf661c4d9e17437e.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/20730ddf666549149950364c4ac0a1d2.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/bbbeffb3da7c4e079df6a4de6831b54c.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/20730ddf666549149950364c4ac0a1d2.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/23604e83b59348068bed10b43a202a51.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/e12ce5d2e47e43a8a6156ba8a94c9f2c.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/23604e83b59348068bed10b43a202a51.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/2cebeccb9ad340c89f2e97e13fb52689.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/ef5d70b7476b479a8cf49c03a15ef17a.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/2cebeccb9ad340c89f2e97e13fb52689.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/2d432f1f67a34d389c6bc2beea89a552.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/2a4bc1a5537a4f6d9a5aed94cc21dca7.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/2d432f1f67a34d389c6bc2beea89a552.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/2df35c91d1644906930a4297599e981c.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/6117910d2fe84e8e84d7ee8720b92c36.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/2df35c91d1644906930a4297599e981c.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/3450cd8ff74c462d90a9f62544c647d8.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/0dcd8553105d4d5ca6207742f0024046.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/3450cd8ff74c462d90a9f62544c647d8.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/35085f2c80fe4456a6a34aa6a7d2d578.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/032bb85ecf854459aa8ac5c306c94b89.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/35085f2c80fe4456a6a34aa6a7d2d578.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/395cdf15d06b4f47b39e9567c36103b6.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/9aca087104d243ccbea71c5931d4ca68.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/395cdf15d06b4f47b39e9567c36103b6.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/3a981aeff1ae4a00964948c9ed8cb3dd.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/10f8a874e0254fe2b85c41b457be5f1b.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/3a981aeff1ae4a00964948c9ed8cb3dd.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/45aca00e95ec4e0daa1681245d1a32ea.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/84f4179f42d4491ea5b288e9d06260c1.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/45aca00e95ec4e0daa1681245d1a32ea.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/5d2c3275dd7e459db3ac51c7223a97f4.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/5d429a293c0b4bdfac9770b28277bdbd.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/5d2c3275dd7e459db3ac51c7223a97f4.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/6263a7f1feb84ae9b015ed358e2f8fee.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/92f3b70886504fc4a56e516a54061a42.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/6263a7f1feb84ae9b015ed358e2f8fee.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/637b6c61a7ff4c2e8134fd20f105ff7e.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/1138207af7a14a30977ad49679e26609.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/637b6c61a7ff4c2e8134fd20f105ff7e.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/648a2926984f457f8a05d96558d84867.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/1d0f106605b9487f9a57679ef9ea0a40.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/648a2926984f457f8a05d96558d84867.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/7a4d1a14b7e3401c9be1077189c1a939.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/5c279794e9b548c2b83369322735349d.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/7a4d1a14b7e3401c9be1077189c1a939.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/812b9d2ea2894f169554a517cb88692c.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/feae6d6f80b14716a38173adeb188da1.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/812b9d2ea2894f169554a517cb88692c.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/8315d2f75c1c4c2b8bc8f319640cbd16.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/1d321fa635514a53bb28e088e54808fb.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/8315d2f75c1c4c2b8bc8f319640cbd16.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/9353bd2c01d14bd7a8bc7906f8473230.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/ae038023f65c451f9142b426a836bb35.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/9353bd2c01d14bd7a8bc7906f8473230.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/9c55d5a47315435fa9a2c32e945c3646.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/eea759d20f3b462fa7bb8f549fb77c3e.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/9c55d5a47315435fa9a2c32e945c3646.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/9cc01c641c8a45acb933c1da4790622f.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/8099dc12f21e492d8054981955ced627.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/9cc01c641c8a45acb933c1da4790622f.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/a5bbbc9ccc56421aa992ad88bdc91564.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/08f2a2effa5f4e0b8dbaf85fe1e9b341.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/a5bbbc9ccc56421aa992ad88bdc91564.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/b0bc72f688694ecf8229aafb7cba28c1.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/842a4b84bcca473ebe2aba1d3975dd42.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/b0bc72f688694ecf8229aafb7cba28c1.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/b93a63d97c8b4a8ab77b58542c302fcc.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/0a0158856f354cf5bfab7935014b3585.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/b93a63d97c8b4a8ab77b58542c302fcc.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/bb2368e32fd04783983394ce5b48cf83.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/4d7bfb0c5a72437c9ba5753ce9ce204d.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/bb2368e32fd04783983394ce5b48cf83.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/c09b974d43da4052b96d610fb9c71347.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/1eb204986b9f4e2e9513bbfe1afb520f.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/c09b974d43da4052b96d610fb9c71347.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/c13b4cc66cbb4c509989975e5910f0a9.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/304cc17b97f441bb862d179c4cb28c0e.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/c13b4cc66cbb4c509989975e5910f0a9.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/c234a0762a084a87a81351bd42b8c36a.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/409f40c46f7f4d7a9ac556e1d55f0863.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/c234a0762a084a87a81351bd42b8c36a.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/c3657a314dd24b869b37cd1bea5066a4.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/9f4f76a676c548f4bf867884b7459713.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/c3657a314dd24b869b37cd1bea5066a4.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/cb7cd0ce3af7406b8b6f5e2ab1b2ea75.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/898e88c375484cf39231ed34dc78c281.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/cb7cd0ce3af7406b8b6f5e2ab1b2ea75.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/d22771e328d84133a40149c3dd963096.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/72919ff7b0c147259000e968a7f91ed4.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/d22771e328d84133a40149c3dd963096.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/d3a7dfde409541848e209ee7df3219e2.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/6e28d37fa7d945599835570757fef6cb.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/d3a7dfde409541848e209ee7df3219e2.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/d41c2c8b29814e60abda70c1760df508.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/d8b1a2240cf346f3ae0bdce18fe38ab1.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/d41c2c8b29814e60abda70c1760df508.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/d6ce4c61889e49ab92eecce65a596fca.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/adb2b2f37f8b42e588de1eeaa18987c6.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/d6ce4c61889e49ab92eecce65a596fca.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/d85fdff4fef347378137a28e6ffc4276.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/8bcdccd9e6dd4ce9acfcf72d2d53e6f2.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/d85fdff4fef347378137a28e6ffc4276.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/db56e28da80243ce8dff1fb196ed868e.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/b0e32213dd2c4f938b27a92907dfea0b.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/db56e28da80243ce8dff1fb196ed868e.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/dba404f8c3464963a04f56cd8e29c624.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/586d91664989469c8c660093fd660ee5.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/dba404f8c3464963a04f56cd8e29c624.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/e24eccefdf714a239f5a705fc2737ea9.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/c103d0d395d342a18963912b7059c066.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/e24eccefdf714a239f5a705fc2737ea9.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/e33dba5eb05441e197263d038a3a3007.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/e609df8c69294e04b58b4f37f8aba234.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/e33dba5eb05441e197263d038a3a3007.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/e4fa18d22b1b4fb0b640577c23b1ff51.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/504cd76ba2394f8997d06dd798adb1a9.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/e4fa18d22b1b4fb0b640577c23b1ff51.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/eb7c342d488c44c7b95993150162b776.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/75c0d46a8801421cad5ba7b8c7660139.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/eb7c342d488c44c7b95993150162b776.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/eff447a346b84520974578903969dac8.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/b3f25ee4768f423790df95ee4ab5a027.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/eff447a346b84520974578903969dac8.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)\nUNION ALL /* serial unit */\nSELECT 'http://127.0.0.1:61532/f3fda4f94e0548638ba0c47c10b8ee13.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/0c9be6563c26416d929826e843f296bc.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/f3fda4f94e0548638ba0c47c10b8ee13.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3) UNION ALL SELECT 'http://127.0.0.1:61532/f9154aa427b94d6ea68f0573defa0781.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61532/5a855b3fbc09409e9a973a128799a881.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61532/f9154aa427b94d6ea68f0573defa0781.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)",
+    "SELECT p_brand, p_type, p_size, count(DISTINCT ps_suppkey) AS supplier_cnt FROM units_partsupp JOIN part ON (p_partkey = ps_partkey) WHERE (NOT (ps_suppkey = ANY(SELECT s_suppkey FROM supplier WHERE (s_comment ~~ '%Customer%Complaints%')))) GROUP BY p_brand, p_type, p_size ORDER BY p_size, p_brand, p_type",
+    "WITH inventory AS (SELECT n_name,ps_partkey,sum(ps_supplycost*ps_availqty) AS amount FROM units_partsupp JOIN supplier ON ps_suppkey=s_suppkey JOIN nation ON s_nationkey=n_nationkey GROUP BY n_name,ps_partkey), tops AS (SELECT n_name,sum(amount) AS subtotal,unnest(max_by(struct_pack(pk:=ps_partkey,v:=amount),amount,257)) AS item FROM inventory GROUP BY n_name) SELECT n_name,item.pk AS ps_partkey,item.v AS amount,subtotal,row_number() OVER (PARTITION BY n_name ORDER BY item.v DESC NULLS LAST,item.pk) AS inventory_pos FROM tops ORDER BY n_name,inventory_pos",
+    "SELECT l_quantity, l_discount, l_shipdate, sum((l_extendedprice * l_discount)) AS m0 FROM units_lineitem GROUP BY l_quantity, l_discount, l_shipdate ORDER BY l_shipdate, l_discount, l_quantity"
+  ],
+  "on_http_bytes": 0
+}

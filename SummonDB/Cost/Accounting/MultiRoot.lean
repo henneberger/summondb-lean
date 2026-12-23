@@ -46,6 +46,32 @@ theorem multiRootDemand_mem_pos {roots : List Nat} {r : Nat} (h : r ∈ roots) :
 def multiRootDirectCounts (m : MultiRoot) : List Nat :=
   directCountsFrom (multiRootDemand m.roots) m.graph
 
+-- Capture the head count once before forming the next demand closure.
+-- Evaluating stepDirectDemand literally re-evaluates d 0 in every
+-- recursive lookup, doubling work per graph level even for a chain.
+private def directCountsCached (d : Nat → Nat) : Graph → List Nat
+  | [] => []
+  | n :: g =>
+    let head := d 0
+    head :: directCountsCached (fun j =>
+      d (j+1) + if head = 0 then 0 else n.refs.count j) g
+
+private theorem directCountsCached_eq (d : Nat → Nat) (g : Graph) :
+    directCountsFrom d g = directCountsCached d g := by
+  induction g generalizing d with
+  | nil => rfl
+  | cons n g ih =>
+    rw [directCountsFrom, directCountsCached, ih]
+    rfl
+
+private def multiRootDirectCountsCached (m : MultiRoot) :=
+  directCountsCached (multiRootDemand m.roots) m.graph
+
+@[csimp] private theorem multiRootDirectCounts_cached :
+    multiRootDirectCounts = multiRootDirectCountsCached := by
+  funext m
+  exact directCountsCached_eq _ _
+
 /-- Tree-unfolded path multiplicity for every node in a multi-root DAG. -/
 def multiRootPathCounts (m : MultiRoot) : List Nat :=
   pathCountsFrom (multiRootDemand m.roots) m.graph

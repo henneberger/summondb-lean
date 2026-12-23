@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+<title>SummonDB TPC-H workload on Iceberg v3</title>
+<rect width="1600" height="1000" fill="#0b192a"/>
+<text x="78" y="65" fill="#57e3be" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">SummonDB</text>
+<text x="1520" y="64" fill="#afc1d4" font-family="Arial, sans-serif" font-size="21" font-weight="700" text-anchor="end">TPC-H   /   ICEBERG V3   /   22 QUERIES</text>
+<path d="M80 94 L1520 94" stroke="#2a4057" stroke-width="1"/>
+<text x="76" y="173" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="64" font-weight="700" text-anchor="start">Four passes, 88 distinct query bindings</text>
+<text x="80" y="222" fill="#afc1d4" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="start">Every query gets new parameters on each pass. Totals include planning and building state.</text>
+<text x="80" y="300" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="28" font-weight="700" text-anchor="start">Cumulative time at SF10</text>
+<text x="1520" y="300" fill="#afc1d4" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="end">Lower is better</text>
+<text x="136" y="651.0" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">0 s</text>
+<path d="M158 644.0 L1200 644.0" stroke="#2a4057" stroke-width="1"/>
+<text x="136" y="598.5" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">5 s</text>
+<path d="M158 591.5 L1200 591.5" stroke="#2a4057" stroke-width="1"/>
+<text x="136" y="546.0" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">10 s</text>
+<path d="M158 539.0 L1200 539.0" stroke="#2a4057" stroke-width="1"/>
+<text x="136" y="493.5" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">15 s</text>
+<path d="M158 486.5 L1200 486.5" stroke="#2a4057" stroke-width="1"/>
+<text x="136" y="441.0" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">20 s</text>
+<path d="M158 434.0 L1200 434.0" stroke="#2a4057" stroke-width="1"/>
+<text x="136" y="388.5" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="end">25 s</text>
+<path d="M158 381.5 L1200 381.5" stroke="#2a4057" stroke-width="1"/>
+<text x="172" y="681" fill="#afc1d4" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle">Pass 1</text>
+<text x="510" y="681" fill="#afc1d4" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle">Pass 2</text>
+<text x="848" y="681" fill="#afc1d4" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle">Pass 3</text>
+<text x="1186" y="681" fill="#afc1d4" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle">Pass 4</text>
+<polyline points="172,576.8275835 510,510.995513 848,446.604788 1186,380.579507" fill="none" stroke="#95b8ff" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="172" cy="576.8275835" r="8" fill="#95b8ff" stroke="#0b192a" stroke-width="2"/>
+<circle cx="510" cy="510.995513" r="8" fill="#95b8ff" stroke="#0b192a" stroke-width="2"/>
+<circle cx="848" cy="446.604788" r="8" fill="#95b8ff" stroke="#0b192a" stroke-width="2"/>
+<circle cx="1186" cy="380.579507" r="8" fill="#95b8ff" stroke="#0b192a" stroke-width="2"/>
+<text x="1236" y="350" fill="#95b8ff" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">Direct DuckDB</text>
+<text x="1234" y="398" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="45" font-weight="700" text-anchor="start">25.09 s</text>
+<polyline points="172,494.45493650000003 510,471.22009549999996 848,448.80693199999996 1186,426.2608175" fill="none" stroke="#57e3be" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="172" cy="494.45493650000003" r="8" fill="#57e3be" stroke="#0b192a" stroke-width="2"/>
+<circle cx="510" cy="471.22009549999996" r="8" fill="#57e3be" stroke="#0b192a" stroke-width="2"/>
+<circle cx="848" cy="448.80693199999996" r="8" fill="#57e3be" stroke="#0b192a" stroke-width="2"/>
+<circle cx="1186" cy="426.2608175" r="8" fill="#57e3be" stroke="#0b192a" stroke-width="2"/>
+<text x="1236" y="520" fill="#57e3be" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">SummonDB</text>
+<text x="1234" y="568" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="45" font-weight="700" text-anchor="start">20.74 s</text>
+<text x="172" y="474.45493650000003" fill="#57e3be" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">14.24 s</text>
+<text x="172" y="611.8275835" fill="#95b8ff" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">6.40 s</text>
+<path d="M80 724 L1520 724" stroke="#2a4057" stroke-width="1"/>
+<text x="80" y="810" fill="#57e3be" font-family="Arial, sans-serif" font-size="58" font-weight="700" text-anchor="start">1.21×</text>
+<text x="80" y="860" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="30" font-weight="400" text-anchor="start">overall speedup</text>
+<text x="590" y="810" fill="#57e3be" font-family="Arial, sans-serif" font-size="58" font-weight="700" text-anchor="start">2.15 s</text>
+<text x="590" y="860" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="30" font-weight="400" text-anchor="start">median later pass¹</text>
+<text x="1100" y="810" fill="#57e3be" font-family="Arial, sans-serif" font-size="58" font-weight="700" text-anchor="start">8.51 MiB</text>
+<text x="1100" y="860" fill="#f5f9ff" font-family="Arial, sans-serif" font-size="30" font-weight="400" text-anchor="start">retained state²</text>
+<path d="M510 764 L510 870" stroke="#2a4057" stroke-width="1"/>
+<path d="M1020 764 L1020 870" stroke="#2a4057" stroke-width="1"/>
+<path d="M80 908 L1520 908" stroke="#2a4057" stroke-width="1"/>
+<text x="80" y="947" fill="#afc1d4" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">¹ Passes 2–4 include planning and pin checks.     ² Compressed payload under a 128 MiB budget, excluding working memory.</text>
+<text x="80" y="978" fill="#afc1d4" font-family="Arial, sans-serif" font-size="19" font-weight="400" text-anchor="start">DuckDB 2.0.1   /   4 threads   /   Fixed snapshots   /   All results verified   /   Local workload, unaudited</text>
+</svg>

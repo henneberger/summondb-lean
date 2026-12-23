@@ -11,7 +11,7 @@ open SummonDB.Cost
 
 /-- Configure the standard `SummonDB.Optimizer` from an `IcebergCatalog`.
 Uses `defaultSource` when specified so predicate selectivities use `sp.selectivityBp`,
-and defaults to `Catalog.standard` unless a custom `registry` is supplied. -/
+and defaults to the standard catalog with multi-root sharing unless a custom `registry` is supplied. -/
 def IcebergCatalog.toOptimizer (cat : IcebergCatalog)
     (defaultSource : Option String := none)
     (weights : Weights := {})
@@ -23,7 +23,7 @@ def IcebergCatalog.toOptimizer (cat : IcebergCatalog)
   let sp := cat.toStatsProvider
   let st := sp.toStats defaultSource
   { stats := st
-    registry := registry.getD (Catalog.standard st)
+    registry := registry.getD ((Catalog.standard st).extendDedup Optimizer.workloadRules)
     weights
     prices
     sizing

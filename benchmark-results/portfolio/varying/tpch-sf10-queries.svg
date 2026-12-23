@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2000">
+<title>SF10 TPC-H median query times on Iceberg v3 with reusable state ready</title>
+<rect width="1600" height="2000" fill="#091828"/>
+<rect x="56" y="52" width="12" height="20" rx="3" fill="#50e3bd"/>
+<rect x="73" y="42" width="12" height="30" rx="3" fill="#50e3bd"/>
+<rect x="90" y="32" width="12" height="40" rx="3" fill="#50e3bd"/>
+<text x="118" y="72" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="42" font-weight="700" text-anchor="start">SummonDB</text>
+<text x="1544" y="70" fill="#aec6d9" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="end">TPC-H  /  SF10  /  ICEBERG V3</text>
+<text x="52" y="169" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="76" font-weight="700" text-anchor="start">Execution time by query</text>
+<text x="1544" y="166" fill="#aec6d9" font-family="Arial, sans-serif" font-size="32" font-weight="400" text-anchor="end">Milliseconds • Lower is better</text>
+<rect x="56" y="216" width="40" height="19" rx="3" fill="#ffc160"/>
+<text x="112" y="238" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="36" font-weight="700" text-anchor="start">DuckDB</text>
+<text x="112" y="289" fill="#ffc160" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="start">6.28 s per pass</text>
+<rect x="822" y="216" width="40" height="19" rx="3" fill="#50e3bd"/>
+<text x="878" y="238" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="36" font-weight="700" text-anchor="start">SummonDB</text>
+<text x="878" y="289" fill="#50e3bd" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="start">1.98 s per pass</text>
+<rect x="56" y="319" width="1488" height="2" rx="0" fill="#243c50"/>
+<text x="150.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">0</text>
+<rect x="150.0" y="391" width="1.5" height="1397" rx="0" fill="#638097"/>
+<text x="256.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">150</text>
+<rect x="256.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="362.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">300</text>
+<rect x="362.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="468.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">450</text>
+<rect x="468.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="574.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">600</text>
+<rect x="574.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="680.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">750</text>
+<rect x="680.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="131" y="463" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q01</text>
+<rect x="150" y="416" width="274.87107333333336" height="26" rx="3" fill="#ffc160"/>
+<text x="436.87107333333336" y="439" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">389.0</text>
+<rect x="150" y="462" width="2.4775733333333334" height="26" rx="1.2387866666666667" fill="#50e3bd"/>
+<text x="164.47757333333334" y="485" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">3.51</text>
+<text x="131" y="590" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q02</text>
+<rect x="56" y="515" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="543" width="31.953346666666665" height="26" rx="3" fill="#ffc160"/>
+<text x="193.95334666666668" y="566" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">45.2</text>
+<rect x="150" y="589" width="33.09178666666667" height="26" rx="3" fill="#50e3bd"/>
+<text x="195.09178666666668" y="612" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">46.8</text>
+<text x="131" y="717" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q03</text>
+<rect x="56" y="642" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="670" width="176.88326" height="26" rx="3" fill="#ffc160"/>
+<text x="338.88326" y="693" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">250.3</text>
+<rect x="150" y="716" width="176.80588" height="26" rx="3" fill="#50e3bd"/>
+<text x="338.80588" y="739" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">250.2</text>
+<text x="131" y="844" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q04</text>
+<rect x="56" y="769" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="797" width="101.17028666666667" height="26" rx="3" fill="#ffc160"/>
+<text x="263.1702866666667" y="820" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">143.2</text>
+<rect x="150" y="843" width="0.6854666666666667" height="26" rx="0.34273333333333333" fill="#50e3bd"/>
+<text x="162.68546666666666" y="866" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">0.97</text>
+<text x="131" y="971" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q05</text>
+<rect x="56" y="896" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="924" width="186.4381" height="26" rx="3" fill="#ffc160"/>
+<text x="348.43809999999996" y="947" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">263.8</text>
+<rect x="150" y="970" width="0.6077333333333333" height="26" rx="0.3038666666666667" fill="#50e3bd"/>
+<text x="162.60773333333333" y="993" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">0.86</text>
+<text x="131" y="1098" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q06</text>
+<rect x="56" y="1023" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1051" width="97.11826" height="26" rx="3" fill="#ffc160"/>
+<text x="259.11826" y="1074" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">137.4</text>
+<rect x="150" y="1097" width="0.7593133333333333" height="26" rx="0.37965666666666664" fill="#50e3bd"/>
+<text x="162.75931333333332" y="1120" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">1.07</text>
+<text x="131" y="1225" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q07</text>
+<rect x="56" y="1150" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1178" width="191.71124666666665" height="26" rx="3" fill="#ffc160"/>
+<text x="353.7112466666666" y="1201" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">271.3</text>
+<rect x="150" y="1224" width="0.8384600000000001" height="26" rx="0.41923000000000005" fill="#50e3bd"/>
+<text x="162.83846" y="1247" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">1.19</text>
+<text x="131" y="1352" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q08</text>
+<rect x="56" y="1277" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1305" width="237.7894466666667" height="26" rx="3" fill="#ffc160"/>
+<text x="399.78944666666666" y="1328" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">336.5</text>
+<rect x="150" y="1351" width="2.1422600000000003" height="26" rx="1.0711300000000001" fill="#50e3bd"/>
+<text x="164.14226" y="1374" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">3.03</text>
+<text x="131" y="1479" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q09</text>
+<rect x="56" y="1404" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1432" width="496.1648" height="26" rx="3" fill="#ffc160"/>
+<text x="658.1648" y="1455" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">702.1</text>
+<rect x="150" y="1478" width="495.1507333333333" height="26" rx="3" fill="#50e3bd"/>
+<text x="657.1507333333333" y="1501" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">700.7</text>
+<text x="131" y="1606" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q10</text>
+<rect x="56" y="1531" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1559" width="245.86346666666662" height="26" rx="3" fill="#ffc160"/>
+<text x="407.8634666666666" y="1582" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">347.9</text>
+<rect x="150" y="1605" width="244.18513333333334" height="26" rx="3" fill="#50e3bd"/>
+<text x="406.18513333333334" y="1628" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">345.5</text>
+<text x="131" y="1733" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q11</text>
+<rect x="56" y="1658" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="150" y="1686" width="28.778646666666667" height="26" rx="3" fill="#ffc160"/>
+<text x="190.77864666666667" y="1709" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">40.7</text>
+<rect x="150" y="1732" width="18.433753333333332" height="26" rx="3" fill="#50e3bd"/>
+<text x="180.43375333333333" y="1755" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">26.1</text>
+<text x="916.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">0</text>
+<rect x="916.0" y="391" width="1.5" height="1397" rx="0" fill="#638097"/>
+<text x="1022.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">150</text>
+<rect x="1022.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="1128.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">300</text>
+<rect x="1128.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="1234.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">450</text>
+<rect x="1234.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="1340.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">600</text>
+<rect x="1340.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="1446.0" y="373" fill="#aec6d9" font-family="Arial, sans-serif" font-size="26" font-weight="400" text-anchor="middle">750</text>
+<rect x="1446.0" y="391" width="1.5" height="1397" rx="0" fill="#243c50"/>
+<text x="897" y="463" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q12</text>
+<rect x="916" y="416" width="114.53441333333333" height="26" rx="3" fill="#ffc160"/>
+<text x="1042.5344133333333" y="439" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">162.1</text>
+<rect x="916" y="462" width="0.7260999999999999" height="26" rx="0.36304999999999993" fill="#50e3bd"/>
+<text x="928.7261" y="485" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">1.03</text>
+<text x="897" y="590" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q13</text>
+<rect x="822" y="515" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="543" width="478.5331133333333" height="26" rx="3" fill="#ffc160"/>
+<text x="1406.5331133333334" y="566" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">677.2</text>
+<rect x="916" y="589" width="33.456426666666665" height="26" rx="3" fill="#50e3bd"/>
+<text x="961.4564266666666" y="612" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">47.3</text>
+<text x="897" y="717" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q14</text>
+<rect x="822" y="642" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="670" width="170.13812666666666" height="26" rx="3" fill="#ffc160"/>
+<text x="1098.1381266666667" y="693" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">240.8</text>
+<rect x="916" y="716" width="0.6056133333333333" height="26" rx="0.30280666666666667" fill="#50e3bd"/>
+<text x="928.6056133333333" y="739" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">0.86</text>
+<text x="897" y="844" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q15</text>
+<rect x="822" y="769" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="797" width="117.18653333333332" height="26" rx="3" fill="#ffc160"/>
+<text x="1045.1865333333333" y="820" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">165.8</text>
+<rect x="916" y="843" width="118.65251333333332" height="26" rx="3" fill="#50e3bd"/>
+<text x="1046.6525133333332" y="866" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">167.9</text>
+<text x="897" y="971" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q16</text>
+<rect x="822" y="896" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="924" width="63.40884666666667" height="26" rx="3" fill="#ffc160"/>
+<text x="991.4088466666667" y="947" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">89.7</text>
+<rect x="916" y="970" width="62.958346666666664" height="26" rx="3" fill="#50e3bd"/>
+<text x="990.9583466666667" y="993" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">89.1</text>
+<text x="897" y="1098" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q17</text>
+<rect x="822" y="1023" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1051" width="218.2024133333333" height="26" rx="3" fill="#ffc160"/>
+<text x="1146.2024133333334" y="1074" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">308.8</text>
+<rect x="916" y="1097" width="0.60102" height="26" rx="0.30051" fill="#50e3bd"/>
+<text x="928.60102" y="1120" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">0.85</text>
+<text x="897" y="1225" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q18</text>
+<rect x="822" y="1150" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1178" width="341.5797" height="26" rx="3" fill="#ffc160"/>
+<text x="1269.5797" y="1201" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">483.4</text>
+<rect x="916" y="1224" width="0.9257333333333334" height="26" rx="0.4628666666666667" fill="#50e3bd"/>
+<text x="928.9257333333334" y="1247" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">1.31</text>
+<text x="897" y="1352" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q19</text>
+<rect x="822" y="1277" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1305" width="167.60861333333335" height="26" rx="3" fill="#ffc160"/>
+<text x="1095.6086133333333" y="1328" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">237.2</text>
+<rect x="916" y="1351" width="0.7229200000000001" height="26" rx="0.36146000000000006" fill="#50e3bd"/>
+<text x="928.72292" y="1374" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">1.02</text>
+<text x="897" y="1479" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q20</text>
+<rect x="822" y="1404" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1432" width="161.05180666666666" height="26" rx="3" fill="#ffc160"/>
+<text x="1089.0518066666666" y="1455" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">227.9</text>
+<rect x="916" y="1478" width="158.67281333333332" height="26" rx="3" fill="#50e3bd"/>
+<text x="1086.6728133333334" y="1501" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">224.5</text>
+<text x="897" y="1606" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q21</text>
+<rect x="822" y="1531" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1559" width="426.1991466666667" height="26" rx="3" fill="#ffc160"/>
+<text x="1354.1991466666668" y="1582" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">603.1</text>
+<rect x="916" y="1605" width="1.7461733333333334" height="26" rx="0.8730866666666667" fill="#50e3bd"/>
+<text x="929.7461733333333" y="1628" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">2.47</text>
+<text x="897" y="1733" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="end">Q22</text>
+<rect x="822" y="1658" width="721" height="1.5" rx="0" fill="#243c50"/>
+<rect x="916" y="1686" width="72.93683333333334" height="26" rx="3" fill="#ffc160"/>
+<text x="1000.9368333333333" y="1709" fill="#ffc160" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">103.2</text>
+<rect x="916" y="1732" width="45.451386666666664" height="26" rx="3" fill="#50e3bd"/>
+<text x="973.4513866666666" y="1755" fill="#50e3bd" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start">64.3</text>
+<rect x="56" y="1812" width="1488" height="2" rx="0" fill="#243c50"/>
+<text x="56" y="1869" fill="#f0f6ff" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">22 queries • Four distinct parameter sets per query • Median execution times</text>
+<text x="56" y="1920" fill="#aec6d9" font-family="Arial, sans-serif" font-size="30" font-weight="400" text-anchor="start">Including 12.75 s of setup, all four passes took 20.74 s with SummonDB vs 25.09 s with DuckDB.</text>
+<text x="56" y="1969" fill="#aec6d9" font-family="Arial, sans-serif" font-size="27" font-weight="400" text-anchor="start">DuckDB 2.0.1 • Four threads • 128 MiB state budget • All results verified • Unofficial benchmark</text>
+</svg>

@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1320" viewBox="0 0 1440 1320">
+<rect x="0" y="0" width="1440" height="1320" rx="0" fill="#0b1726"/>
+<rect x="76" y="66" width="8" height="13" rx="3" fill="#59e3bf"/>
+<rect x="88" y="57" width="8" height="22" rx="3" fill="#59e3bf"/>
+<rect x="100" y="47" width="8" height="32" rx="3" fill="#59e3bf"/>
+<text x="126" y="78" fill="#59e3bf" font-family="Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" letter-spacing="2">SUMMONDB    /    ICEBERG</text>
+<text x="1364" y="78" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" letter-spacing="1">TPC-H   •   22 QUERIES   •   88 REQUESTS</text>
+<text x="72" y="170" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="74" font-weight="700" text-anchor="start" letter-spacing="0">Three shared views, six queries</text>
+<text x="76" y="227" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="31" font-weight="400" text-anchor="start" letter-spacing="0">0.94 MiB of shared state cut total serving time from 3.67 s to 3.44 s across all 22 queries.</text>
+<rect x="60" y="275" width="1320" height="570" rx="26" fill="#122438"/>
+<text x="100" y="333" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="start" letter-spacing="0">Queries that used shared state</text>
+<text x="100" y="374" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="25" font-weight="400" text-anchor="start" letter-spacing="0">Speedup over the same engine with materializations off</text>
+<rect x="503" y="438" width="2" height="368" rx="0" fill="#7990a5"/>
+<text x="504" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle" letter-spacing="0">1×</text>
+<rect x="671.0" y="438" width="2" height="368" rx="0" fill="#314458"/>
+<text x="672.0" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle" letter-spacing="0">1.5×</text>
+<rect x="839" y="438" width="2" height="368" rx="0" fill="#314458"/>
+<text x="840" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle" letter-spacing="0">2×</text>
+<rect x="1007.0" y="438" width="2" height="368" rx="0" fill="#314458"/>
+<text x="1008.0" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle" letter-spacing="0">2.5×</text>
+<rect x="1175" y="438" width="2" height="368" rx="0" fill="#314458"/>
+<text x="1176" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle" letter-spacing="0">3×</text>
+<text x="100" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start" letter-spacing="2">VIEW</text>
+<text x="1334" y="422" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="end" letter-spacing="2">SPEEDUP</text>
+<text x="100" y="503" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="31" font-weight="700" text-anchor="start" letter-spacing="0">01</text>
+<path d="M205 467 h-10 q-10 0 -10 10 v32 q0 10 10 10 h10" stroke="#7691ab" stroke-width="3" fill="none"/>
+<text x="228" y="477" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q4</text>
+<text x="323" y="475" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">4/4 hits</text>
+<rect x="504" y="461" width="530.0552543248127" height="12" rx="6" fill="#59e3bf"/>
+<circle cx="1034.0552543248127" cy="467" r="12" fill="#59e3bf"/>
+<text x="1334" y="478" fill="#59e3bf" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">2.58×</text>
+<text x="228" y="529" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q12</text>
+<text x="323" y="527" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">4/4 hits</text>
+<rect x="504" y="513" width="334.0533254507833" height="12" rx="6" fill="#59e3bf"/>
+<circle cx="838.0533254507833" cy="519" r="12" fill="#59e3bf"/>
+<text x="1334" y="530" fill="#59e3bf" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">1.99×</text>
+<rect x="100" y="555" width="1236" height="1" rx="0" fill="#314458"/>
+<text x="100" y="627" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="31" font-weight="700" text-anchor="start" letter-spacing="0">02</text>
+<path d="M205 591 h-10 q-10 0 -10 10 v32 q0 10 10 10 h10" stroke="#7691ab" stroke-width="3" fill="none"/>
+<text x="228" y="601" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q5</text>
+<text x="323" y="599" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">4/4 hits</text>
+<rect x="504" y="585" width="396.9464663255919" height="12" rx="6" fill="#59e3bf"/>
+<circle cx="900.9464663255919" cy="591" r="12" fill="#59e3bf"/>
+<text x="1334" y="602" fill="#59e3bf" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">2.18×</text>
+<text x="228" y="653" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q7</text>
+<text x="323" y="651" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">4/4 hits</text>
+<rect x="504" y="637" width="577.5462949793769" height="12" rx="6" fill="#59e3bf"/>
+<circle cx="1081.5462949793769" cy="643" r="12" fill="#59e3bf"/>
+<text x="1334" y="654" fill="#59e3bf" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">2.72×</text>
+<rect x="100" y="679" width="1236" height="1" rx="0" fill="#314458"/>
+<text x="100" y="751" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="31" font-weight="700" text-anchor="start" letter-spacing="0">03</text>
+<path d="M205 715 h-10 q-10 0 -10 10 v32 q0 10 10 10 h10" stroke="#7691ab" stroke-width="3" fill="none"/>
+<text x="228" y="725" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q13</text>
+<text x="323" y="723" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">1/4 hits</text>
+<rect x="504" y="709" width="50.63897165974288" height="12" rx="6" fill="#59e3bf"/>
+<circle cx="554.6389716597429" cy="715" r="12" fill="#59e3bf"/>
+<text x="1334" y="726" fill="#59e3bf" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">1.15×</text>
+<text x="228" y="777" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="start" letter-spacing="0">Q22</text>
+<text x="323" y="775" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="21" font-weight="400" text-anchor="start" letter-spacing="0">4/4 hits</text>
+<rect x="446.07121373823617" y="761" width="57.92878626176383" height="12" rx="6" fill="#ff957c"/>
+<circle cx="446.07121373823617" cy="767" r="12" fill="#ff957c"/>
+<text x="1334" y="778" fill="#ff957c" font-family="Arial, sans-serif" font-size="34" font-weight="700" text-anchor="end" letter-spacing="0">0.83×</text>
+<text x="76" y="913" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="36" font-weight="700" text-anchor="start" letter-spacing="0">All 22 queries by planner policy</text>
+<text x="625" y="966" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" letter-spacing="2">OFF</text>
+<text x="794" y="966" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" letter-spacing="2">ON</text>
+<text x="972" y="966" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" letter-spacing="2">SPEEDUP</text>
+<text x="1168" y="966" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" letter-spacing="2">STATE</text>
+<text x="1360" y="966" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" letter-spacing="2">SETUP</text>
+<text x="80" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start" letter-spacing="0">Generic factors only</text>
+<text x="625" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">3.754 s</text>
+<text x="794" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">3.574 s</text>
+<text x="972" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="700" text-anchor="end" letter-spacing="0">1.05×</text>
+<text x="1168" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">9.22 MiB</text>
+<text x="1360" y="1017" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">1.50 s</text>
+<rect x="60" y="1037" width="1320" height="60" rx="9" fill="#123533"/>
+<text x="80" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start" letter-spacing="0">Shared views only</text>
+<text x="625" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">3.673 s</text>
+<text x="794" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">3.437 s</text>
+<text x="972" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="28" font-weight="700" text-anchor="end" letter-spacing="0">1.07×</text>
+<text x="1168" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">0.94 MiB</text>
+<text x="1360" y="1079" fill="#59e3bf" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">1.85 s</text>
+<text x="80" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="29" font-weight="700" text-anchor="start" letter-spacing="0">All candidates</text>
+<text x="625" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">3.722 s</text>
+<text x="794" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">1.727 s</text>
+<text x="972" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="700" text-anchor="end" letter-spacing="0">2.16×</text>
+<text x="1168" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">19.26 MiB</text>
+<text x="1360" y="1141" fill="#f3f7fc" font-family="Arial, sans-serif" font-size="28" font-weight="400" text-anchor="end" letter-spacing="0">8.33 s</text>
+<rect x="76" y="1180" width="1288" height="2" rx="0" fill="#314458"/>
+<text x="76" y="1231" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="25" font-weight="400" text-anchor="start" letter-spacing="0">6 million line items   •   4 distinct bindings per query   •   128 MiB cap   •   All results matched</text>
+<text x="76" y="1274" fill="#a8bbd0" font-family="Arial, sans-serif" font-size="24" font-weight="400" text-anchor="start" letter-spacing="0">Each policy had its own off/on run. Serving times exclude setup. The last policy allows single-query views.</text>
+</svg>

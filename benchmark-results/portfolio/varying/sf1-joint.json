@@ -1,0 +1,2385 @@
+{
+  "binding_ms": 18.779,
+  "pins": {
+    "region": "a39e5ac1057cd1c9d7016c60f739f68f7577b34e0590fd38b61a246aab8681cf",
+    "nation": "eb98443a3a8b9f387669a761e5d05a4961e5ea042bed1531bb3c9afba8ee24f5",
+    "supplier": "24ddcb41e8cc85e7ab7a4289fef7e4115297ecc654fa127f0aa2345dc97a11c6",
+    "customer": "8b0418ce4210a3486a6e7615b9902990d658c2bc25402337ea56bbb64486170f",
+    "orders": "e6b35a3f8c9acb13879bee1727c70e7d065868f6594b76417850c6caaa3a2a13",
+    "part": "3e90bce00deccb11e0c606f3e23123863571604d55d6153ad610e51b38458daf",
+    "partsupp": "053a3d8658bda1a24b4d6978568d10093786d37564412eb1da99161fa3ea05e5",
+    "lineitem": "a9cf19f74f97d932ab5d4ad9fcdb08fcc6502454da1ad27e40a2b2331aed87df"
+  },
+  "seed": 20261221,
+  "budget": 134217728,
+  "joint": true,
+  "trials": [
+    [
+      [
+        45.266,
+        1.967
+      ],
+      [
+        14.991,
+        17.025
+      ],
+      [
+        35.475,
+        33.431
+      ],
+      [
+        20.707,
+        0.937
+      ],
+      [
+        34.189,
+        0.888
+      ],
+      [
+        16.504,
+        0.644
+      ],
+      [
+        34.381,
+        1.159
+      ],
+      [
+        43.027,
+        1.398
+      ],
+      [
+        74.534,
+        72.258
+      ],
+      [
+        56.519,
+        59.422
+      ],
+      [
+        11.969,
+        8.233
+      ],
+      [
+        22.971,
+        0.896
+      ],
+      [
+        114.341,
+        10.943
+      ],
+      [
+        30.558,
+        0.764
+      ],
+      [
+        17.666,
+        17.29
+      ],
+      [
+        23.55,
+        22.141
+      ],
+      [
+        36.409,
+        0.739
+      ],
+      [
+        51.725,
+        0.949
+      ],
+      [
+        32.772,
+        1.015
+      ],
+      [
+        33.533,
+        33.087
+      ],
+      [
+        66.452,
+        1.081
+      ],
+      [
+        23.549,
+        18.952
+      ]
+    ],
+    [
+      [
+        44.551,
+        2.343
+      ],
+      [
+        15.688,
+        14.111
+      ],
+      [
+        32.949,
+        34.648
+      ],
+      [
+        20.689,
+        0.884
+      ],
+      [
+        33.962,
+        0.631
+      ],
+      [
+        16.35,
+        0.848
+      ],
+      [
+        33.797,
+        0.898
+      ],
+      [
+        43.328,
+        1.711
+      ],
+      [
+        76.827,
+        77.173
+      ],
+      [
+        57.717,
+        56.853
+      ],
+      [
+        10.18,
+        8.201
+      ],
+      [
+        22.854,
+        0.961
+      ],
+      [
+        123.981,
+        11.316
+      ],
+      [
+        31.463,
+        0.756
+      ],
+      [
+        17.755,
+        17.389
+      ],
+      [
+        22.454,
+        22.158
+      ],
+      [
+        36.313,
+        0.786
+      ],
+      [
+        52.138,
+        1.084
+      ],
+      [
+        34.283,
+        0.8
+      ],
+      [
+        33.514,
+        32.793
+      ],
+      [
+        66.49,
+        1.019
+      ],
+      [
+        23.946,
+        19.308
+      ]
+    ],
+    [
+      [
+        45.355,
+        2.048
+      ],
+      [
+        14.798,
+        14.42
+      ],
+      [
+        34.612,
+        33.439
+      ],
+      [
+        20.506,
+        0.874
+      ],
+      [
+        34.427,
+        0.881
+      ],
+      [
+        16.099,
+        0.61
+      ],
+      [
+        34.367,
+        1.079
+      ],
+      [
+        43.105,
+        1.395
+      ],
+      [
+        73.906,
+        73.001
+      ],
+      [
+        57.285,
+        57.505
+      ],
+      [
+        11.078,
+        8.229
+      ],
+      [
+        22.852,
+        0.949
+      ],
+      [
+        104.436,
+        12.257
+      ],
+      [
+        32.576,
+        1.212
+      ],
+      [
+        17.881,
+        17.971
+      ],
+      [
+        23.144,
+        23.074
+      ],
+      [
+        36.733,
+        0.769
+      ],
+      [
+        52.047,
+        0.986
+      ],
+      [
+        33.661,
+        1.068
+      ],
+      [
+        33.288,
+        32.46
+      ],
+      [
+        67.527,
+        1.077
+      ],
+      [
+        23.745,
+        19.111
+      ]
+    ],
+    [
+      [
+        44.428,
+        2.451
+      ],
+      [
+        15.27,
+        14.134
+      ],
+      [
+        33.541,
+        34.19
+      ],
+      [
+        20.368,
+        0.882
+      ],
+      [
+        33.8,
+        0.674
+      ],
+      [
+        16.734,
+        0.831
+      ],
+      [
+        33.857,
+        0.926
+      ],
+      [
+        43.121,
+        1.685
+      ],
+      [
+        76.22,
+        77.103
+      ],
+      [
+        57.994,
+        56.378
+      ],
+      [
+        9.968,
+        8.239
+      ],
+      [
+        23.478,
+        0.882
+      ],
+      [
+        129.739,
+        10.523
+      ],
+      [
+        30.455,
+        0.781
+      ],
+      [
+        17.187,
+        17.397
+      ],
+      [
+        22.38,
+        21.942
+      ],
+      [
+        36.529,
+        0.761
+      ],
+      [
+        52.087,
+        1.075
+      ],
+      [
+        33.513,
+        0.759
+      ],
+      [
+        34.913,
+        34.752
+      ],
+      [
+        67.333,
+        1.047
+      ],
+      [
+        23.875,
+        18.924
+      ]
+    ]
+  ],
+  "updates_bp": 0,
+  "validation_ms": [
+    0.214,
+    0.236,
+    0.226,
+    0.24
+  ],
+  "passes": [
+    {
+      "planning_ms": 71.331,
+      "publication_ms": 1430.3380000000002,
+      "states": [
+        {
+          "id": "p0",
+          "program": "545a881b24099f7a90fb00223959921441efd4d24913e8d6660ce8c5ed59fb53",
+          "reused": false,
+          "consumers": [
+            1
+          ],
+          "bytes": 124766,
+          "build_ms": 74.588,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p1",
+          "program": "ed250e73ab34417efccaeed7600603566df8d1decb822ab8dcadb79be748e729",
+          "reused": false,
+          "consumers": [
+            4
+          ],
+          "bytes": 3532,
+          "build_ms": 77.798,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p2",
+          "program": "988a4a1d88cb411b8390ea3fbc119ac7d8a3f965be96468251aefdeee7231e7c",
+          "reused": false,
+          "consumers": [
+            5
+          ],
+          "bytes": 3350,
+          "build_ms": 81.893,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p3",
+          "program": "cc8287a29205cc06cd3602b0e0b61da4b658fee12361ecf9a307f0b7eb708216",
+          "reused": false,
+          "consumers": [
+            6
+          ],
+          "bytes": 28291,
+          "build_ms": 61.883,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p4",
+          "program": "306e0d472ea45a2962b3295298387b56fa2ac745d3971d0628d84745d2da2286",
+          "reused": false,
+          "consumers": [
+            7
+          ],
+          "bytes": 10536,
+          "build_ms": 73.555,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p5",
+          "program": "39e0ef437835ac535800c06b9998900fc9af1f531873b140c33df582f0bf937b",
+          "reused": false,
+          "consumers": [
+            12
+          ],
+          "bytes": 2304,
+          "build_ms": 51.154,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p6",
+          "program": "29a2b00162550bb037d5b09f50799ffb1ffe063048cfab18dfdb6d60f4f78f1a",
+          "reused": false,
+          "consumers": [
+            14
+          ],
+          "bytes": 3114,
+          "build_ms": 91.078,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p7",
+          "program": "e9c8071b22d8dab6e175f1264ae20004d470069a2bdb26d65993442164c2ebe6",
+          "reused": false,
+          "consumers": [
+            21
+          ],
+          "bytes": 37281,
+          "build_ms": 117.63,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p8",
+          "program": "fd598f42914d79f80966e4da138aa3679b8ac9a2e0e0ab543da849cdb167c074",
+          "reused": false,
+          "consumers": [
+            8
+          ],
+          "bytes": 271155,
+          "build_ms": 151.343,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p9",
+          "program": "8981537b619364aa2a437a1242b1880186e2a21fe10adade227e0c2dd7e74ed6",
+          "reused": false,
+          "consumers": [
+            18
+          ],
+          "bytes": 4338,
+          "build_ms": 48.862,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p10",
+          "program": "64b8a6e3ef65a816312f0822301019a101f2a3e6e25ccde266ac026b668e59ad",
+          "reused": false,
+          "consumers": [
+            17
+          ],
+          "bytes": 6667,
+          "build_ms": 115.695,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p11",
+          "program": "04793c0b8d6f3276e758cddf07ed6a37f67d2847426ce1cdad36daedb1c57ee3",
+          "reused": false,
+          "consumers": [
+            19
+          ],
+          "bytes": 10462,
+          "build_ms": 44.409,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p12",
+          "program": "bbf5ff282bc0a8444f3a796b7cb78b614777fa9a6fb9555894a4b9db844f5f31",
+          "reused": false,
+          "consumers": [
+            13,
+            22
+          ],
+          "bytes": 418309,
+          "build_ms": 374.145,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p14",
+          "program": "1076092527de6b9c2a15ee838b5b9a98f7aa0bdabae928e52fa5a20206db650b",
+          "reused": false,
+          "consumers": [
+            16
+          ],
+          "bytes": 261,
+          "build_ms": 2.107,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "supplier"
+        },
+        {
+          "id": "p16",
+          "program": "737e3428d555235324fc98a9e8a2250fd8a268e050c646f59559568ed879abf1",
+          "reused": false,
+          "consumers": [
+            2,
+            11,
+            20
+          ],
+          "bytes": 264380,
+          "build_ms": 7.354,
+          "kept": 0,
+          "rebuilt": 1,
+          "withdrawn": 0,
+          "fact": "supplier"
+        }
+      ],
+      "unused": [],
+      "bytes": 1188746,
+      "manifest_bytes": 62464,
+      "peak_payload": 1188746,
+      "excluded": [],
+      "routes": [
+        "p0",
+        "p16",
+        "direct",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p8",
+        "direct",
+        "direct",
+        "p16",
+        "p5",
+        "p12",
+        "p6",
+        "direct",
+        "p14",
+        "p10",
+        "p9",
+        "p11",
+        "p16",
+        "p7",
+        "p12"
+      ],
+      "reprice": false,
+      "lowerBound": 262730006,
+      "idle": false,
+      "explain": [
+        "admitted p0",
+        "admitted p16",
+        "direct: no supported fold",
+        "admitted p1",
+        "admitted p2",
+        "admitted p3",
+        "admitted p4",
+        "admitted p8",
+        "direct: no supported fold",
+        "direct: no supported fold",
+        "admitted p16",
+        "admitted p5",
+        "admitted p12",
+        "admitted p6",
+        "direct: no supported fold",
+        "admitted p14",
+        "admitted p10",
+        "admitted p9",
+        "admitted p11",
+        "admitted p16",
+        "admitted p7",
+        "admitted p12"
+      ],
+      "estimates": [
+        [
+          "p0",
+          [
+            1615364,
+            6101215
+          ]
+        ],
+        [
+          "p1",
+          [
+            15758,
+            7601215
+          ]
+        ],
+        [
+          "p2",
+          [
+            26444,
+            7761245
+          ]
+        ],
+        [
+          "p3",
+          [
+            79796,
+            6101215
+          ]
+        ],
+        [
+          "p4",
+          [
+            87284,
+            7761240
+          ]
+        ],
+        [
+          "p5",
+          [
+            9488,
+            7601215
+          ]
+        ],
+        [
+          "p6",
+          [
+            9938,
+            6301215
+          ]
+        ],
+        [
+          "p7",
+          [
+            288206,
+            7611240
+          ]
+        ],
+        [
+          "p8",
+          [
+            608192,
+            7961245
+          ]
+        ],
+        [
+          "p9",
+          [
+            10632,
+            7751215
+          ]
+        ],
+        [
+          "p10",
+          [
+            24192,
+            12302430
+          ]
+        ],
+        [
+          "p11",
+          [
+            32592,
+            6301215
+          ]
+        ],
+        [
+          "p12",
+          [
+            608192,
+            4800000
+          ]
+        ],
+        [
+          "p13",
+          [
+            308192,
+            1750000
+          ]
+        ],
+        [
+          "p14",
+          [
+            9197,
+            110000
+          ]
+        ],
+        [
+          "p15",
+          [
+            48192,
+            110025
+          ]
+        ],
+        [
+          "p16",
+          [
+            328192,
+            110025
+          ]
+        ]
+      ],
+      "estimatedBytes": 3753467,
+      "cost": 262730006
+    },
+    {
+      "planning_ms": 71.585,
+      "publication_ms": 46.721000000000004,
+      "states": [
+        {
+          "id": "p0",
+          "program": "545a881b24099f7a90fb00223959921441efd4d24913e8d6660ce8c5ed59fb53",
+          "reused": true,
+          "consumers": [
+            1
+          ],
+          "bytes": 124766,
+          "build_ms": 0.11,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p1",
+          "program": "ed250e73ab34417efccaeed7600603566df8d1decb822ab8dcadb79be748e729",
+          "reused": true,
+          "consumers": [
+            4
+          ],
+          "bytes": 3532,
+          "build_ms": 0.044,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p2",
+          "program": "988a4a1d88cb411b8390ea3fbc119ac7d8a3f965be96468251aefdeee7231e7c",
+          "reused": true,
+          "consumers": [
+            5
+          ],
+          "bytes": 3350,
+          "build_ms": 0.044,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p3",
+          "program": "cc8287a29205cc06cd3602b0e0b61da4b658fee12361ecf9a307f0b7eb708216",
+          "reused": true,
+          "consumers": [
+            6
+          ],
+          "bytes": 28291,
+          "build_ms": 0.027,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p4",
+          "program": "306e0d472ea45a2962b3295298387b56fa2ac745d3971d0628d84745d2da2286",
+          "reused": true,
+          "consumers": [
+            7
+          ],
+          "bytes": 10536,
+          "build_ms": 0.042,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p5",
+          "program": "39e0ef437835ac535800c06b9998900fc9af1f531873b140c33df582f0bf937b",
+          "reused": true,
+          "consumers": [
+            12
+          ],
+          "bytes": 2304,
+          "build_ms": 0.03,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p6",
+          "program": "29a2b00162550bb037d5b09f50799ffb1ffe063048cfab18dfdb6d60f4f78f1a",
+          "reused": true,
+          "consumers": [
+            14
+          ],
+          "bytes": 3114,
+          "build_ms": 0.029,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p7",
+          "program": "e9c8071b22d8dab6e175f1264ae20004d470069a2bdb26d65993442164c2ebe6",
+          "reused": true,
+          "consumers": [
+            21
+          ],
+          "bytes": 37281,
+          "build_ms": 0.041,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p8",
+          "program": "fd598f42914d79f80966e4da138aa3679b8ac9a2e0e0ab543da849cdb167c074",
+          "reused": true,
+          "consumers": [
+            8
+          ],
+          "bytes": 271155,
+          "build_ms": 0.051,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p9",
+          "program": "8981537b619364aa2a437a1242b1880186e2a21fe10adade227e0c2dd7e74ed6",
+          "reused": true,
+          "consumers": [
+            18
+          ],
+          "bytes": 4338,
+          "build_ms": 0.036,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p10",
+          "program": "64b8a6e3ef65a816312f0822301019a101f2a3e6e25ccde266ac026b668e59ad",
+          "reused": true,
+          "consumers": [
+            17
+          ],
+          "bytes": 6667,
+          "build_ms": 0.039,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p11",
+          "program": "04793c0b8d6f3276e758cddf07ed6a37f67d2847426ce1cdad36daedb1c57ee3",
+          "reused": true,
+          "consumers": [
+            19
+          ],
+          "bytes": 10462,
+          "build_ms": 0.043,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p12",
+          "program": "bbf5ff282bc0a8444f3a796b7cb78b614777fa9a6fb9555894a4b9db844f5f31",
+          "reused": true,
+          "consumers": [
+            13,
+            22
+          ],
+          "bytes": 418309,
+          "build_ms": 0.031,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p14",
+          "program": "1076092527de6b9c2a15ee838b5b9a98f7aa0bdabae928e52fa5a20206db650b",
+          "reused": true,
+          "consumers": [
+            16
+          ],
+          "bytes": 261,
+          "build_ms": 0.024,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        },
+        {
+          "id": "p16",
+          "program": "737e3428d555235324fc98a9e8a2250fd8a268e050c646f59559568ed879abf1",
+          "reused": true,
+          "consumers": [
+            2,
+            11,
+            20
+          ],
+          "bytes": 264380,
+          "build_ms": 0.024,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        }
+      ],
+      "unused": [],
+      "bytes": 1188746,
+      "manifest_bytes": 62464,
+      "peak_payload": 1188746,
+      "excluded": [],
+      "routes": [
+        "p0",
+        "p16",
+        "direct",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p8",
+        "direct",
+        "direct",
+        "p16",
+        "p5",
+        "p12",
+        "p6",
+        "direct",
+        "p14",
+        "p10",
+        "p9",
+        "p11",
+        "p16",
+        "p7",
+        "p12"
+      ],
+      "reprice": false,
+      "lowerBound": 124915557,
+      "idle": true,
+      "explain": [
+        "admitted p0",
+        "admitted p16",
+        "direct: no supported fold",
+        "admitted p1",
+        "admitted p2",
+        "admitted p3",
+        "admitted p4",
+        "admitted p8",
+        "direct: no supported fold",
+        "direct: no supported fold",
+        "admitted p16",
+        "admitted p5",
+        "admitted p12",
+        "admitted p6",
+        "direct: no supported fold",
+        "admitted p14",
+        "admitted p10",
+        "admitted p9",
+        "admitted p11",
+        "admitted p16",
+        "admitted p7",
+        "admitted p12"
+      ],
+      "estimates": [
+        [
+          "p0",
+          [
+            1615364,
+            0
+          ]
+        ],
+        [
+          "p1",
+          [
+            15758,
+            0
+          ]
+        ],
+        [
+          "p2",
+          [
+            26444,
+            0
+          ]
+        ],
+        [
+          "p3",
+          [
+            79796,
+            0
+          ]
+        ],
+        [
+          "p4",
+          [
+            87284,
+            0
+          ]
+        ],
+        [
+          "p5",
+          [
+            9488,
+            0
+          ]
+        ],
+        [
+          "p6",
+          [
+            9938,
+            0
+          ]
+        ],
+        [
+          "p7",
+          [
+            288206,
+            0
+          ]
+        ],
+        [
+          "p8",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p9",
+          [
+            10632,
+            0
+          ]
+        ],
+        [
+          "p10",
+          [
+            24192,
+            0
+          ]
+        ],
+        [
+          "p11",
+          [
+            32592,
+            0
+          ]
+        ],
+        [
+          "p12",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p13",
+          [
+            308192,
+            1750000
+          ]
+        ],
+        [
+          "p14",
+          [
+            9197,
+            0
+          ]
+        ],
+        [
+          "p15",
+          [
+            48192,
+            110025
+          ]
+        ],
+        [
+          "p16",
+          [
+            328192,
+            0
+          ]
+        ]
+      ],
+      "estimatedBytes": 3753467,
+      "cost": 124915557
+    },
+    {
+      "planning_ms": 72.009,
+      "publication_ms": 46.815,
+      "states": [
+        {
+          "id": "p0",
+          "program": "545a881b24099f7a90fb00223959921441efd4d24913e8d6660ce8c5ed59fb53",
+          "reused": true,
+          "consumers": [
+            1
+          ],
+          "bytes": 124766,
+          "build_ms": 0.113,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p1",
+          "program": "ed250e73ab34417efccaeed7600603566df8d1decb822ab8dcadb79be748e729",
+          "reused": true,
+          "consumers": [
+            4
+          ],
+          "bytes": 3532,
+          "build_ms": 0.041,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p2",
+          "program": "988a4a1d88cb411b8390ea3fbc119ac7d8a3f965be96468251aefdeee7231e7c",
+          "reused": true,
+          "consumers": [
+            5
+          ],
+          "bytes": 3350,
+          "build_ms": 0.044,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p3",
+          "program": "cc8287a29205cc06cd3602b0e0b61da4b658fee12361ecf9a307f0b7eb708216",
+          "reused": true,
+          "consumers": [
+            6
+          ],
+          "bytes": 28291,
+          "build_ms": 0.027,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p4",
+          "program": "306e0d472ea45a2962b3295298387b56fa2ac745d3971d0628d84745d2da2286",
+          "reused": true,
+          "consumers": [
+            7
+          ],
+          "bytes": 10536,
+          "build_ms": 0.046,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p5",
+          "program": "39e0ef437835ac535800c06b9998900fc9af1f531873b140c33df582f0bf937b",
+          "reused": true,
+          "consumers": [
+            12
+          ],
+          "bytes": 2304,
+          "build_ms": 0.031,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p6",
+          "program": "29a2b00162550bb037d5b09f50799ffb1ffe063048cfab18dfdb6d60f4f78f1a",
+          "reused": true,
+          "consumers": [
+            14
+          ],
+          "bytes": 3114,
+          "build_ms": 0.028,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p7",
+          "program": "e9c8071b22d8dab6e175f1264ae20004d470069a2bdb26d65993442164c2ebe6",
+          "reused": true,
+          "consumers": [
+            21
+          ],
+          "bytes": 37281,
+          "build_ms": 0.038,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p8",
+          "program": "fd598f42914d79f80966e4da138aa3679b8ac9a2e0e0ab543da849cdb167c074",
+          "reused": true,
+          "consumers": [
+            8
+          ],
+          "bytes": 271155,
+          "build_ms": 0.05,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p9",
+          "program": "8981537b619364aa2a437a1242b1880186e2a21fe10adade227e0c2dd7e74ed6",
+          "reused": true,
+          "consumers": [
+            18
+          ],
+          "bytes": 4338,
+          "build_ms": 0.038,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p10",
+          "program": "64b8a6e3ef65a816312f0822301019a101f2a3e6e25ccde266ac026b668e59ad",
+          "reused": true,
+          "consumers": [
+            17
+          ],
+          "bytes": 6667,
+          "build_ms": 0.039,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p11",
+          "program": "04793c0b8d6f3276e758cddf07ed6a37f67d2847426ce1cdad36daedb1c57ee3",
+          "reused": true,
+          "consumers": [
+            19
+          ],
+          "bytes": 10462,
+          "build_ms": 0.053,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p12",
+          "program": "bbf5ff282bc0a8444f3a796b7cb78b614777fa9a6fb9555894a4b9db844f5f31",
+          "reused": true,
+          "consumers": [
+            13,
+            22
+          ],
+          "bytes": 418309,
+          "build_ms": 0.031,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p14",
+          "program": "1076092527de6b9c2a15ee838b5b9a98f7aa0bdabae928e52fa5a20206db650b",
+          "reused": true,
+          "consumers": [
+            16
+          ],
+          "bytes": 261,
+          "build_ms": 0.024,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        },
+        {
+          "id": "p16",
+          "program": "737e3428d555235324fc98a9e8a2250fd8a268e050c646f59559568ed879abf1",
+          "reused": true,
+          "consumers": [
+            2,
+            11,
+            20
+          ],
+          "bytes": 264380,
+          "build_ms": 0.025,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        }
+      ],
+      "unused": [],
+      "bytes": 1188746,
+      "manifest_bytes": 62464,
+      "peak_payload": 1188746,
+      "excluded": [],
+      "routes": [
+        "p0",
+        "p16",
+        "direct",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p8",
+        "direct",
+        "direct",
+        "p16",
+        "p5",
+        "p12",
+        "p6",
+        "direct",
+        "p14",
+        "p10",
+        "p9",
+        "p11",
+        "p16",
+        "p7",
+        "p12"
+      ],
+      "reprice": false,
+      "lowerBound": 83277038,
+      "idle": true,
+      "explain": [
+        "admitted p0",
+        "admitted p16",
+        "direct: no supported fold",
+        "admitted p1",
+        "admitted p2",
+        "admitted p3",
+        "admitted p4",
+        "admitted p8",
+        "direct: no supported fold",
+        "direct: no supported fold",
+        "admitted p16",
+        "admitted p5",
+        "admitted p12",
+        "admitted p6",
+        "direct: no supported fold",
+        "admitted p14",
+        "admitted p10",
+        "admitted p9",
+        "admitted p11",
+        "admitted p16",
+        "admitted p7",
+        "admitted p12"
+      ],
+      "estimates": [
+        [
+          "p0",
+          [
+            1615364,
+            0
+          ]
+        ],
+        [
+          "p1",
+          [
+            15758,
+            0
+          ]
+        ],
+        [
+          "p2",
+          [
+            26444,
+            0
+          ]
+        ],
+        [
+          "p3",
+          [
+            79796,
+            0
+          ]
+        ],
+        [
+          "p4",
+          [
+            87284,
+            0
+          ]
+        ],
+        [
+          "p5",
+          [
+            9488,
+            0
+          ]
+        ],
+        [
+          "p6",
+          [
+            9938,
+            0
+          ]
+        ],
+        [
+          "p7",
+          [
+            288206,
+            0
+          ]
+        ],
+        [
+          "p8",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p9",
+          [
+            10632,
+            0
+          ]
+        ],
+        [
+          "p10",
+          [
+            24192,
+            0
+          ]
+        ],
+        [
+          "p11",
+          [
+            32592,
+            0
+          ]
+        ],
+        [
+          "p12",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p13",
+          [
+            308192,
+            1750000
+          ]
+        ],
+        [
+          "p14",
+          [
+            9197,
+            0
+          ]
+        ],
+        [
+          "p15",
+          [
+            48192,
+            110025
+          ]
+        ],
+        [
+          "p16",
+          [
+            328192,
+            0
+          ]
+        ]
+      ],
+      "estimatedBytes": 3753467,
+      "cost": 83277038
+    },
+    {
+      "planning_ms": 72.599,
+      "publication_ms": 46.02799999999999,
+      "states": [
+        {
+          "id": "p0",
+          "program": "545a881b24099f7a90fb00223959921441efd4d24913e8d6660ce8c5ed59fb53",
+          "reused": true,
+          "consumers": [
+            1
+          ],
+          "bytes": 124766,
+          "build_ms": 0.109,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p1",
+          "program": "ed250e73ab34417efccaeed7600603566df8d1decb822ab8dcadb79be748e729",
+          "reused": true,
+          "consumers": [
+            4
+          ],
+          "bytes": 3532,
+          "build_ms": 0.038,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p2",
+          "program": "988a4a1d88cb411b8390ea3fbc119ac7d8a3f965be96468251aefdeee7231e7c",
+          "reused": true,
+          "consumers": [
+            5
+          ],
+          "bytes": 3350,
+          "build_ms": 0.043,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p3",
+          "program": "cc8287a29205cc06cd3602b0e0b61da4b658fee12361ecf9a307f0b7eb708216",
+          "reused": true,
+          "consumers": [
+            6
+          ],
+          "bytes": 28291,
+          "build_ms": 0.026,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p4",
+          "program": "306e0d472ea45a2962b3295298387b56fa2ac745d3971d0628d84745d2da2286",
+          "reused": true,
+          "consumers": [
+            7
+          ],
+          "bytes": 10536,
+          "build_ms": 0.042,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p5",
+          "program": "39e0ef437835ac535800c06b9998900fc9af1f531873b140c33df582f0bf937b",
+          "reused": true,
+          "consumers": [
+            12
+          ],
+          "bytes": 2304,
+          "build_ms": 0.03,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p6",
+          "program": "29a2b00162550bb037d5b09f50799ffb1ffe063048cfab18dfdb6d60f4f78f1a",
+          "reused": true,
+          "consumers": [
+            14
+          ],
+          "bytes": 3114,
+          "build_ms": 0.032,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p7",
+          "program": "e9c8071b22d8dab6e175f1264ae20004d470069a2bdb26d65993442164c2ebe6",
+          "reused": true,
+          "consumers": [
+            21
+          ],
+          "bytes": 37281,
+          "build_ms": 0.038,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p8",
+          "program": "fd598f42914d79f80966e4da138aa3679b8ac9a2e0e0ab543da849cdb167c074",
+          "reused": true,
+          "consumers": [
+            8
+          ],
+          "bytes": 271155,
+          "build_ms": 0.05,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p9",
+          "program": "8981537b619364aa2a437a1242b1880186e2a21fe10adade227e0c2dd7e74ed6",
+          "reused": true,
+          "consumers": [
+            18
+          ],
+          "bytes": 4338,
+          "build_ms": 0.036,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p10",
+          "program": "64b8a6e3ef65a816312f0822301019a101f2a3e6e25ccde266ac026b668e59ad",
+          "reused": true,
+          "consumers": [
+            17
+          ],
+          "bytes": 6667,
+          "build_ms": 0.039,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p11",
+          "program": "04793c0b8d6f3276e758cddf07ed6a37f67d2847426ce1cdad36daedb1c57ee3",
+          "reused": true,
+          "consumers": [
+            19
+          ],
+          "bytes": 10462,
+          "build_ms": 0.055,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "lineitem"
+        },
+        {
+          "id": "p12",
+          "program": "bbf5ff282bc0a8444f3a796b7cb78b614777fa9a6fb9555894a4b9db844f5f31",
+          "reused": true,
+          "consumers": [
+            13,
+            22
+          ],
+          "bytes": 418309,
+          "build_ms": 0.031,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "orders"
+        },
+        {
+          "id": "p14",
+          "program": "1076092527de6b9c2a15ee838b5b9a98f7aa0bdabae928e52fa5a20206db650b",
+          "reused": true,
+          "consumers": [
+            16
+          ],
+          "bytes": 261,
+          "build_ms": 0.023,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        },
+        {
+          "id": "p16",
+          "program": "737e3428d555235324fc98a9e8a2250fd8a268e050c646f59559568ed879abf1",
+          "reused": true,
+          "consumers": [
+            2,
+            11,
+            20
+          ],
+          "bytes": 264380,
+          "build_ms": 0.024,
+          "kept": 1,
+          "rebuilt": 0,
+          "withdrawn": 0,
+          "fact": "supplier"
+        }
+      ],
+      "unused": [],
+      "bytes": 1188746,
+      "manifest_bytes": 62464,
+      "peak_payload": 1188746,
+      "excluded": [],
+      "routes": [
+        "p0",
+        "p16",
+        "direct",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p8",
+        "direct",
+        "direct",
+        "p16",
+        "p5",
+        "p12",
+        "p6",
+        "direct",
+        "p14",
+        "p10",
+        "p9",
+        "p11",
+        "p16",
+        "p7",
+        "p12"
+      ],
+      "reprice": false,
+      "lowerBound": 41638519,
+      "idle": true,
+      "explain": [
+        "admitted p0",
+        "admitted p16",
+        "direct: no supported fold",
+        "admitted p1",
+        "admitted p2",
+        "admitted p3",
+        "admitted p4",
+        "admitted p8",
+        "direct: no supported fold",
+        "direct: no supported fold",
+        "admitted p16",
+        "admitted p5",
+        "admitted p12",
+        "admitted p6",
+        "direct: no supported fold",
+        "admitted p14",
+        "admitted p10",
+        "admitted p9",
+        "admitted p11",
+        "admitted p16",
+        "admitted p7",
+        "admitted p12"
+      ],
+      "estimates": [
+        [
+          "p0",
+          [
+            1615364,
+            0
+          ]
+        ],
+        [
+          "p1",
+          [
+            15758,
+            0
+          ]
+        ],
+        [
+          "p2",
+          [
+            26444,
+            0
+          ]
+        ],
+        [
+          "p3",
+          [
+            79796,
+            0
+          ]
+        ],
+        [
+          "p4",
+          [
+            87284,
+            0
+          ]
+        ],
+        [
+          "p5",
+          [
+            9488,
+            0
+          ]
+        ],
+        [
+          "p6",
+          [
+            9938,
+            0
+          ]
+        ],
+        [
+          "p7",
+          [
+            288206,
+            0
+          ]
+        ],
+        [
+          "p8",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p9",
+          [
+            10632,
+            0
+          ]
+        ],
+        [
+          "p10",
+          [
+            24192,
+            0
+          ]
+        ],
+        [
+          "p11",
+          [
+            32592,
+            0
+          ]
+        ],
+        [
+          "p12",
+          [
+            608192,
+            0
+          ]
+        ],
+        [
+          "p13",
+          [
+            308192,
+            1750000
+          ]
+        ],
+        [
+          "p14",
+          [
+            9197,
+            0
+          ]
+        ],
+        [
+          "p15",
+          [
+            48192,
+            110025
+          ]
+        ],
+        [
+          "p16",
+          [
+            328192,
+            0
+          ]
+        ]
+      ],
+      "estimatedBytes": 3753467,
+      "cost": 41638519
+    }
+  ],
+  "bindings": [
+    [
+      {
+        "1998-09-02": "1998-09-29"
+      },
+      {
+        "p_size = 15": "p_size = 44",
+        "%BRASS": "%TIN",
+        "EUROPE": "EUROPE"
+      },
+      {
+        "BUILDING": "MACHINERY",
+        "1995-03-15": "1995-03-03"
+      },
+      {
+        "1993-07-01": "1993-03-01",
+        "1993-10-01": "1993-06-01"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "ASIA": "AMERICA"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "0.05": "0.01",
+        "0.07": "0.03",
+        "l_quantity < 24": "l_quantity < 25"
+      },
+      {
+        "FRANCE": "EGYPT",
+        "GERMANY": "IRAN"
+      },
+      {
+        "AMERICA": "MIDDLE EAST",
+        "BRAZIL": "SAUDI ARABIA",
+        "ECONOMY ANODIZED STEEL": "SMALL BRUSHED TIN"
+      },
+      {
+        "%green%": "%black%"
+      },
+      {
+        "1993-10-01": "1993-05-01",
+        "1994-01-01": "1993-08-01"
+      },
+      {
+        "GERMANY": "JAPAN"
+      },
+      {
+        "1994-01-01": "1995-01-01",
+        "1995-01-01": "1996-01-01",
+        "'MAIL', 'SHIP'": "'MAIL', 'REG AIR'"
+      },
+      {
+        "%special%requests%": "%unusual%accounts%"
+      },
+      {
+        "1995-09-01": "1995-07-01",
+        "1995-10-01": "1995-08-01"
+      },
+      {
+        "1996-01-01": "1996-07-01",
+        "1996-04-01": "1996-10-01"
+      },
+      {
+        "Brand#45": "Brand#13",
+        "MEDIUM POLISHED%": "SMALL POLISHED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "10, 12, 27, 34, 38, 43, 46, 49"
+      },
+      {
+        "Brand#23": "Brand#53",
+        "MED BOX": "LG JAR"
+      },
+      {
+        "> 300": "> 312"
+      },
+      {
+        "Brand#12": "Brand#12",
+        "l_quantity >= 1": "l_quantity >= 10",
+        "l_quantity <= 1 + 10": "l_quantity <= 10 + 10",
+        "Brand#23": "Brand#52",
+        "l_quantity >= 10": "l_quantity >= 14",
+        "l_quantity <= 10 + 10": "l_quantity <= 14 + 10",
+        "Brand#34": "Brand#13",
+        "l_quantity >= 20": "l_quantity >= 22",
+        "l_quantity <= 20 + 10": "l_quantity <= 22 + 10"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "forest%": "violet%",
+        "CANADA": "CHINA"
+      },
+      {
+        "SAUDI ARABIA": "JORDAN"
+      },
+      {
+        "'13', '31', '23', '29', '30', '18', '17'": "'13', '14', '19', '29', '30', '31', '33'"
+      }
+    ],
+    [
+      {
+        "1998-09-02": "1998-09-27"
+      },
+      {
+        "p_size = 15": "p_size = 32",
+        "%BRASS": "%STEEL",
+        "EUROPE": "ASIA"
+      },
+      {
+        "BUILDING": "FURNITURE",
+        "1995-03-15": "1995-03-09"
+      },
+      {
+        "1993-07-01": "1995-05-01",
+        "1993-10-01": "1995-08-01"
+      },
+      {
+        "1994-01-01": "1994-01-01",
+        "1995-01-01": "1995-01-01",
+        "ASIA": "AMERICA"
+      },
+      {
+        "1994-01-01": "1995-01-01",
+        "1995-01-01": "1996-01-01",
+        "0.05": "0.05",
+        "0.07": "0.07",
+        "l_quantity < 24": "l_quantity < 25"
+      },
+      {
+        "FRANCE": "ROMANIA",
+        "GERMANY": "RUSSIA"
+      },
+      {
+        "AMERICA": "EUROPE",
+        "BRAZIL": "UNITED KINGDOM",
+        "ECONOMY ANODIZED STEEL": "SMALL BURNISHED STEEL"
+      },
+      {
+        "%green%": "%lavender%"
+      },
+      {
+        "1993-10-01": "1993-06-01",
+        "1994-01-01": "1993-09-01"
+      },
+      {
+        "GERMANY": "EGYPT"
+      },
+      {
+        "1994-01-01": "1992-01-01",
+        "1995-01-01": "1993-01-01",
+        "'MAIL', 'SHIP'": "'REG AIR', 'TRUCK'"
+      },
+      {
+        "%special%requests%": "%special%deposits%"
+      },
+      {
+        "1995-09-01": "1993-06-01",
+        "1995-10-01": "1993-07-01"
+      },
+      {
+        "1996-01-01": "1992-05-01",
+        "1996-04-01": "1992-08-01"
+      },
+      {
+        "Brand#45": "Brand#45",
+        "MEDIUM POLISHED%": "ECONOMY ANODIZED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "9, 10, 14, 28, 29, 36, 37, 47"
+      },
+      {
+        "Brand#23": "Brand#54",
+        "MED BOX": "SM PKG"
+      },
+      {
+        "> 300": "> 313"
+      },
+      {
+        "Brand#12": "Brand#54",
+        "l_quantity >= 1": "l_quantity >= 1",
+        "l_quantity <= 1 + 10": "l_quantity <= 1 + 10",
+        "Brand#23": "Brand#23",
+        "l_quantity >= 10": "l_quantity >= 17",
+        "l_quantity <= 10 + 10": "l_quantity <= 17 + 10",
+        "Brand#34": "Brand#52",
+        "l_quantity >= 20": "l_quantity >= 24",
+        "l_quantity <= 20 + 10": "l_quantity <= 24 + 10"
+      },
+      {
+        "1994-01-01": "1994-01-01",
+        "1995-01-01": "1995-01-01",
+        "forest%": "cyan%",
+        "CANADA": "MOROCCO"
+      },
+      {
+        "SAUDI ARABIA": "GERMANY"
+      },
+      {
+        "'13', '31', '23', '29', '30', '18', '17'": "'10', '13', '15', '26', '28', '30', '33'"
+      }
+    ],
+    [
+      {
+        "1998-09-02": "1998-09-16"
+      },
+      {
+        "p_size = 15": "p_size = 39",
+        "%BRASS": "%COPPER",
+        "EUROPE": "MIDDLE EAST"
+      },
+      {
+        "BUILDING": "AUTOMOBILE",
+        "1995-03-15": "1995-03-24"
+      },
+      {
+        "1993-07-01": "1996-07-01",
+        "1993-10-01": "1996-10-01"
+      },
+      {
+        "1994-01-01": "1992-01-01",
+        "1995-01-01": "1993-01-01",
+        "ASIA": "AFRICA"
+      },
+      {
+        "1994-01-01": "1995-01-01",
+        "1995-01-01": "1996-01-01",
+        "0.05": "0.07",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 24"
+      },
+      {
+        "FRANCE": "KENYA",
+        "GERMANY": "RUSSIA"
+      },
+      {
+        "AMERICA": "AFRICA",
+        "BRAZIL": "KENYA",
+        "ECONOMY ANODIZED STEEL": "SMALL ANODIZED NICKEL"
+      },
+      {
+        "%green%": "%plum%"
+      },
+      {
+        "1993-10-01": "1993-09-01",
+        "1994-01-01": "1993-12-01"
+      },
+      {
+        "GERMANY": "BRAZIL"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "'MAIL', 'SHIP'": "'MAIL', 'RAIL'"
+      },
+      {
+        "%special%requests%": "%pending%deposits%"
+      },
+      {
+        "1995-09-01": "1994-04-01",
+        "1995-10-01": "1994-05-01"
+      },
+      {
+        "1996-01-01": "1995-06-01",
+        "1996-04-01": "1995-09-01"
+      },
+      {
+        "Brand#45": "Brand#42",
+        "MEDIUM POLISHED%": "MEDIUM ANODIZED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "14, 16, 24, 25, 29, 33, 34, 46"
+      },
+      {
+        "Brand#23": "Brand#24",
+        "MED BOX": "JUMBO CASE"
+      },
+      {
+        "> 300": "> 314"
+      },
+      {
+        "Brand#12": "Brand#15",
+        "l_quantity >= 1": "l_quantity >= 4",
+        "l_quantity <= 1 + 10": "l_quantity <= 4 + 10",
+        "Brand#23": "Brand#12",
+        "l_quantity >= 10": "l_quantity >= 11",
+        "l_quantity <= 10 + 10": "l_quantity <= 11 + 10",
+        "Brand#34": "Brand#14",
+        "l_quantity >= 20": "l_quantity >= 20",
+        "l_quantity <= 20 + 10": "l_quantity <= 20 + 10"
+      },
+      {
+        "1994-01-01": "1992-01-01",
+        "1995-01-01": "1993-01-01",
+        "forest%": "salmon%",
+        "CANADA": "ETHIOPIA"
+      },
+      {
+        "SAUDI ARABIA": "VIETNAM"
+      },
+      {
+        "'13', '31', '23', '29', '30', '18', '17'": "'12', '18', '22', '25', '31', '33', '34'"
+      }
+    ],
+    [
+      {
+        "1998-09-02": "1998-08-28"
+      },
+      {
+        "p_size = 15": "p_size = 32",
+        "%BRASS": "%NICKEL",
+        "EUROPE": "MIDDLE EAST"
+      },
+      {
+        "BUILDING": "BUILDING",
+        "1995-03-15": "1995-03-23"
+      },
+      {
+        "1993-07-01": "1996-01-01",
+        "1993-10-01": "1996-04-01"
+      },
+      {
+        "1994-01-01": "1992-01-01",
+        "1995-01-01": "1993-01-01",
+        "ASIA": "MIDDLE EAST"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "0.05": "0.01",
+        "0.07": "0.03",
+        "l_quantity < 24": "l_quantity < 24"
+      },
+      {
+        "FRANCE": "KENYA",
+        "GERMANY": "UNITED KINGDOM"
+      },
+      {
+        "AMERICA": "MIDDLE EAST",
+        "BRAZIL": "IRAN",
+        "ECONOMY ANODIZED STEEL": "MEDIUM ANODIZED BRASS"
+      },
+      {
+        "%green%": "%rose%"
+      },
+      {
+        "1993-10-01": "1993-02-01",
+        "1994-01-01": "1993-05-01"
+      },
+      {
+        "GERMANY": "IRAQ"
+      },
+      {
+        "1994-01-01": "1996-01-01",
+        "1995-01-01": "1997-01-01",
+        "'MAIL', 'SHIP'": "'RAIL', 'REG AIR'"
+      },
+      {
+        "%special%requests%": "%express%deposits%"
+      },
+      {
+        "1995-09-01": "1995-04-01",
+        "1995-10-01": "1995-05-01"
+      },
+      {
+        "1996-01-01": "1992-10-01",
+        "1996-04-01": "1993-01-01"
+      },
+      {
+        "Brand#45": "Brand#35",
+        "MEDIUM POLISHED%": "MEDIUM PLATED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "4, 13, 28, 34, 35, 43, 48, 49"
+      },
+      {
+        "Brand#23": "Brand#53",
+        "MED BOX": "SM BAG"
+      },
+      {
+        "> 300": "> 315"
+      },
+      {
+        "Brand#12": "Brand#34",
+        "l_quantity >= 1": "l_quantity >= 7",
+        "l_quantity <= 1 + 10": "l_quantity <= 7 + 10",
+        "Brand#23": "Brand#51",
+        "l_quantity >= 10": "l_quantity >= 15",
+        "l_quantity <= 10 + 10": "l_quantity <= 15 + 10",
+        "Brand#34": "Brand#41",
+        "l_quantity >= 20": "l_quantity >= 29",
+        "l_quantity <= 20 + 10": "l_quantity <= 29 + 10"
+      },
+      {
+        "1994-01-01": "1993-01-01",
+        "1995-01-01": "1994-01-01",
+        "forest%": "ivory%",
+        "CANADA": "INDIA"
+      },
+      {
+        "SAUDI ARABIA": "PERU"
+      },
+      {
+        "'13', '31', '23', '29', '30', '18', '17'": "'15', '18', '19', '20', '26', '28', '32'"
+      }
+    ]
+  ],
+  "planning_ms": 287.524,
+  "publication_ms": 1569.9020000000003,
+  "bytes": 1188746,
+  "process_peak_bytes": 856195072
+}

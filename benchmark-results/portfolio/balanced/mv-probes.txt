@@ -1,0 +1,44 @@
+Local SF100 SQL probes
+16 build ms 5909.268 rows 187500 bytes 198930
+16 verified 27840 rows, read ms 12.238
+16 verified 27840 rows, read ms 11.835
+16 verified 27840 rows, read ms 11.682
+16 verified 27840 rows, read ms 12.344
+6 build ms 9027.676 rows 1389271 bytes 6833981
+6 verified 1 rows, read ms 2.754
+6 verified 1 rows, read ms 2.876
+6 verified 1 rows, read ms 4.665
+6 verified 1 rows, read ms 2.313
+12 build ms 3604.102 rows 868497 bytes 1248657
+12 verified 2 rows, read ms 1.694
+12 verified 2 rows, read ms 1.739
+12 verified 2 rows, read ms 1.064
+12 verified 2 rows, read ms 1.041
+2 build ms 17971.735 rows 125000 bytes 1939343
+2 verified 100 rows, read ms 2.955
+2 verified 100 rows, read ms 2.644
+2 verified 100 rows, read ms 2.696
+2 verified 100 rows, read ms 2.778
+11 build ms 8495.379 rows 321250 bytes 2974553
+Q11 additional nonempty case first, lower threshold correctly rejected
+11 verified 16 rows, read ms 7.672
+11 verified 0 rows, read ms 7.514
+11 verified 0 rows, read ms 7.351
+11 verified 0 rows, read ms 7.365
+11 verified 0 rows, read ms 7.22
+Additional local small-fixture probes
+9 build ms 736.282 rows 16100 bytes 88662
+9 verified 175 rows, read ms 2.41
+9 verified 175 rows, read ms 0.98
+9 verified 175 rows, read ms 0.895
+9 verified 175 rows, read ms 0.779
+18 build ms 153.685 rows 41906 bytes 607144
+18 verified 64 rows, read ms 2.861
+18 verified 93 rows, read ms 2.674
+18 verified 96 rows, read ms 2.704
+18 verified 9 rows, read ms 2.528
+3 build ms 2727.056 rows 249779 bytes 2334615
+3 verified 10 rows, read ms 6.302
+3 verified 10 rows, read ms 6.259
+3 verified 10 rows, read ms 6.169
+3 verified 10 rows, read ms 6.068

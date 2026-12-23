@@ -1,0 +1,10 @@
+initial 22/22 cold + replay 0 1 205411 bytes
+append 22/22 cold + replay 1 1 205541 bytes
+replacement 22/22 cold + replay 1 1 205536 bytes
+dv1 22/22 cold + replay 0 2 205535 bytes
+dv2 22/22 cold + replay 0 2 205533 bytes
+compact 22/22 cold + replay 0 1 205066 bytes
+empty 22/22 cold + replay 0 0 202344 bytes
+rollback 22/22 cold + replay 0 2 205541 bytes
+dimension change and identical-schema UUID collision OK
+shifted bounds, corrupt payload recovery, zero budget OK

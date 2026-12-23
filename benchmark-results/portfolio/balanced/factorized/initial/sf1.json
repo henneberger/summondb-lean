@@ -1,0 +1,1641 @@
+{
+  "shared_inputs_only": false,
+  "budget": 134217728,
+  "seed": 20261222,
+  "cache_mib": 4096,
+  "threads": 4,
+  "trace": [
+    {
+      "epoch": 1,
+      "q": 10,
+      "band": 1,
+      "params": {
+        "1993-10-01": "1996-10-07",
+        "1994-01-01": "1997-01-03"
+      },
+      "rows": 0,
+      "off_ms": 362.209,
+      "off_rewrite": false,
+      "on_ms": 321.994,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 19,
+      "band": 0,
+      "params": {
+        "Brand#12": "Brand#33",
+        "l_quantity >= 1": "l_quantity >= 4",
+        "l_quantity <= 1 + 10": "l_quantity <= 4 + 10",
+        "Brand#23": "Brand#52",
+        "l_quantity >= 10": "l_quantity >= 13",
+        "l_quantity <= 10 + 10": "l_quantity <= 13 + 10",
+        "Brand#34": "Brand#44",
+        "l_quantity >= 20": "l_quantity >= 26",
+        "l_quantity <= 20 + 10": "l_quantity <= 26 + 10"
+      },
+      "rows": 1,
+      "off_ms": 50.91,
+      "off_rewrite": false,
+      "on_ms": 12.274,
+      "hit": "1067246685619725572",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 3,
+      "band": 1,
+      "params": {
+        "BUILDING": "MACHINERY",
+        "1995-03-15": "1993-12-01"
+      },
+      "rows": 10,
+      "off_ms": 38.929,
+      "off_rewrite": false,
+      "on_ms": 16.801,
+      "hit": "13175695498657539990",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 18,
+      "band": 0,
+      "params": {
+        "> 300": "> 221",
+        "LIMIT 100": "LIMIT 51"
+      },
+      "rows": 51,
+      "off_ms": 68.843,
+      "off_rewrite": false,
+      "on_ms": 77.745,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 13,
+      "band": 1,
+      "params": {
+        "%special%requests%": "%deposits%packages%"
+      },
+      "rows": 42,
+      "off_ms": 117.079,
+      "off_rewrite": false,
+      "on_ms": 118.068,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 7,
+      "band": 0,
+      "params": {
+        "FRANCE": "EGYPT",
+        "GERMANY": "UNITED KINGDOM",
+        "1995-01-01": "1997-01-01",
+        "1996-12-31": "1997-12-31"
+      },
+      "rows": 2,
+      "off_ms": 38.668,
+      "off_rewrite": false,
+      "on_ms": 11.652,
+      "hit": "7855780468405905937",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 22,
+      "band": 3,
+      "params": {
+        "'13', '31', '23', '29', '30', '18', '17'": "'10', '11', '12', '13', '24', '26', '33'"
+      },
+      "rows": 7,
+      "off_ms": 26.741,
+      "off_rewrite": false,
+      "on_ms": 18.679,
+      "hit": "2150411471121277880",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 9,
+      "band": 3,
+      "params": {
+        "%green%": "%almond%"
+      },
+      "rows": 175,
+      "off_ms": 91.346,
+      "off_rewrite": false,
+      "on_ms": 10.993,
+      "hit": "12578922814560210630",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 1,
+      "band": 0,
+      "params": {
+        "1998-09-02": "1993-06-16"
+      },
+      "rows": 2,
+      "off_ms": 28.153,
+      "off_rewrite": false,
+      "on_ms": 10.368,
+      "hit": "14175424141488711293",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 17,
+      "band": 1,
+      "params": {
+        "Brand#23": "Brand#33",
+        "MED BOX": "LG BOX"
+      },
+      "rows": 1,
+      "off_ms": 40.732,
+      "off_rewrite": false,
+      "on_ms": 9.625,
+      "hit": "10656602106975249185",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 2,
+      "band": 3,
+      "params": {
+        "p_size = 15": "p_size = 25",
+        "%BRASS": "%COPPER",
+        "EUROPE": "EUROPE"
+      },
+      "rows": 100,
+      "off_ms": 14.514,
+      "off_rewrite": true,
+      "on_ms": 14.327,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 12,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1992-02-27",
+        "1995-01-01": "1993-02-09",
+        "'MAIL', 'SHIP'": "'REG AIR', 'SHIP'"
+      },
+      "rows": 2,
+      "off_ms": 29.483,
+      "off_rewrite": false,
+      "on_ms": 10.462,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 5,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1996-03-29",
+        "1995-01-01": "1996-03-31",
+        "ASIA": "AFRICA"
+      },
+      "rows": 5,
+      "off_ms": 32.838,
+      "off_rewrite": false,
+      "on_ms": 11.535,
+      "hit": "15809329316937300768",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 15,
+      "band": 2,
+      "params": {
+        "1996-01-01": "1992-02-04",
+        "1996-04-01": "1992-09-23"
+      },
+      "rows": 1,
+      "off_ms": 21.098,
+      "off_rewrite": false,
+      "on_ms": 33.564,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 14,
+      "band": 1,
+      "params": {
+        "1995-09-01": "1993-07-15",
+        "1995-10-01": "1993-09-21"
+      },
+      "rows": 1,
+      "off_ms": 36.549,
+      "off_rewrite": false,
+      "on_ms": 10.208,
+      "hit": "17284501251757891511",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 11,
+      "band": 3,
+      "params": {
+        "GERMANY": "PERU",
+        "0.0001000000": "0.0000930000"
+      },
+      "rows": 1175,
+      "off_ms": 12.787,
+      "off_rewrite": true,
+      "on_ms": 25.845,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 16,
+      "band": 0,
+      "params": {
+        "Brand#45": "Brand#42",
+        "MEDIUM POLISHED%": "SMALL BURNISHED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "6, 14, 15, 16, 18, 22, 26, 47"
+      },
+      "rows": 18330,
+      "off_ms": 25.477,
+      "off_rewrite": false,
+      "on_ms": 20.389,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 21,
+      "band": 2,
+      "params": {
+        "SAUDI ARABIA": "FRANCE",
+        "LIMIT 100": "LIMIT 137"
+      },
+      "rows": 137,
+      "off_ms": 76.252,
+      "off_rewrite": false,
+      "on_ms": 14.59,
+      "hit": "12839358478499807830",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 4,
+      "band": 2,
+      "params": {
+        "1993-07-01": "1996-02-24",
+        "1993-10-01": "1996-12-17"
+      },
+      "rows": 5,
+      "off_ms": 29.21,
+      "off_rewrite": false,
+      "on_ms": 9.584,
+      "hit": "12432762759729612393",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 6,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1996-10-25",
+        "1995-01-01": "1996-12-01",
+        "0.05": "0.05",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 31"
+      },
+      "rows": 1,
+      "off_ms": 17.873,
+      "off_rewrite": false,
+      "on_ms": 11.341,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 20,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1992-11-11",
+        "1995-01-01": "1993-07-19",
+        "forest%": "ivory%",
+        "CANADA": "MOZAMBIQUE"
+      },
+      "rows": 154,
+      "off_ms": 37.708,
+      "off_rewrite": false,
+      "on_ms": 45.567,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 1,
+      "q": 8,
+      "band": 3,
+      "params": {
+        "AMERICA": "AFRICA",
+        "BRAZIL": "KENYA",
+        "ECONOMY ANODIZED STEEL": "STANDARD POLISHED TIN",
+        "1995-01-01": "1992-01-01",
+        "1996-12-31": "1996-12-31"
+      },
+      "rows": 5,
+      "off_ms": 51.785,
+      "off_rewrite": false,
+      "on_ms": 13.96,
+      "hit": "14712291269706274092",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 1,
+      "band": 1,
+      "params": {
+        "1998-09-02": "1994-04-17"
+      },
+      "rows": 2,
+      "off_ms": 30.314,
+      "off_rewrite": false,
+      "on_ms": 11.877,
+      "hit": "14175424141488711293",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 10,
+      "band": 2,
+      "params": {
+        "1993-10-01": "1995-08-17",
+        "1994-01-01": "1996-02-29"
+      },
+      "rows": 0,
+      "off_ms": 33.589,
+      "off_rewrite": false,
+      "on_ms": 40.336,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 21,
+      "band": 3,
+      "params": {
+        "SAUDI ARABIA": "JORDAN",
+        "LIMIT 100": "LIMIT 90"
+      },
+      "rows": 90,
+      "off_ms": 70.313,
+      "off_rewrite": false,
+      "on_ms": 14.741,
+      "hit": "12839358478499807830",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 2,
+      "band": 0,
+      "params": {
+        "p_size = 15": "p_size = 46",
+        "%BRASS": "%NICKEL",
+        "EUROPE": "AFRICA"
+      },
+      "rows": 100,
+      "off_ms": 12.991,
+      "off_rewrite": true,
+      "on_ms": 14.988,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 11,
+      "band": 0,
+      "params": {
+        "GERMANY": "MOROCCO",
+        "0.0001000000": "0.0000910000"
+      },
+      "rows": 2011,
+      "off_ms": 11.38,
+      "off_rewrite": true,
+      "on_ms": 22.593,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 20,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1992-01-03",
+        "1995-01-01": "1995-10-23",
+        "forest%": "navy%",
+        "CANADA": "BRAZIL"
+      },
+      "rows": 231,
+      "off_ms": 41.404,
+      "off_rewrite": false,
+      "on_ms": 43.326,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 16,
+      "band": 1,
+      "params": {
+        "Brand#45": "Brand#22",
+        "MEDIUM POLISHED%": "ECONOMY ANODIZED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "1, 19, 31, 32, 36, 37, 43, 48"
+      },
+      "rows": 18177,
+      "off_ms": 24.758,
+      "off_rewrite": false,
+      "on_ms": 18.344,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 13,
+      "band": 2,
+      "params": {
+        "%special%requests%": "%unusual%deposits%"
+      },
+      "rows": 41,
+      "off_ms": 123.686,
+      "off_rewrite": false,
+      "on_ms": 20.667,
+      "hit": "17512628654160523631",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 17,
+      "band": 2,
+      "params": {
+        "Brand#23": "Brand#34",
+        "MED BOX": "JUMBO CAN"
+      },
+      "rows": 1,
+      "off_ms": 40.928,
+      "off_rewrite": false,
+      "on_ms": 10.31,
+      "hit": "10656602106975249185",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 12,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1994-02-11",
+        "1995-01-01": "1997-09-23",
+        "'MAIL', 'SHIP'": "'SHIP', 'TRUCK'"
+      },
+      "rows": 2,
+      "off_ms": 33.794,
+      "off_rewrite": false,
+      "on_ms": 10.525,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 14,
+      "band": 2,
+      "params": {
+        "1995-09-01": "1992-09-24",
+        "1995-10-01": "1993-08-18"
+      },
+      "rows": 1,
+      "off_ms": 42.284,
+      "off_rewrite": false,
+      "on_ms": 10.045,
+      "hit": "17284501251757891511",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 9,
+      "band": 0,
+      "params": {
+        "%green%": "%black%"
+      },
+      "rows": 175,
+      "off_ms": 79.169,
+      "off_rewrite": false,
+      "on_ms": 11.298,
+      "hit": "12578922814560210630",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 6,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1995-12-31",
+        "1995-01-01": "1996-10-31",
+        "0.05": "0.07",
+        "0.07": "0.10",
+        "l_quantity < 24": "l_quantity < 49"
+      },
+      "rows": 1,
+      "off_ms": 17.818,
+      "off_rewrite": false,
+      "on_ms": 11.348,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 4,
+      "band": 3,
+      "params": {
+        "1993-07-01": "1992-05-13",
+        "1993-10-01": "1996-02-29"
+      },
+      "rows": 5,
+      "off_ms": 56.548,
+      "off_rewrite": false,
+      "on_ms": 9.883,
+      "hit": "12432762759729612393",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 3,
+      "band": 2,
+      "params": {
+        "BUILDING": "MACHINERY",
+        "1995-03-15": "1996-05-04"
+      },
+      "rows": 10,
+      "off_ms": 37.952,
+      "off_rewrite": false,
+      "on_ms": 15.933,
+      "hit": "13175695498657539990",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 8,
+      "band": 0,
+      "params": {
+        "AMERICA": "EUROPE",
+        "BRAZIL": "RUSSIA",
+        "ECONOMY ANODIZED STEEL": "MEDIUM BRUSHED TIN",
+        "1995-01-01": "1994-01-01",
+        "1996-12-31": "1994-12-31"
+      },
+      "rows": 1,
+      "off_ms": 45.825,
+      "off_rewrite": false,
+      "on_ms": 13.919,
+      "hit": "14712291269706274092",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 15,
+      "band": 3,
+      "params": {
+        "1996-01-01": "1993-09-28",
+        "1996-04-01": "1997-04-24"
+      },
+      "rows": 1,
+      "off_ms": 25.295,
+      "off_rewrite": false,
+      "on_ms": 32.619,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 18,
+      "band": 1,
+      "params": {
+        "> 300": "> 262",
+        "LIMIT 100": "LIMIT 108"
+      },
+      "rows": 108,
+      "off_ms": 58.56,
+      "off_rewrite": false,
+      "on_ms": 66.121,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 7,
+      "band": 1,
+      "params": {
+        "FRANCE": "JAPAN",
+        "GERMANY": "CHINA",
+        "1995-01-01": "1997-01-01",
+        "1996-12-31": "1998-12-31"
+      },
+      "rows": 4,
+      "off_ms": 36.543,
+      "off_rewrite": false,
+      "on_ms": 11.591,
+      "hit": "7855780468405905937",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 5,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1996-08-03",
+        "1995-01-01": "1996-10-23",
+        "ASIA": "AFRICA"
+      },
+      "rows": 5,
+      "off_ms": 33.976,
+      "off_rewrite": false,
+      "on_ms": 10.68,
+      "hit": "15809329316937300768",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 19,
+      "band": 1,
+      "params": {
+        "Brand#12": "Brand#54",
+        "l_quantity >= 1": "l_quantity >= 8",
+        "l_quantity <= 1 + 10": "l_quantity <= 8 + 10",
+        "Brand#23": "Brand#24",
+        "l_quantity >= 10": "l_quantity >= 17",
+        "l_quantity <= 10 + 10": "l_quantity <= 17 + 10",
+        "Brand#34": "Brand#34",
+        "l_quantity >= 20": "l_quantity >= 26",
+        "l_quantity <= 20 + 10": "l_quantity <= 26 + 10"
+      },
+      "rows": 1,
+      "off_ms": 37.797,
+      "off_rewrite": false,
+      "on_ms": 10.155,
+      "hit": "1067246685619725572",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 2,
+      "q": 22,
+      "band": 0,
+      "params": {
+        "'13', '31', '23', '29', '30', '18', '17'": "'17', '18', '19', '25', '26', '32', '33'"
+      },
+      "rows": 7,
+      "off_ms": 26.678,
+      "off_rewrite": false,
+      "on_ms": 17.942,
+      "hit": "2150411471121277880",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 14,
+      "band": 3,
+      "params": {
+        "1995-09-01": "1996-05-30",
+        "1995-10-01": "1997-12-17"
+      },
+      "rows": 1,
+      "off_ms": 45.408,
+      "off_rewrite": false,
+      "on_ms": 9.388,
+      "hit": "17284501251757891511",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 16,
+      "band": 2,
+      "params": {
+        "Brand#45": "Brand#32",
+        "MEDIUM POLISHED%": "SMALL BURNISHED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "16, 19, 24, 34, 35, 38, 49, 50"
+      },
+      "rows": 18345,
+      "off_ms": 25.127,
+      "off_rewrite": false,
+      "on_ms": 17.542,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 15,
+      "band": 0,
+      "params": {
+        "1996-01-01": "1995-03-08",
+        "1996-04-01": "1995-03-09"
+      },
+      "rows": 1,
+      "off_ms": 18.044,
+      "off_rewrite": false,
+      "on_ms": 25.784,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 5,
+      "band": 2,
+      "params": {
+        "1994-01-01": "1993-12-12",
+        "1995-01-01": "1994-09-05",
+        "ASIA": "AFRICA"
+      },
+      "rows": 5,
+      "off_ms": 35.966,
+      "off_rewrite": false,
+      "on_ms": 11.611,
+      "hit": "15809329316937300768",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 12,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1993-05-26",
+        "1995-01-01": "1993-06-02",
+        "'MAIL', 'SHIP'": "'RAIL', 'TRUCK'"
+      },
+      "rows": 2,
+      "off_ms": 20.796,
+      "off_rewrite": false,
+      "on_ms": 10.178,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 3,
+      "band": 3,
+      "params": {
+        "BUILDING": "MACHINERY",
+        "1995-03-15": "1997-07-02"
+      },
+      "rows": 10,
+      "off_ms": 37.787,
+      "off_rewrite": false,
+      "on_ms": 15.937,
+      "hit": "13175695498657539990",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 4,
+      "band": 0,
+      "params": {
+        "1993-07-01": "1998-05-01",
+        "1993-10-01": "1998-05-06"
+      },
+      "rows": 5,
+      "off_ms": 18.65,
+      "off_rewrite": false,
+      "on_ms": 9.672,
+      "hit": "12432762759729612393",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 6,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1994-12-26",
+        "1995-01-01": "1997-10-16",
+        "0.05": "0.04",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 13"
+      },
+      "rows": 1,
+      "off_ms": 18.455,
+      "off_rewrite": false,
+      "on_ms": 13.472,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 1,
+      "band": 2,
+      "params": {
+        "1998-09-02": "1995-06-05"
+      },
+      "rows": 3,
+      "off_ms": 34.703,
+      "off_rewrite": false,
+      "on_ms": 11.162,
+      "hit": "14175424141488711293",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 21,
+      "band": 0,
+      "params": {
+        "SAUDI ARABIA": "IRAQ",
+        "LIMIT 100": "LIMIT 64"
+      },
+      "rows": 64,
+      "off_ms": 72.673,
+      "off_rewrite": false,
+      "on_ms": 13.678,
+      "hit": "12839358478499807830",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 7,
+      "band": 2,
+      "params": {
+        "FRANCE": "FRANCE",
+        "GERMANY": "ARGENTINA",
+        "1995-01-01": "1992-01-01",
+        "1996-12-31": "1994-12-31"
+      },
+      "rows": 6,
+      "off_ms": 40.656,
+      "off_rewrite": false,
+      "on_ms": 10.832,
+      "hit": "7855780468405905937",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 22,
+      "band": 1,
+      "params": {
+        "'13', '31', '23', '29', '30', '18', '17'": "'12', '14', '17', '18', '20', '21', '33'"
+      },
+      "rows": 7,
+      "off_ms": 27.846,
+      "off_rewrite": false,
+      "on_ms": 18.227,
+      "hit": "2150411471121277880",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 17,
+      "band": 3,
+      "params": {
+        "Brand#23": "Brand#42",
+        "MED BOX": "SM BOX"
+      },
+      "rows": 1,
+      "off_ms": 41.061,
+      "off_rewrite": false,
+      "on_ms": 9.617,
+      "hit": "10656602106975249185",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 8,
+      "band": 1,
+      "params": {
+        "AMERICA": "EUROPE",
+        "BRAZIL": "ROMANIA",
+        "ECONOMY ANODIZED STEEL": "STANDARD PLATED TIN",
+        "1995-01-01": "1993-01-01",
+        "1996-12-31": "1994-12-31"
+      },
+      "rows": 2,
+      "off_ms": 47.645,
+      "off_rewrite": false,
+      "on_ms": 12.737,
+      "hit": "14712291269706274092",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 13,
+      "band": 3,
+      "params": {
+        "%special%requests%": "%requests%deposits%"
+      },
+      "rows": 42,
+      "off_ms": 120.032,
+      "off_rewrite": false,
+      "on_ms": 126.449,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 20,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1994-09-21",
+        "1995-01-01": "1994-09-28",
+        "forest%": "salmon%",
+        "CANADA": "CANADA"
+      },
+      "rows": 9,
+      "off_ms": 33.836,
+      "off_rewrite": false,
+      "on_ms": 35.0,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 11,
+      "band": 1,
+      "params": {
+        "GERMANY": "EGYPT",
+        "0.0001000000": "0.0001100000"
+      },
+      "rows": 319,
+      "off_ms": 10.608,
+      "off_rewrite": true,
+      "on_ms": 21.417,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 9,
+      "band": 1,
+      "params": {
+        "%green%": "%mint%"
+      },
+      "rows": 175,
+      "off_ms": 82.104,
+      "off_rewrite": false,
+      "on_ms": 12.281,
+      "hit": "12578922814560210630",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 10,
+      "band": 3,
+      "params": {
+        "1993-10-01": "1995-05-13",
+        "1994-01-01": "1997-04-04"
+      },
+      "rows": 20,
+      "off_ms": 48.764,
+      "off_rewrite": false,
+      "on_ms": 59.129,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 19,
+      "band": 2,
+      "params": {
+        "Brand#12": "Brand#12",
+        "l_quantity >= 1": "l_quantity >= 4",
+        "l_quantity <= 1 + 10": "l_quantity <= 4 + 10",
+        "Brand#23": "Brand#22",
+        "l_quantity >= 10": "l_quantity >= 14",
+        "l_quantity <= 10 + 10": "l_quantity <= 14 + 10",
+        "Brand#34": "Brand#34",
+        "l_quantity >= 20": "l_quantity >= 25",
+        "l_quantity <= 20 + 10": "l_quantity <= 25 + 10"
+      },
+      "rows": 1,
+      "off_ms": 39.011,
+      "off_rewrite": false,
+      "on_ms": 11.271,
+      "hit": "1067246685619725572",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 2,
+      "band": 1,
+      "params": {
+        "p_size = 15": "p_size = 46",
+        "%BRASS": "%STEEL",
+        "EUROPE": "EUROPE"
+      },
+      "rows": 100,
+      "off_ms": 13.003,
+      "off_rewrite": true,
+      "on_ms": 14.727,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 3,
+      "q": 18,
+      "band": 2,
+      "params": {
+        "> 300": "> 295",
+        "LIMIT 100": "LIMIT 90"
+      },
+      "rows": 90,
+      "off_ms": 54.713,
+      "off_rewrite": false,
+      "on_ms": 64.703,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 22,
+      "band": 2,
+      "params": {
+        "'13', '31', '23', '29', '30', '18', '17'": "'14', '15', '19', '20', '24', '25', '30'"
+      },
+      "rows": 7,
+      "off_ms": 26.351,
+      "off_rewrite": false,
+      "on_ms": 19.044,
+      "hit": "2150411471121277880",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 17,
+      "band": 0,
+      "params": {
+        "Brand#23": "Brand#22",
+        "MED BOX": "WRAP DRUM"
+      },
+      "rows": 1,
+      "off_ms": 39.469,
+      "off_rewrite": false,
+      "on_ms": 9.805,
+      "hit": "10656602106975249185",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 13,
+      "band": 0,
+      "params": {
+        "%special%requests%": "%deposits%unusual%"
+      },
+      "rows": 42,
+      "off_ms": 105.944,
+      "off_rewrite": false,
+      "on_ms": 111.281,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 6,
+      "band": 0,
+      "params": {
+        "1994-01-01": "1997-09-20",
+        "1995-01-01": "1997-09-22",
+        "0.05": "0.08",
+        "0.07": "0.09",
+        "l_quantity < 24": "l_quantity < 11"
+      },
+      "rows": 1,
+      "off_ms": 15.834,
+      "off_rewrite": false,
+      "on_ms": 11.269,
+      "hit": "15711632648133314625",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 9,
+      "band": 2,
+      "params": {
+        "%green%": "%brown%"
+      },
+      "rows": 175,
+      "off_ms": 78.422,
+      "off_rewrite": false,
+      "on_ms": 11.829,
+      "hit": "12578922814560210630",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 19,
+      "band": 3,
+      "params": {
+        "Brand#12": "Brand#52",
+        "l_quantity >= 1": "l_quantity >= 5",
+        "l_quantity <= 1 + 10": "l_quantity <= 5 + 10",
+        "Brand#23": "Brand#12",
+        "l_quantity >= 10": "l_quantity >= 18",
+        "l_quantity <= 10 + 10": "l_quantity <= 18 + 10",
+        "Brand#34": "Brand#32",
+        "l_quantity >= 20": "l_quantity >= 21",
+        "l_quantity <= 20 + 10": "l_quantity <= 21 + 10"
+      },
+      "rows": 1,
+      "off_ms": 38.58,
+      "off_rewrite": false,
+      "on_ms": 11.193,
+      "hit": "1067246685619725572",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 21,
+      "band": 1,
+      "params": {
+        "SAUDI ARABIA": "JORDAN",
+        "LIMIT 100": "LIMIT 70"
+      },
+      "rows": 70,
+      "off_ms": 74.149,
+      "off_rewrite": false,
+      "on_ms": 13.787,
+      "hit": "12839358478499807830",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 1,
+      "band": 3,
+      "params": {
+        "1998-09-02": "1996-11-18"
+      },
+      "rows": 4,
+      "off_ms": 40.747,
+      "off_rewrite": false,
+      "on_ms": 10.656,
+      "hit": "14175424141488711293",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 14,
+      "band": 0,
+      "params": {
+        "1995-09-01": "1996-10-07",
+        "1995-10-01": "1996-10-09"
+      },
+      "rows": 1,
+      "off_ms": 32.106,
+      "off_rewrite": false,
+      "on_ms": 9.593,
+      "hit": "17284501251757891511",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 2,
+      "band": 2,
+      "params": {
+        "p_size = 15": "p_size = 24",
+        "%BRASS": "%BRASS",
+        "EUROPE": "AMERICA"
+      },
+      "rows": 100,
+      "off_ms": 13.513,
+      "off_rewrite": true,
+      "on_ms": 13.781,
+      "hit": "13678629168439718250",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 12,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1993-09-18",
+        "1995-01-01": "1993-12-12",
+        "'MAIL', 'SHIP'": "'MAIL', 'REG AIR'"
+      },
+      "rows": 2,
+      "off_ms": 24.002,
+      "off_rewrite": false,
+      "on_ms": 9.55,
+      "hit": "4024007776742887340",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 11,
+      "band": 2,
+      "params": {
+        "GERMANY": "JORDAN",
+        "0.0001000000": "0.0001180000"
+      },
+      "rows": 505,
+      "off_ms": 10.996,
+      "off_rewrite": true,
+      "on_ms": 19.464,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 3,
+      "band": 0,
+      "params": {
+        "BUILDING": "FURNITURE",
+        "1995-03-15": "1992-04-26"
+      },
+      "rows": 10,
+      "off_ms": 32.529,
+      "off_rewrite": false,
+      "on_ms": 15.803,
+      "hit": "13175695498657539990",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 4,
+      "band": 1,
+      "params": {
+        "1993-07-01": "1993-02-27",
+        "1993-10-01": "1993-05-28"
+      },
+      "rows": 5,
+      "off_ms": 22.614,
+      "off_rewrite": false,
+      "on_ms": 9.456,
+      "hit": "12432762759729612393",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 15,
+      "band": 1,
+      "params": {
+        "1996-01-01": "1997-10-03",
+        "1996-04-01": "1997-12-17"
+      },
+      "rows": 1,
+      "off_ms": 20.569,
+      "off_rewrite": false,
+      "on_ms": 26.026,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 16,
+      "band": 3,
+      "params": {
+        "Brand#45": "Brand#12",
+        "MEDIUM POLISHED%": "ECONOMY PLATED%",
+        "49, 14, 23, 45, 19, 3, 36, 9": "2, 6, 8, 14, 18, 29, 38, 40"
+      },
+      "rows": 18261,
+      "off_ms": 24.69,
+      "off_rewrite": false,
+      "on_ms": 17.631,
+      "hit": "7092934162600543906",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 10,
+      "band": 0,
+      "params": {
+        "1993-10-01": "1996-03-08",
+        "1994-01-01": "1996-03-14"
+      },
+      "rows": 0,
+      "off_ms": 29.257,
+      "off_rewrite": false,
+      "on_ms": 36.892,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 5,
+      "band": 3,
+      "params": {
+        "1994-01-01": "1994-05-30",
+        "1995-01-01": "1995-11-27",
+        "ASIA": "MIDDLE EAST"
+      },
+      "rows": 5,
+      "off_ms": 38.717,
+      "off_rewrite": false,
+      "on_ms": 11.104,
+      "hit": "15809329316937300768",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 20,
+      "band": 1,
+      "params": {
+        "1994-01-01": "1992-02-14",
+        "1995-01-01": "1992-03-15",
+        "forest%": "white%",
+        "CANADA": "MOZAMBIQUE"
+      },
+      "rows": 15,
+      "off_ms": 33.812,
+      "off_rewrite": false,
+      "on_ms": 33.638,
+      "hit": null,
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 7,
+      "band": 3,
+      "params": {
+        "FRANCE": "MOZAMBIQUE",
+        "GERMANY": "IRAN",
+        "1995-01-01": "1992-01-01",
+        "1996-12-31": "1996-12-31"
+      },
+      "rows": 10,
+      "off_ms": 41.817,
+      "off_rewrite": false,
+      "on_ms": 11.655,
+      "hit": "7855780468405905937",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 18,
+      "band": 3,
+      "params": {
+        "> 300": "> 319",
+        "LIMIT 100": "LIMIT 124"
+      },
+      "rows": 6,
+      "off_ms": 55.814,
+      "off_rewrite": false,
+      "on_ms": 11.832,
+      "hit": "4447761914364978830",
+      "on_rewrite": false
+    },
+    {
+      "epoch": 4,
+      "q": 8,
+      "band": 2,
+      "params": {
+        "AMERICA": "AFRICA",
+        "BRAZIL": "ETHIOPIA",
+        "ECONOMY ANODIZED STEEL": "MEDIUM POLISHED BRASS",
+        "1995-01-01": "1996-01-01",
+        "1996-12-31": "1998-12-31"
+      },
+      "rows": 3,
+      "off_ms": 48.446,
+      "off_rewrite": false,
+      "on_ms": 13.861,
+      "hit": "14712291269706274092",
+      "on_rewrite": false
+    }
+  ],
+  "scale": 1,
+  "tags": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22
+  ],
+  "off_http_bytes": 241831886,
+  "setup_ms": 8137.692,
+  "bytes": 20198967,
+  "states": [
+    {
+      "id": "18425238082901873756",
+      "bytes": 3585386,
+      "reused": false,
+      "consumers": [
+        10
+      ],
+      "build_ms": 728.72
+    },
+    {
+      "id": "6725152493779813226",
+      "bytes": 4798543,
+      "reused": false,
+      "consumers": [
+        15
+      ],
+      "build_ms": 164.998
+    },
+    {
+      "id": "13678629168439718250",
+      "bytes": 1645562,
+      "reused": false,
+      "consumers": [
+        2
+      ],
+      "build_ms": 199.83
+    },
+    {
+      "id": "13175695498657539990",
+      "bytes": 1973919,
+      "reused": false,
+      "consumers": [
+        3
+      ],
+      "build_ms": 2842.078
+    },
+    {
+      "id": "12839358478499807830",
+      "bytes": 31290,
+      "reused": false,
+      "consumers": [
+        21
+      ],
+      "build_ms": 111.078
+    },
+    {
+      "id": "12432762759729612393",
+      "bytes": 43533,
+      "reused": false,
+      "consumers": [
+        4
+      ],
+      "build_ms": 78.766
+    },
+    {
+      "id": "4024007776742887340",
+      "bytes": 66722,
+      "reused": false,
+      "consumers": [
+        12
+      ],
+      "build_ms": 61.768
+    },
+    {
+      "id": "14712291269706274092",
+      "bytes": 987333,
+      "reused": false,
+      "consumers": [
+        8
+      ],
+      "build_ms": 385.093
+    },
+    {
+      "id": "7855780468405905937",
+      "bytes": 33235,
+      "reused": false,
+      "consumers": [
+        7
+      ],
+      "build_ms": 141.213
+    },
+    {
+      "id": "15809329316937300768",
+      "bytes": 427495,
+      "reused": false,
+      "consumers": [
+        5
+      ],
+      "build_ms": 1072.822
+    },
+    {
+      "id": "7092934162600543906",
+      "bytes": 92925,
+      "reused": false,
+      "consumers": [
+        16
+      ],
+      "build_ms": 97.662
+    },
+    {
+      "id": "12578922814560210630",
+      "bytes": 89186,
+      "reused": false,
+      "consumers": [
+        9
+      ],
+      "build_ms": 1032.021
+    },
+    {
+      "id": "4875989492395883659",
+      "bytes": 52186,
+      "reused": false,
+      "consumers": [
+        11
+      ],
+      "build_ms": 52.206
+    },
+    {
+      "id": "14175424141488711293",
+      "bytes": 125148,
+      "reused": false,
+      "consumers": [
+        1
+      ],
+      "build_ms": 67.736
+    },
+    {
+      "id": "15711632648133314625",
+      "bytes": 5664368,
+      "reused": false,
+      "consumers": [
+        6
+      ],
+      "build_ms": 159.737
+    },
+    {
+      "id": "17284501251757891511",
+      "bytes": 33299,
+      "reused": false,
+      "consumers": [
+        14
+      ],
+      "build_ms": 86.367
+    },
+    {
+      "id": "4447761914364978830",
+      "bytes": 3988,
+      "reused": false,
+      "consumers": [
+        18
+      ],
+      "build_ms": 52.892
+    },
+    {
+      "id": "10656602106975249185",
+      "bytes": 6764,
+      "reused": false,
+      "consumers": [
+        17
+      ],
+      "build_ms": 122.723
+    },
+    {
+      "id": "1067246685619725572",
+      "bytes": 10064,
+      "reused": false,
+      "consumers": [
+        19
+      ],
+      "build_ms": 45.186
+    },
+    {
+      "id": "17512628654160523631",
+      "bytes": 418309,
+      "reused": false,
+      "consumers": [
+        13
+      ],
+      "build_ms": 396.552
+    },
+    {
+      "id": "2150411471121277880",
+      "bytes": 109712,
+      "reused": false,
+      "consumers": [
+        22
+      ],
+      "build_ms": 29.04
+    }
+  ],
+  "rejected": [],
+  "build_sql": [
+    "SELECT filename, date_trunc('month', o_orderdate) AS bucket_month, o_custkey, sum(l_extendedprice * (1 - l_discount)) AS partial_revenue FROM units_orders JOIN lineitem ON l_orderkey = o_orderkey WHERE l_returnflag = 'R' GROUP BY 1, 2, 3 ORDER BY 2, 3",
+    "SELECT date_trunc('month', l_shipdate) AS bucket_month, l_suppkey AS supplier_no, sum(l_extendedprice * (1 - l_discount)) AS subtotal FROM units_lineitem GROUP BY 1,2 ORDER BY 1,2",
+    "WITH dims AS MATERIALIZED (SELECT row_number() OVER () AS sid, s_suppkey,s_acctbal,s_name,n_name,r_name,s_address,s_phone,s_comment FROM supplier JOIN nation ON s_nationkey=n_nationkey JOIN region ON n_regionkey=r_regionkey), minima AS (SELECT ps_partkey,sid FROM units_partsupp JOIN dims ON ps_suppkey=s_suppkey QUALIFY ps_supplycost=min(ps_supplycost) OVER (PARTITION BY ps_partkey,r_name)), tagged AS (SELECT p_partkey,p_size,p_mfgr,CASE WHEN ends_with(p_type,'TIN') THEN 'TIN' WHEN ends_with(p_type,'NICKEL') THEN 'NICKEL' WHEN ends_with(p_type,'BRASS') THEN 'BRASS' WHEN ends_with(p_type,'STEEL') THEN 'STEEL' WHEN ends_with(p_type,'COPPER') THEN 'COPPER' END AS material FROM part), best AS (SELECT p_partkey,p_size,p_mfgr,material,sid FROM minima JOIN tagged ON ps_partkey=p_partkey JOIN dims USING (sid) WHERE material IS NOT NULL QUALIFY rank() OVER (PARTITION BY p_size,material,r_name ORDER BY s_acctbal DESC, n_name, s_name, p_partkey) <= 100) SELECT p_size,material,r_name,s_acctbal, s_name, n_name, p_partkey, p_mfgr, s_address, s_phone, s_comment FROM best JOIN dims USING (sid) ORDER BY p_size,material,r_name",
+    "WITH daily AS (SELECT c_mktsegment,l_orderkey,o_orderdate,o_shippriority,l_shipdate,sum(l_extendedprice*(1-l_discount)) AS amount FROM customer JOIN orders ON c_custkey=o_custkey JOIN units_lineitem ON o_orderkey=l_orderkey WHERE o_orderdate<DATE '1999-01-01' AND l_shipdate>DATE '1992-01-01' AND l_shipdate>o_orderdate GROUP BY ALL), steps AS (SELECT *, coalesce(lag(l_shipdate) OVER w,greatest(o_orderdate,DATE '1991-12-31')+1) AS lo, sum(amount) OVER (w ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS revenue FROM daily WINDOW w AS (PARTITION BY c_mktsegment,l_orderkey,o_orderdate,o_shippriority ORDER BY l_shipdate)), spans AS (SELECT *,lo-DATE '1992-01-01' AS a, least(l_shipdate,DATE '1999-01-01')-DATE '1992-01-01' AS b FROM steps WHERE lo<DATE '1999-01-01'), bounds AS (SELECT *, (a+width-1)//width AS first_block, b//width-1 AS last_block FROM spans JOIN (SELECT 1<<i::INT AS width FROM range(12) t(i)) ON width<=b-a), blocks AS (SELECT *, unnest([IF(first_block%2=1,first_block,NULL), IF(last_block%2=0,last_block,NULL)]) AS bucket FROM bounds WHERE first_block<=last_block) SELECT c_mktsegment,width,bucket,l_orderkey,revenue,o_orderdate,o_shippriority FROM blocks WHERE bucket IS NOT NULL QUALIFY rank() OVER (PARTITION BY c_mktsegment,width,bucket ORDER BY revenue DESC,o_orderdate)<=10 ORDER BY c_mktsegment,width,bucket",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_suppkey FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet'))), os AS (SELECT o_orderkey, o_orderstatus FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet'))), per_order AS (SELECT l_orderkey,min(l_suppkey) AS a,max(l_suppkey) AS b,min(l_suppkey) FILTER (WHERE l_commitdate<l_receiptdate) AS u,max(l_suppkey) FILTER (WHERE l_commitdate<l_receiptdate) AS v,count(l_suppkey) FILTER (WHERE l_commitdate<l_receiptdate) AS waits FROM ls GROUP BY l_orderkey HAVING bool_or(l_commitdate<l_receiptdate)) SELECT 21 AS kind,NULL::DATE AS d,NULL::VARCHAR AS dim,u AS sk,sum(waits)::BIGINT AS n,0::BIGINT AS m FROM os JOIN per_order ON l_orderkey=o_orderkey WHERE o_orderstatus='F' AND a<b AND u=v GROUP BY u)",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet'))), os AS (SELECT o_orderkey, o_orderpriority, o_orderdate FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet'))), per_order AS (SELECT l_orderkey FROM ls GROUP BY l_orderkey HAVING bool_or(l_commitdate<l_receiptdate)) SELECT 4 AS kind,o_orderdate AS d,o_orderpriority AS dim,NULL::BIGINT AS sk,count(*) AS n,0::BIGINT AS m FROM os JOIN per_order ON l_orderkey=o_orderkey GROUP BY 2,3)",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH ls AS (SELECT l_orderkey, l_commitdate, l_receiptdate, l_shipmode, l_shipdate FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet'))), os AS (SELECT o_orderkey, o_orderpriority FROM (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet'))) SELECT 12 AS kind,l_receiptdate AS d,l_shipmode AS dim,NULL::BIGINT AS sk,count(*) FILTER (WHERE o_orderpriority IN ('1-URGENT','2-HIGH')) AS n,count(*) FILTER (WHERE o_orderpriority NOT IN ('1-URGENT','2-HIGH')) AS m FROM ls JOIN os ON l_orderkey=o_orderkey WHERE l_shipdate<l_commitdate AND l_commitdate<l_receiptdate GROUP BY 2,3)",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH sales AS (SELECT o_orderdate,l_shipdate,l_partkey,c_nationkey,s_nationkey,l_extendedprice*(1-l_discount) AS revenue FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet')) JOIN (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet')) ON l_orderkey=o_orderkey JOIN customer ON c_custkey=o_custkey JOIN supplier ON s_suppkey=l_suppkey) SELECT 'market' AS grain,* FROM (SELECT year(o_orderdate) AS o_year,r_name,p_type,b.n_name AS nation,sum(revenue) AS volume FROM sales JOIN part ON l_partkey=p_partkey JOIN nation a ON c_nationkey=a.n_nationkey JOIN region ON a.n_regionkey=r_regionkey JOIN nation b ON s_nationkey=b.n_nationkey GROUP BY 1,2,3,4))",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH sales AS (SELECT o_orderdate,l_shipdate,l_partkey,c_nationkey,s_nationkey,l_extendedprice*(1-l_discount) AS revenue FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet')) JOIN (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet')) ON l_orderkey=o_orderkey JOIN customer ON c_custkey=o_custkey JOIN supplier ON s_suppkey=l_suppkey) SELECT 'direction' AS grain,* FROM (SELECT a.n_name AS supp_nation,b.n_name AS cust_nation,year(l_shipdate) AS l_year,sum(revenue) AS m0 FROM sales JOIN nation a ON s_nationkey=a.n_nationkey JOIN nation b ON c_nationkey=b.n_nationkey GROUP BY 1,2,3))",
+    "SELECT 'http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet' AS filename,* FROM (WITH sales AS (SELECT o_orderdate,l_shipdate,l_partkey,c_nationkey,s_nationkey,l_extendedprice*(1-l_discount) AS revenue FROM (FROM units_lineitem WHERE filename IN ('http://127.0.0.1:61378/efe884a648634348b3b9f2fc7781ac77.parquet')) JOIN (FROM units_orders WHERE filename IN ('http://127.0.0.1:61378/0682afd16ddb4bef99bab3385ae5b6ad.parquet')) ON l_orderkey=o_orderkey JOIN customer ON c_custkey=o_custkey JOIN supplier ON s_suppkey=l_suppkey) SELECT 'domestic' AS grain,* FROM (SELECT o_orderdate,r_name,n_name,sum(revenue) AS m0 FROM sales JOIN nation ON s_nationkey=n_nationkey JOIN region ON n_regionkey=r_regionkey WHERE c_nationkey=s_nationkey GROUP BY 1,2,3))",
+    "SELECT p_brand, p_type, p_size, count(DISTINCT ps_suppkey) AS supplier_cnt FROM units_partsupp JOIN part ON (p_partkey = ps_partkey) WHERE (NOT (ps_suppkey = ANY(SELECT s_suppkey FROM supplier WHERE (s_comment ~~ '%Customer%Complaints%')))) GROUP BY p_brand, p_type, p_size ORDER BY p_size, p_brand, p_type",
+    "WITH words AS MATERIALIZED (SELECT occurrence,p_partkey,unnest(list_distinct(string_split(p_name,' '))) AS token FROM (SELECT row_number() OVER () AS occurrence,p_partkey,p_name FROM part)), tokens AS MATERIALIZED (SELECT DISTINCT token FROM words WHERE token<>''), vocabulary AS (SELECT token AS needle FROM tokens ORDER BY token LIMIT 128), mapping AS (SELECT token,needle FROM tokens JOIN vocabulary ON contains(token,needle)), matches AS (SELECT DISTINCT occurrence,p_partkey,needle FROM words JOIN mapping USING(token)) SELECT filename,needle,n_name AS nation,date_part('YEAR',o_orderdate) AS o_year,sum(l_extendedprice*(1-l_discount)-ps_supplycost*l_quantity) AS sum_profit FROM units_lineitem JOIN matches ON p_partkey=l_partkey JOIN partsupp ON ps_partkey=l_partkey AND ps_suppkey=l_suppkey JOIN supplier ON s_suppkey=l_suppkey JOIN nation ON s_nationkey=n_nationkey JOIN orders ON o_orderkey=l_orderkey GROUP BY 1,2,3,4 ORDER BY 2,3,4 DESC",
+    "WITH inventory AS (SELECT n_name,ps_partkey,sum(ps_supplycost*ps_availqty) AS amount FROM units_partsupp JOIN supplier ON ps_suppkey=s_suppkey JOIN nation ON s_nationkey=n_nationkey GROUP BY n_name,ps_partkey), tops AS (SELECT n_name,sum(amount) AS subtotal,unnest(max_by(struct_pack(pk:=ps_partkey,v:=amount),amount,257)) AS item FROM inventory GROUP BY n_name) SELECT n_name,item.pk AS ps_partkey,item.v AS amount,subtotal,row_number() OVER (PARTITION BY n_name ORDER BY item.v DESC NULLS LAST,item.pk) AS inventory_pos FROM tops ORDER BY n_name,inventory_pos",
+    "SELECT filename, l_shipdate, l_returnflag, l_linestatus, sum(l_quantity) AS m0, sum(l_extendedprice) AS m1, sum((l_extendedprice * (1 - l_discount))) AS m2, sum(((l_extendedprice * (1 - l_discount)) * (1 + l_tax))) AS m3, count(l_quantity) AS m4, count(l_extendedprice) AS m5, sum(l_discount) AS m6, count(l_discount) AS m7, count(*) AS m8 FROM units_lineitem GROUP BY filename, l_shipdate, l_returnflag, l_linestatus",
+    "SELECT l_quantity, l_discount, l_shipdate, sum((l_extendedprice * l_discount)) AS m0 FROM units_lineitem GROUP BY l_quantity, l_discount, l_shipdate ORDER BY l_shipdate, l_discount, l_quantity",
+    "SELECT filename, l_shipdate, sum(CASE  WHEN ((p_type ~~ 'PROMO%')) THEN ((l_extendedprice * (1 - l_discount))) ELSE 0 END) AS m0, sum((l_extendedprice * (1 - l_discount))) AS m1 FROM units_lineitem , part WHERE (l_partkey = p_partkey) GROUP BY filename, l_shipdate",
+    "WITH quantities AS (SELECT l_orderkey, sum(l_quantity) AS qty FROM lineitem GROUP BY l_orderkey HAVING sum(l_quantity) > 300), joined AS (SELECT filename, c_name, c_custkey, o_orderkey, o_orderdate, o_totalprice, qty, sum(qty) AS total_qty FROM quantities JOIN units_orders ON o_orderkey = l_orderkey JOIN customer ON c_custkey = o_custkey GROUP BY filename, c_name, c_custkey, o_orderkey, o_orderdate, o_totalprice, qty), bucketed AS (SELECT *, CASE WHEN qty <= 304 THEN 300 WHEN qty <= 308 THEN 304 WHEN qty <= 312 THEN 308 WHEN qty <= 316 THEN 312 WHEN qty <= 320 THEN 316 WHEN qty <= 324 THEN 320 WHEN qty <= 328 THEN 324 WHEN qty <= 332 THEN 328 WHEN qty <= 336 THEN 332 WHEN qty <= 340 THEN 336 ELSE 340 END AS lo FROM joined) SELECT *, dense_rank() OVER (PARTITION BY filename, lo ORDER BY o_totalprice DESC, o_orderdate) AS by_price, dense_rank() OVER (PARTITION BY filename, lo ORDER BY o_orderdate DESC, o_totalprice DESC) AS by_date FROM bucketed ORDER BY lo, by_price",
+    "WITH qualifying AS MATERIALIZED (SELECT l_partkey, sum(l_extendedprice) AS price FROM units_lineitem JOIN (SELECT l_partkey AS pk, 0.2 * avg(l_quantity) AS cutoff FROM lineitem GROUP BY l_partkey) limits ON pk = l_partkey AND l_quantity < cutoff GROUP BY l_partkey) SELECT p_brand, p_container, sum(price) AS m0 FROM qualifying JOIN part ON p_partkey = l_partkey GROUP BY p_brand, p_container",
+    "SELECT filename, p_brand, window_bits, sum((l_extendedprice * (1 - l_discount))) AS m0 FROM (SELECT filename, p_brand, l_extendedprice, l_discount, (CASE WHEN (p_container IN ('SM CASE', 'SM BOX', 'SM PACK', 'SM PKG')) AND (p_size BETWEEN 1 AND 5) THEN (CASE WHEN (l_quantity >= 1) AND (l_quantity <= (1 + 10)) THEN 1::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 2) AND (l_quantity <= (2 + 10)) THEN 2::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 3) AND (l_quantity <= (3 + 10)) THEN 4::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 4) AND (l_quantity <= (4 + 10)) THEN 8::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 5) AND (l_quantity <= (5 + 10)) THEN 16::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 6) AND (l_quantity <= (6 + 10)) THEN 32::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 7) AND (l_quantity <= (7 + 10)) THEN 64::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 8) AND (l_quantity <= (8 + 10)) THEN 128::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 9) AND (l_quantity <= (9 + 10)) THEN 256::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 10) AND (l_quantity <= (10 + 10)) THEN 512::BIGINT ELSE 0 END) WHEN (p_container IN ('MED BAG', 'MED BOX', 'MED PKG', 'MED PACK')) AND (p_size BETWEEN 1 AND 10) THEN (CASE WHEN (l_quantity >= 10) AND (l_quantity <= (10 + 10)) THEN 1024::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 11) AND (l_quantity <= (11 + 10)) THEN 2048::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 12) AND (l_quantity <= (12 + 10)) THEN 4096::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 13) AND (l_quantity <= (13 + 10)) THEN 8192::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 14) AND (l_quantity <= (14 + 10)) THEN 16384::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 15) AND (l_quantity <= (15 + 10)) THEN 32768::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 16) AND (l_quantity <= (16 + 10)) THEN 65536::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 17) AND (l_quantity <= (17 + 10)) THEN 131072::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 18) AND (l_quantity <= (18 + 10)) THEN 262144::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 19) AND (l_quantity <= (19 + 10)) THEN 524288::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 20) AND (l_quantity <= (20 + 10)) THEN 1048576::BIGINT ELSE 0 END) WHEN (p_container IN ('LG CASE', 'LG BOX', 'LG PACK', 'LG PKG')) AND (p_size BETWEEN 1 AND 15) THEN (CASE WHEN (l_quantity >= 20) AND (l_quantity <= (20 + 10)) THEN 2097152::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 21) AND (l_quantity <= (21 + 10)) THEN 4194304::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 22) AND (l_quantity <= (22 + 10)) THEN 8388608::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 23) AND (l_quantity <= (23 + 10)) THEN 16777216::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 24) AND (l_quantity <= (24 + 10)) THEN 33554432::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 25) AND (l_quantity <= (25 + 10)) THEN 67108864::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 26) AND (l_quantity <= (26 + 10)) THEN 134217728::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 27) AND (l_quantity <= (27 + 10)) THEN 268435456::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 28) AND (l_quantity <= (28 + 10)) THEN 536870912::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 29) AND (l_quantity <= (29 + 10)) THEN 1073741824::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 30) AND (l_quantity <= (30 + 10)) THEN 2147483648::BIGINT ELSE 0 END) ELSE 0 END)::UINTEGER AS window_bits FROM units_lineitem JOIN part ON l_partkey = p_partkey WHERE (l_shipmode IN ('AIR', 'AIR REG')) AND (l_shipinstruct = 'DELIVER IN PERSON') AND p_brand IS NOT NULL AND (((p_container IN ('SM CASE', 'SM BOX', 'SM PACK', 'SM PKG')) AND (p_size BETWEEN 1 AND 5)) OR ((p_container IN ('MED BAG', 'MED BOX', 'MED PKG', 'MED PACK')) AND (p_size BETWEEN 1 AND 10)) OR ((p_container IN ('LG CASE', 'LG BOX', 'LG PACK', 'LG PKG')) AND (p_size BETWEEN 1 AND 15)))) AS eligible WHERE window_bits <> 0 GROUP BY filename, p_brand, window_bits",
+    "SELECT o_custkey, count(o_orderkey) FILTER (WHERE o_comment IS NOT NULL) AS valid_orders, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%requests%' THEN o_orderkey END END) AS excluded0, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%accounts%' THEN o_orderkey END END) AS excluded1, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%packages%' THEN o_orderkey END END) AS excluded2, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%deposits%' THEN o_orderkey END END) AS excluded3, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%requests%' THEN o_orderkey END END) AS excluded4, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%accounts%' THEN o_orderkey END END) AS excluded5, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%packages%' THEN o_orderkey END END) AS excluded6, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%deposits%' THEN o_orderkey END END) AS excluded7, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%requests%' THEN o_orderkey END END) AS excluded8, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%accounts%' THEN o_orderkey END END) AS excluded9, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%packages%' THEN o_orderkey END END) AS excluded10, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%deposits%' THEN o_orderkey END END) AS excluded11, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%requests%' THEN o_orderkey END END) AS excluded12, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%accounts%' THEN o_orderkey END END) AS excluded13, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%packages%' THEN o_orderkey END END) AS excluded14, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%deposits%' THEN o_orderkey END END) AS excluded15 FROM units_orders GROUP BY o_custkey ORDER BY o_custkey",
+    "SELECT substring(c_phone,1,2) AS cntrycode, c_acctbal, count(*) AS copies FROM units_customer WHERE NOT EXISTS (SELECT * FROM orders WHERE o_custkey=c_custkey) GROUP BY cntrycode,c_acctbal ORDER BY cntrycode,c_acctbal"
+  ],
+  "on_http_bytes": 220334987
+}

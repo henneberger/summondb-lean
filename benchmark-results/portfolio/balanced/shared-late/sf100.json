@@ -1,0 +1,920 @@
+{
+  "scale": 100,
+  "templates": [
+    2,
+    6,
+    11,
+    12,
+    16
+  ],
+  "fixture": {
+    "region": {
+      "metadata_file": "region/metadata/sf100.metadata.json",
+      "total_records": 5,
+      "files": 1,
+      "compressed_bytes": 1091,
+      "columns": [
+        {
+          "name": "r_name",
+          "distinct": 5
+        }
+      ]
+    },
+    "nation": {
+      "metadata_file": "nation/metadata/sf100.metadata.json",
+      "total_records": 25,
+      "files": 1,
+      "compressed_bytes": 2489,
+      "columns": [
+        {
+          "name": "n_name",
+          "distinct": 25
+        }
+      ]
+    },
+    "supplier": {
+      "metadata_file": "supplier/metadata/sf100.metadata.json",
+      "total_records": 1000000,
+      "files": 50,
+      "compressed_bytes": 78796566,
+      "columns": []
+    },
+    "customer": {
+      "metadata_file": "customer/metadata/sf100.metadata.json",
+      "total_records": 15000000,
+      "files": 50,
+      "compressed_bytes": 1230992581,
+      "columns": []
+    },
+    "orders": {
+      "metadata_file": "orders/metadata/sf100.metadata.json",
+      "total_records": 150000000,
+      "files": 50,
+      "compressed_bytes": 5978116434,
+      "columns": [
+        {
+          "name": "o_orderdate",
+          "distinct": 2406
+        },
+        {
+          "name": "o_orderpriority",
+          "distinct": 5
+        }
+      ]
+    },
+    "part": {
+      "metadata_file": "part/metadata/sf100.metadata.json",
+      "total_records": 20000000,
+      "files": 50,
+      "compressed_bytes": 628325685,
+      "columns": [
+        {
+          "name": "p_type",
+          "distinct": 150
+        }
+      ]
+    },
+    "partsupp": {
+      "metadata_file": "partsupp/metadata/sf100.metadata.json",
+      "total_records": 80000000,
+      "files": 50,
+      "compressed_bytes": 4286645094,
+      "columns": []
+    },
+    "lineitem": {
+      "metadata_file": "lineitem/metadata/sf100.metadata.json",
+      "total_records": 600037902,
+      "files": 50,
+      "compressed_bytes": 22434357545,
+      "columns": [
+        {
+          "name": "l_quantity",
+          "distinct": 50
+        },
+        {
+          "name": "l_discount",
+          "distinct": 11
+        },
+        {
+          "name": "l_shipdate",
+          "distinct": 2526
+        },
+        {
+          "name": "l_receiptdate",
+          "distinct": 2555
+        },
+        {
+          "name": "l_shipmode",
+          "distinct": 7
+        },
+        {
+          "name": "l_returnflag",
+          "distinct": 3
+        },
+        {
+          "name": "l_linestatus",
+          "distinct": 2
+        }
+      ]
+    }
+  },
+  "epochs": 4,
+  "budget": 134217728,
+  "http_mib": 4096,
+  "direct": {
+    "elapsed_ms": 25352.782,
+    "trace": [
+      {
+        "epoch": 1,
+        "tag": "Q2",
+        "band": 3,
+        "params": {
+          "p_size = 15": "p_size = 25",
+          "%BRASS": "%COPPER",
+          "EUROPE": "EUROPE"
+        },
+        "rows": 100,
+        "ms": 842.335,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q12",
+        "band": 2,
+        "params": {
+          "1994-01-01": "1992-02-27",
+          "1995-01-01": "1993-02-09",
+          "'MAIL', 'SHIP'": "'REG AIR', 'SHIP'"
+        },
+        "rows": 2,
+        "ms": 2391.602,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q11",
+        "band": 3,
+        "params": {
+          "GERMANY": "PERU",
+          "0.0001000000": "0.0000930000"
+        },
+        "rows": 0,
+        "ms": 697.389,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q16",
+        "band": 0,
+        "params": {
+          "Brand#45": "Brand#42",
+          "MEDIUM POLISHED%": "SMALL BURNISHED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "6, 14, 15, 16, 18, 22, 26, 47"
+        },
+        "rows": 27840,
+        "ms": 899.886,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q6",
+        "band": 1,
+        "params": {
+          "1994-01-01": "1996-10-25",
+          "1995-01-01": "1996-12-01",
+          "0.05": "0.05",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 31"
+        },
+        "rows": 1,
+        "ms": 1805.423,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q2",
+        "band": 0,
+        "params": {
+          "p_size = 15": "p_size = 46",
+          "%BRASS": "%NICKEL",
+          "EUROPE": "AFRICA"
+        },
+        "rows": 100,
+        "ms": 662.293,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q11",
+        "band": 0,
+        "params": {
+          "GERMANY": "MOROCCO",
+          "0.0001000000": "0.0000910000"
+        },
+        "rows": 0,
+        "ms": 545.493,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q16",
+        "band": 1,
+        "params": {
+          "Brand#45": "Brand#22",
+          "MEDIUM POLISHED%": "ECONOMY ANODIZED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "1, 19, 31, 32, 36, 37, 43, 48"
+        },
+        "rows": 27840,
+        "ms": 830.104,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q12",
+        "band": 3,
+        "params": {
+          "1994-01-01": "1994-02-11",
+          "1995-01-01": "1997-09-23",
+          "'MAIL', 'SHIP'": "'SHIP', 'TRUCK'"
+        },
+        "rows": 2,
+        "ms": 2895.166,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q6",
+        "band": 2,
+        "params": {
+          "1994-01-01": "1995-12-31",
+          "1995-01-01": "1996-10-31",
+          "0.05": "0.07",
+          "0.07": "0.10",
+          "l_quantity < 24": "l_quantity < 49"
+        },
+        "rows": 1,
+        "ms": 1834.663,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q16",
+        "band": 2,
+        "params": {
+          "Brand#45": "Brand#32",
+          "MEDIUM POLISHED%": "SMALL BURNISHED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "16, 19, 24, 34, 35, 38, 49, 50"
+        },
+        "rows": 27840,
+        "ms": 890.99,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q12",
+        "band": 0,
+        "params": {
+          "1994-01-01": "1993-05-26",
+          "1995-01-01": "1993-06-02",
+          "'MAIL', 'SHIP'": "'RAIL', 'TRUCK'"
+        },
+        "rows": 2,
+        "ms": 1933.654,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q6",
+        "band": 3,
+        "params": {
+          "1994-01-01": "1994-12-26",
+          "1995-01-01": "1997-10-16",
+          "0.05": "0.04",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 13"
+        },
+        "rows": 1,
+        "ms": 1928.651,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q11",
+        "band": 1,
+        "params": {
+          "GERMANY": "EGYPT",
+          "0.0001000000": "0.0001100000"
+        },
+        "rows": 0,
+        "ms": 673.007,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q2",
+        "band": 1,
+        "params": {
+          "p_size = 15": "p_size = 46",
+          "%BRASS": "%STEEL",
+          "EUROPE": "EUROPE"
+        },
+        "rows": 100,
+        "ms": 548.418,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q6",
+        "band": 0,
+        "params": {
+          "1994-01-01": "1997-09-20",
+          "1995-01-01": "1997-09-22",
+          "0.05": "0.08",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 11"
+        },
+        "rows": 1,
+        "ms": 1712.606,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q2",
+        "band": 2,
+        "params": {
+          "p_size = 15": "p_size = 24",
+          "%BRASS": "%BRASS",
+          "EUROPE": "AMERICA"
+        },
+        "rows": 100,
+        "ms": 648.445,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q12",
+        "band": 1,
+        "params": {
+          "1994-01-01": "1993-09-18",
+          "1995-01-01": "1993-12-12",
+          "'MAIL', 'SHIP'": "'MAIL', 'REG AIR'"
+        },
+        "rows": 2,
+        "ms": 2054.092,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q11",
+        "band": 2,
+        "params": {
+          "GERMANY": "JORDAN",
+          "0.0001000000": "0.0001180000"
+        },
+        "rows": 0,
+        "ms": 657.951,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q16",
+        "band": 3,
+        "params": {
+          "Brand#45": "Brand#12",
+          "MEDIUM POLISHED%": "ECONOMY PLATED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "2, 6, 8, 14, 18, 29, 38, 40"
+        },
+        "rows": 27840,
+        "ms": 866.83,
+        "hit": null,
+        "generation": 0
+      }
+    ],
+    "jobs": [],
+    "http": {
+      "bytes": 62865922413,
+      "data_bytes": 62865666400,
+      "requests": 120788,
+      "heads": 0,
+      "cache_hits": 32276,
+      "cache_misses": 120775,
+      "hit_bytes": 9757980164,
+      "miss_bytes": 43813809065,
+      "cached_blocks": 8192,
+      "cached_bytes": 4229898534,
+      "cached_data_bytes": 4229891301
+    }
+  },
+  "adaptive": {
+    "elapsed_ms": 27402.377,
+    "trace": [
+      {
+        "epoch": 1,
+        "tag": "Q2",
+        "band": 3,
+        "params": {
+          "p_size = 15": "p_size = 25",
+          "%BRASS": "%COPPER",
+          "EUROPE": "EUROPE"
+        },
+        "rows": 100,
+        "ms": 2781.32,
+        "factored": true,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q12",
+        "band": 2,
+        "params": {
+          "1994-01-01": "1992-02-27",
+          "1995-01-01": "1993-02-09",
+          "'MAIL', 'SHIP'": "'REG AIR', 'SHIP'"
+        },
+        "rows": 2,
+        "ms": 2295.215,
+        "factored": false,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q11",
+        "band": 3,
+        "params": {
+          "GERMANY": "PERU",
+          "0.0001000000": "0.0000930000"
+        },
+        "rows": 0,
+        "ms": 429.901,
+        "factored": true,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q16",
+        "band": 0,
+        "params": {
+          "Brand#45": "Brand#42",
+          "MEDIUM POLISHED%": "SMALL BURNISHED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "6, 14, 15, 16, 18, 22, 26, 47"
+        },
+        "rows": 27840,
+        "ms": 1030.01,
+        "factored": false,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q6",
+        "band": 1,
+        "params": {
+          "1994-01-01": "1996-10-25",
+          "1995-01-01": "1996-12-01",
+          "0.05": "0.05",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 31"
+        },
+        "rows": 1,
+        "ms": 1850.355,
+        "factored": false,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 2,
+        "tag": "Q2",
+        "band": 0,
+        "params": {
+          "p_size = 15": "p_size = 46",
+          "%BRASS": "%NICKEL",
+          "EUROPE": "AFRICA"
+        },
+        "rows": 100,
+        "ms": 426.63,
+        "factored": true,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 2,
+        "tag": "Q11",
+        "band": 0,
+        "params": {
+          "GERMANY": "MOROCCO",
+          "0.0001000000": "0.0000910000"
+        },
+        "rows": 0,
+        "ms": 489.995,
+        "factored": true,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 2,
+        "tag": "Q16",
+        "band": 1,
+        "params": {
+          "Brand#45": "Brand#22",
+          "MEDIUM POLISHED%": "ECONOMY ANODIZED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "1, 19, 31, 32, 36, 37, 43, 48"
+        },
+        "rows": 27840,
+        "ms": 851.792,
+        "factored": false,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 2,
+        "tag": "Q12",
+        "band": 3,
+        "params": {
+          "1994-01-01": "1994-02-11",
+          "1995-01-01": "1997-09-23",
+          "'MAIL', 'SHIP'": "'SHIP', 'TRUCK'"
+        },
+        "rows": 2,
+        "ms": 2919.155,
+        "factored": false,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 2,
+        "tag": "Q6",
+        "band": 2,
+        "params": {
+          "1994-01-01": "1995-12-31",
+          "1995-01-01": "1996-10-31",
+          "0.05": "0.07",
+          "0.07": "0.10",
+          "l_quantity < 24": "l_quantity < 49"
+        },
+        "rows": 1,
+        "ms": 2081.986,
+        "factored": false,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 3,
+        "tag": "Q16",
+        "band": 2,
+        "params": {
+          "Brand#45": "Brand#32",
+          "MEDIUM POLISHED%": "SMALL BURNISHED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "16, 19, 24, 34, 35, 38, 49, 50"
+        },
+        "rows": 27840,
+        "ms": 916.506,
+        "factored": false,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 3,
+        "tag": "Q12",
+        "band": 0,
+        "params": {
+          "1994-01-01": "1993-05-26",
+          "1995-01-01": "1993-06-02",
+          "'MAIL', 'SHIP'": "'RAIL', 'TRUCK'"
+        },
+        "rows": 2,
+        "ms": 1873.194,
+        "factored": false,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 3,
+        "tag": "Q6",
+        "band": 3,
+        "params": {
+          "1994-01-01": "1994-12-26",
+          "1995-01-01": "1997-10-16",
+          "0.05": "0.04",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 13"
+        },
+        "rows": 1,
+        "ms": 2212.036,
+        "factored": false,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 3,
+        "tag": "Q11",
+        "band": 1,
+        "params": {
+          "GERMANY": "EGYPT",
+          "0.0001000000": "0.0001100000"
+        },
+        "rows": 0,
+        "ms": 489.189,
+        "factored": true,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 3,
+        "tag": "Q2",
+        "band": 1,
+        "params": {
+          "p_size = 15": "p_size = 46",
+          "%BRASS": "%STEEL",
+          "EUROPE": "EUROPE"
+        },
+        "rows": 100,
+        "ms": 339.062,
+        "factored": true,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 4,
+        "tag": "Q6",
+        "band": 0,
+        "params": {
+          "1994-01-01": "1997-09-20",
+          "1995-01-01": "1997-09-22",
+          "0.05": "0.08",
+          "0.07": "0.09",
+          "l_quantity < 24": "l_quantity < 11"
+        },
+        "rows": 1,
+        "ms": 2167.129,
+        "factored": false,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 4,
+        "tag": "Q2",
+        "band": 2,
+        "params": {
+          "p_size = 15": "p_size = 24",
+          "%BRASS": "%BRASS",
+          "EUROPE": "AMERICA"
+        },
+        "rows": 100,
+        "ms": 461.98,
+        "factored": true,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 4,
+        "tag": "Q12",
+        "band": 1,
+        "params": {
+          "1994-01-01": "1993-09-18",
+          "1995-01-01": "1993-12-12",
+          "'MAIL', 'SHIP'": "'MAIL', 'REG AIR'"
+        },
+        "rows": 2,
+        "ms": 2051.993,
+        "factored": false,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 4,
+        "tag": "Q11",
+        "band": 2,
+        "params": {
+          "GERMANY": "JORDAN",
+          "0.0001000000": "0.0001180000"
+        },
+        "rows": 0,
+        "ms": 608.592,
+        "factored": false,
+        "hit": "8156254890813630017",
+        "generation": 5
+      },
+      {
+        "epoch": 4,
+        "tag": "Q16",
+        "band": 3,
+        "params": {
+          "Brand#45": "Brand#12",
+          "MEDIUM POLISHED%": "ECONOMY PLATED%",
+          "49, 14, 23, 45, 19, 3, 36, 9": "2, 6, 8, 14, 18, 29, 38, 40"
+        },
+        "rows": 27840,
+        "ms": 876.75,
+        "factored": false,
+        "hit": "8156254890813630017",
+        "generation": 6
+      }
+    ],
+    "jobs": [
+      {
+        "observed": 3,
+        "published": 3,
+        "ms": 211.784,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 1,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 177,
+        "cold": 0,
+        "counts": [],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_bytes": null,
+        "miss_bytes": null,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 6,
+        "published": 6,
+        "ms": 192.954,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 1,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 184,
+        "cold": 0,
+        "counts": [
+          2
+        ],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_bytes": null,
+        "miss_bytes": null,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 9,
+        "published": 9,
+        "ms": 354.492,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 1,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 84,
+        "cold": 3,
+        "counts": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_bytes": null,
+        "miss_bytes": null,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 12,
+        "published": 12,
+        "ms": 283.891,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 1,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 84,
+        "cold": 3,
+        "counts": [
+          2,
+          3,
+          2,
+          3,
+          2
+        ],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_bytes": null,
+        "miss_bytes": null,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 15,
+        "published": 15,
+        "ms": 806.05,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 1,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 184,
+        "cold": 0,
+        "counts": [
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 1689883,
+        "cache_hits": 285,
+        "cache_misses": 0,
+        "hit_bytes": 29429623,
+        "miss_bytes": 0,
+        "states": [
+          {
+            "id": "8156254890813630017",
+            "bytes": 1689883,
+            "reused": false,
+            "consumers": [
+              3,
+              4
+            ],
+            "build_ms": 257.528
+          }
+        ],
+        "builds": [
+          "SELECT s_suppkey, n_name, (s_comment LIKE '%Customer%Complaints%') AS complaint FROM units_supplier LEFT JOIN nation ON s_nationkey=n_nationkey ORDER BY s_suppkey"
+        ]
+      },
+      {
+        "observed": 18,
+        "published": 18,
+        "ms": 294.418,
+        "rejected": [],
+        "slowdown": 100,
+        "cadence": 4,
+        "pressure": false,
+        "deferred": [],
+        "cached_files": 84,
+        "cold": 2,
+        "counts": [
+          4,
+          4,
+          3,
+          3,
+          4
+        ],
+        "bytes": 1689883,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "hit_bytes": null,
+        "miss_bytes": null,
+        "states": [
+          {
+            "id": "8156254890813630017",
+            "bytes": 1689883,
+            "reused": true,
+            "consumers": [
+              3,
+              4
+            ],
+            "build_ms": 0.153
+          }
+        ],
+        "builds": []
+      }
+    ],
+    "http": {
+      "bytes": 62686918049,
+      "data_bytes": 62686681931,
+      "requests": 120378,
+      "heads": 0,
+      "cache_hits": 14207,
+      "cache_misses": 120374,
+      "hit_bytes": 3411504307,
+      "miss_bytes": 43967099319,
+      "cached_blocks": 8192,
+      "cached_bytes": 4253777282,
+      "cached_data_bytes": 4253773663
+    }
+  }
+}

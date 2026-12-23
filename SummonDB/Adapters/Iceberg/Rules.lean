@@ -1,7 +1,7 @@
 import SummonDB.Catalog.Standard
 import SummonDB.Optimizer.DistributionAware
 import SummonDB.Optimizer.VersionedIncremental
-import SummonDB.Optimizer.MultiRootSharing
+import SummonDB.Optimizer.Workload
 
 namespace SummonDB.Adapters.Iceberg
 
@@ -10,7 +10,7 @@ open SummonDB.DAG
 
 /-- Iceberg-oriented distribution-aware, version-aware CSE, and visibility pushdown rules. -/
 def icebergRules : List Rule :=
-  distributionAwareRules ++
+  distributionAwareRules ++ Optimizer.workloadRules ++
   [ .ofExpansion
       ⟨"storage.version-aware-cse", "storage", [.explore], 55, fun _ => true⟩
       Rules.Storage.VersionedIncremental.versionAwareCSERule

@@ -1,0 +1,4856 @@
+{
+  "epochs": 6,
+  "seed": 20261221,
+  "budget": 134217728,
+  "http_mib": 4096,
+  "interval": 6,
+  "window": 96,
+  "direct": {
+    "foreground_ms": 40495.002,
+    "elapsed_ms": 40495.003,
+    "trace": [
+      {
+        "epoch": 1,
+        "tag": "Q1",
+        "ms": 585.717,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q2",
+        "ms": 79.687,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q3",
+        "ms": 311.318,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q4",
+        "ms": 164.637,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "monthly",
+        "ms": 169.126,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "annual",
+        "ms": 88.053,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q5",
+        "ms": 285.253,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q6",
+        "ms": 136.625,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q7",
+        "ms": 275.037,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q8",
+        "ms": 370.906,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q9",
+        "ms": 700.786,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q10",
+        "ms": 385.727,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q11",
+        "ms": 45.408,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q12",
+        "ms": 167.949,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q13",
+        "ms": 735.677,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q14",
+        "ms": 246.061,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "monthly",
+        "ms": 166.809,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "annual",
+        "ms": 90.952,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q15",
+        "ms": 165.263,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q16",
+        "ms": 90.696,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q17",
+        "ms": 309.823,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q18",
+        "ms": 513.062,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q19",
+        "ms": 239.794,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q20",
+        "ms": 227.079,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q21",
+        "ms": 676.167,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q22",
+        "ms": 102.133,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q1",
+        "ms": 388.211,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q2",
+        "ms": 45.67,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q3",
+        "ms": 262.751,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q4",
+        "ms": 144.549,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "monthly",
+        "ms": 44.726,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "annual",
+        "ms": 43.217,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q5",
+        "ms": 263.612,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q6",
+        "ms": 136.598,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q7",
+        "ms": 269.892,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q8",
+        "ms": 335.351,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q9",
+        "ms": 713.337,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q10",
+        "ms": 347.888,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q11",
+        "ms": 41.437,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q12",
+        "ms": 156.658,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q13",
+        "ms": 704.952,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q14",
+        "ms": 241.666,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "monthly",
+        "ms": 169.73,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "annual",
+        "ms": 94.861,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q15",
+        "ms": 164.746,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q16",
+        "ms": 90.372,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q17",
+        "ms": 306.547,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q18",
+        "ms": 493.028,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q19",
+        "ms": 237.211,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q20",
+        "ms": 228.196,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q21",
+        "ms": 623.702,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 2,
+        "tag": "Q22",
+        "ms": 102.0,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q1",
+        "ms": 385.993,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q2",
+        "ms": 45.783,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q3",
+        "ms": 258.723,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q4",
+        "ms": 144.695,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "monthly",
+        "ms": 171.528,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "annual",
+        "ms": 95.765,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q5",
+        "ms": 263.227,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q6",
+        "ms": 135.236,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q7",
+        "ms": 269.829,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q8",
+        "ms": 334.466,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q9",
+        "ms": 691.603,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q10",
+        "ms": 347.424,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q11",
+        "ms": 41.978,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q12",
+        "ms": 163.525,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q13",
+        "ms": 602.896,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q14",
+        "ms": 239.831,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "monthly",
+        "ms": 45.009,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "annual",
+        "ms": 43.798,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q15",
+        "ms": 165.319,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q16",
+        "ms": 89.888,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q17",
+        "ms": 317.84,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q18",
+        "ms": 479.983,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q19",
+        "ms": 240.404,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q20",
+        "ms": 221.272,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q21",
+        "ms": 616.422,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 3,
+        "tag": "Q22",
+        "ms": 102.223,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q1",
+        "ms": 385.826,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q2",
+        "ms": 45.928,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q3",
+        "ms": 257.012,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q4",
+        "ms": 143.956,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "monthly",
+        "ms": 170.589,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "annual",
+        "ms": 95.525,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q5",
+        "ms": 262.704,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q6",
+        "ms": 142.541,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q7",
+        "ms": 270.001,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q8",
+        "ms": 337.165,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q9",
+        "ms": 708.58,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q10",
+        "ms": 346.403,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q11",
+        "ms": 40.805,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q12",
+        "ms": 162.404,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q13",
+        "ms": 757.135,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q14",
+        "ms": 244.002,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "monthly",
+        "ms": 172.016,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "annual",
+        "ms": 96.006,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q15",
+        "ms": 165.212,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q16",
+        "ms": 89.574,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q17",
+        "ms": 307.112,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q18",
+        "ms": 480.774,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q19",
+        "ms": 233.603,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q20",
+        "ms": 224.064,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q21",
+        "ms": 621.605,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 4,
+        "tag": "Q22",
+        "ms": 101.88,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q1",
+        "ms": 388.013,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q2",
+        "ms": 46.148,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q3",
+        "ms": 256.059,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q4",
+        "ms": 144.394,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "monthly",
+        "ms": 45.301,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "annual",
+        "ms": 43.899,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q5",
+        "ms": 263.576,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q6",
+        "ms": 133.212,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q7",
+        "ms": 272.268,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q8",
+        "ms": 333.835,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q9",
+        "ms": 707.378,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q10",
+        "ms": 348.756,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q11",
+        "ms": 40.858,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q12",
+        "ms": 164.101,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q13",
+        "ms": 731.816,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q14",
+        "ms": 240.945,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "monthly",
+        "ms": 170.871,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "annual",
+        "ms": 95.499,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q15",
+        "ms": 164.641,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q16",
+        "ms": 89.65,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q17",
+        "ms": 307.048,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q18",
+        "ms": 480.702,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q19",
+        "ms": 240.419,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q20",
+        "ms": 225.739,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q21",
+        "ms": 596.623,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 5,
+        "tag": "Q22",
+        "ms": 102.169,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q1",
+        "ms": 384.453,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q2",
+        "ms": 45.085,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q3",
+        "ms": 255.516,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q4",
+        "ms": 142.983,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "monthly",
+        "ms": 170.01,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "annual",
+        "ms": 94.441,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q5",
+        "ms": 263.211,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q6",
+        "ms": 139.38,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q7",
+        "ms": 268.996,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q8",
+        "ms": 333.671,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q9",
+        "ms": 705.129,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q10",
+        "ms": 347.987,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q11",
+        "ms": 40.973,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q12",
+        "ms": 162.735,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q13",
+        "ms": 592.195,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q14",
+        "ms": 241.079,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "monthly",
+        "ms": 45.419,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "annual",
+        "ms": 44.02,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q15",
+        "ms": 166.213,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q16",
+        "ms": 89.547,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q17",
+        "ms": 306.749,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q18",
+        "ms": 481.458,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q19",
+        "ms": 238.524,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q20",
+        "ms": 230.467,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q21",
+        "ms": 605.871,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 6,
+        "tag": "Q22",
+        "ms": 102.299,
+        "hit": null,
+        "generation": 0
+      }
+    ],
+    "jobs": [],
+    "http": {
+      "bytes": 2594749943,
+      "data_bytes": 2594702513,
+      "requests": 4971,
+      "heads": 0,
+      "cache_hits": 225328,
+      "cache_misses": 4971,
+      "hit_bytes": 84474334027,
+      "miss_bytes": 1956087672,
+      "cached_blocks": 4191,
+      "cached_bytes": 2185805303,
+      "cached_data_bytes": 2185757873
+    }
+  },
+  "adaptive": {
+    "foreground_ms": 35549.843,
+    "elapsed_ms": 35551.405,
+    "trace": [
+      {
+        "epoch": 1,
+        "tag": "Q1",
+        "ms": 595.099,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q2",
+        "ms": 78.909,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q3",
+        "ms": 306.815,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q4",
+        "ms": 167.245,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "monthly",
+        "ms": 169.46,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "annual",
+        "ms": 88.76,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q5",
+        "ms": 346.372,
+        "hit": null,
+        "generation": 0
+      },
+      {
+        "epoch": 1,
+        "tag": "Q6",
+        "ms": 140.148,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q7",
+        "ms": 275.472,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q8",
+        "ms": 360.842,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q9",
+        "ms": 715.913,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q10",
+        "ms": 384.382,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q11",
+        "ms": 105.111,
+        "hit": null,
+        "generation": 1
+      },
+      {
+        "epoch": 1,
+        "tag": "Q12",
+        "ms": 170.858,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q13",
+        "ms": 710.006,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q14",
+        "ms": 240.002,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "monthly",
+        "ms": 167.264,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "annual",
+        "ms": 91.525,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q15",
+        "ms": 237.127,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q16",
+        "ms": 331.888,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q17",
+        "ms": 313.76,
+        "hit": null,
+        "generation": 2
+      },
+      {
+        "epoch": 1,
+        "tag": "Q18",
+        "ms": 544.326,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 1,
+        "tag": "Q19",
+        "ms": 247.734,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 1,
+        "tag": "Q20",
+        "ms": 243.206,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 1,
+        "tag": "Q21",
+        "ms": 1080.727,
+        "hit": null,
+        "generation": 3
+      },
+      {
+        "epoch": 1,
+        "tag": "Q22",
+        "ms": 116.682,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q1",
+        "ms": 419.106,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q2",
+        "ms": 52.017,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q3",
+        "ms": 281.537,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q4",
+        "ms": 153.599,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "monthly",
+        "ms": 2.903,
+        "hit": "14941034361974944983",
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "annual",
+        "ms": 58.629,
+        "hit": "14941034361974944983",
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q5",
+        "ms": 692.632,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q6",
+        "ms": 291.375,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q7",
+        "ms": 499.791,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q8",
+        "ms": 360.089,
+        "hit": null,
+        "generation": 4
+      },
+      {
+        "epoch": 2,
+        "tag": "Q9",
+        "ms": 1048.235,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q10",
+        "ms": 1141.838,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q11",
+        "ms": 136.003,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q12",
+        "ms": 268.823,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q13",
+        "ms": 980.369,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q14",
+        "ms": 501.64,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "monthly",
+        "ms": 4.879,
+        "hit": "14941034361974944983",
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "annual",
+        "ms": 4.428,
+        "hit": "14941034361974944983",
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q15",
+        "ms": 229.284,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q16",
+        "ms": 351.276,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q17",
+        "ms": 1054.051,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q18",
+        "ms": 584.593,
+        "hit": null,
+        "generation": 5
+      },
+      {
+        "epoch": 2,
+        "tag": "Q19",
+        "ms": 321.096,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 2,
+        "tag": "Q20",
+        "ms": 317.875,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 2,
+        "tag": "Q21",
+        "ms": 1662.472,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 2,
+        "tag": "Q22",
+        "ms": 282.063,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q1",
+        "ms": 8.118,
+        "hit": "14175424141488711293",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q2",
+        "ms": 119.795,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q3",
+        "ms": 720.182,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q4",
+        "ms": 4.886,
+        "hit": "7209886405612862856",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "monthly",
+        "ms": 4.787,
+        "hit": "14941034361974944983",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "annual",
+        "ms": 4.446,
+        "hit": "14941034361974944983",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q5",
+        "ms": 5.191,
+        "hit": "12664642577798867032",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q6",
+        "ms": 4.702,
+        "hit": "14431185856204515635",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q7",
+        "ms": 6.31,
+        "hit": "274759945347377443",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q8",
+        "ms": 9.704,
+        "hit": "15846147328836318567",
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q9",
+        "ms": 1518.314,
+        "hit": null,
+        "generation": 6
+      },
+      {
+        "epoch": 3,
+        "tag": "Q10",
+        "ms": 699.619,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q11",
+        "ms": 116.95,
+        "hit": "18308804269096918952",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q12",
+        "ms": 6.574,
+        "hit": "6443223999317119160",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q13",
+        "ms": 1021.231,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q14",
+        "ms": 6.922,
+        "hit": "17401133361504933681",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "monthly",
+        "ms": 5.249,
+        "hit": "14941034361974944983",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "annual",
+        "ms": 5.153,
+        "hit": "14941034361974944983",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q15",
+        "ms": 203.85,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q16",
+        "ms": 158.472,
+        "hit": "5070242447301462079",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q17",
+        "ms": 6.065,
+        "hit": "10656602106975249185",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q18",
+        "ms": 7.436,
+        "hit": "4447761914364978830",
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q19",
+        "ms": 306.669,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q20",
+        "ms": 404.15,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q21",
+        "ms": 829.202,
+        "hit": null,
+        "generation": 7
+      },
+      {
+        "epoch": 3,
+        "tag": "Q22",
+        "ms": 123.596,
+        "hit": "2150411471121277880",
+        "generation": 8
+      },
+      {
+        "epoch": 4,
+        "tag": "Q1",
+        "ms": 7.699,
+        "hit": "14175424141488711293",
+        "generation": 8
+      },
+      {
+        "epoch": 4,
+        "tag": "Q2",
+        "ms": 53.102,
+        "hit": null,
+        "generation": 8
+      },
+      {
+        "epoch": 4,
+        "tag": "Q3",
+        "ms": 275.639,
+        "hit": null,
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q4",
+        "ms": 4.946,
+        "hit": "7209886405612862856",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "monthly",
+        "ms": 4.538,
+        "hit": "14941034361974944983",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "annual",
+        "ms": 73.36,
+        "hit": "14941034361974944983",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q5",
+        "ms": 5.624,
+        "hit": "12664642577798867032",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q6",
+        "ms": 4.17,
+        "hit": "14431185856204515635",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q7",
+        "ms": 5.683,
+        "hit": "274759945347377443",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q8",
+        "ms": 8.255,
+        "hit": "15846147328836318567",
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q9",
+        "ms": 720.009,
+        "hit": null,
+        "generation": 9
+      },
+      {
+        "epoch": 4,
+        "tag": "Q10",
+        "ms": 434.839,
+        "hit": null,
+        "generation": 10
+      },
+      {
+        "epoch": 4,
+        "tag": "Q11",
+        "ms": 41.75,
+        "hit": "18308804269096918952",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q12",
+        "ms": 5.27,
+        "hit": "6443223999317119160",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q13",
+        "ms": 738.577,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q14",
+        "ms": 5.188,
+        "hit": "17401133361504933681",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "monthly",
+        "ms": 4.738,
+        "hit": "14941034361974944983",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "annual",
+        "ms": 80.404,
+        "hit": "14941034361974944983",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q15",
+        "ms": 187.99,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q16",
+        "ms": 306.375,
+        "hit": "5070242447301462079",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q17",
+        "ms": 5.772,
+        "hit": "10656602106975249185",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q18",
+        "ms": 7.15,
+        "hit": "4447761914364978830",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q19",
+        "ms": 6.435,
+        "hit": "1067246685619725572",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q20",
+        "ms": 851.192,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q21",
+        "ms": 10.415,
+        "hit": "7872139580113115731",
+        "generation": 11
+      },
+      {
+        "epoch": 4,
+        "tag": "Q22",
+        "ms": 80.495,
+        "hit": "2150411471121277880",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q1",
+        "ms": 8.198,
+        "hit": "14175424141488711293",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q2",
+        "ms": 141.128,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q3",
+        "ms": 438.61,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q4",
+        "ms": 7.276,
+        "hit": "7209886405612862856",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "monthly",
+        "ms": 6.722,
+        "hit": "14941034361974944983",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "annual",
+        "ms": 6.798,
+        "hit": "14941034361974944983",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q5",
+        "ms": 7.531,
+        "hit": "12664642577798867032",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q6",
+        "ms": 6.509,
+        "hit": "14431185856204515635",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q7",
+        "ms": 8.603,
+        "hit": "274759945347377443",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q8",
+        "ms": 11.903,
+        "hit": "15846147328836318567",
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q9",
+        "ms": 843.122,
+        "hit": null,
+        "generation": 11
+      },
+      {
+        "epoch": 5,
+        "tag": "Q10",
+        "ms": 501.836,
+        "hit": null,
+        "generation": 12
+      },
+      {
+        "epoch": 5,
+        "tag": "Q11",
+        "ms": 41.907,
+        "hit": "18308804269096918952",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "Q12",
+        "ms": 5.454,
+        "hit": "6443223999317119160",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "Q13",
+        "ms": 51.025,
+        "hit": "17512628654160523631",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "Q14",
+        "ms": 5.154,
+        "hit": "17401133361504933681",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "monthly",
+        "ms": 4.754,
+        "hit": "14941034361974944983",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "annual",
+        "ms": 75.534,
+        "hit": "14941034361974944983",
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "Q15",
+        "ms": 175.227,
+        "hit": null,
+        "generation": 13
+      },
+      {
+        "epoch": 5,
+        "tag": "Q16",
+        "ms": 105.774,
+        "hit": "5070242447301462079",
+        "generation": 14
+      },
+      {
+        "epoch": 5,
+        "tag": "Q17",
+        "ms": 5.223,
+        "hit": "10656602106975249185",
+        "generation": 14
+      },
+      {
+        "epoch": 5,
+        "tag": "Q18",
+        "ms": 6.279,
+        "hit": "4447761914364978830",
+        "generation": 14
+      },
+      {
+        "epoch": 5,
+        "tag": "Q19",
+        "ms": 5.406,
+        "hit": "1067246685619725572",
+        "generation": 14
+      },
+      {
+        "epoch": 5,
+        "tag": "Q20",
+        "ms": 288.507,
+        "hit": null,
+        "generation": 14
+      },
+      {
+        "epoch": 5,
+        "tag": "Q21",
+        "ms": 19.604,
+        "hit": "7872139580113115731",
+        "generation": 15
+      },
+      {
+        "epoch": 5,
+        "tag": "Q22",
+        "ms": 69.413,
+        "hit": "17512628654160523631",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q1",
+        "ms": 7.565,
+        "hit": "14175424141488711293",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q2",
+        "ms": 51.576,
+        "hit": "18308804269096918952",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q3",
+        "ms": 251.634,
+        "hit": null,
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q4",
+        "ms": 73.506,
+        "hit": "7209886405612862856",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "monthly",
+        "ms": 5.344,
+        "hit": "14941034361974944983",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "annual",
+        "ms": 4.584,
+        "hit": "14941034361974944983",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q5",
+        "ms": 5.246,
+        "hit": "12664642577798867032",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q6",
+        "ms": 4.208,
+        "hit": "14431185856204515635",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q7",
+        "ms": 5.99,
+        "hit": "274759945347377443",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q8",
+        "ms": 7.951,
+        "hit": "15846147328836318567",
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q9",
+        "ms": 720.248,
+        "hit": null,
+        "generation": 15
+      },
+      {
+        "epoch": 6,
+        "tag": "Q10",
+        "ms": 435.426,
+        "hit": null,
+        "generation": 16
+      },
+      {
+        "epoch": 6,
+        "tag": "Q11",
+        "ms": 41.481,
+        "hit": "18308804269096918952",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "Q12",
+        "ms": 5.222,
+        "hit": "6443223999317119160",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "Q13",
+        "ms": 51.475,
+        "hit": "17512628654160523631",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "Q14",
+        "ms": 5.022,
+        "hit": "17401133361504933681",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "monthly",
+        "ms": 4.344,
+        "hit": "14941034361974944983",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "annual",
+        "ms": 76.531,
+        "hit": "14941034361974944983",
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "Q15",
+        "ms": 175.284,
+        "hit": null,
+        "generation": 17
+      },
+      {
+        "epoch": 6,
+        "tag": "Q16",
+        "ms": 105.6,
+        "hit": "5070242447301462079",
+        "generation": 18
+      },
+      {
+        "epoch": 6,
+        "tag": "Q17",
+        "ms": 5.18,
+        "hit": "10656602106975249185",
+        "generation": 18
+      },
+      {
+        "epoch": 6,
+        "tag": "Q18",
+        "ms": 6.129,
+        "hit": "4447761914364978830",
+        "generation": 18
+      },
+      {
+        "epoch": 6,
+        "tag": "Q19",
+        "ms": 5.266,
+        "hit": "1067246685619725572",
+        "generation": 18
+      },
+      {
+        "epoch": 6,
+        "tag": "Q20",
+        "ms": 295.272,
+        "hit": null,
+        "generation": 18
+      },
+      {
+        "epoch": 6,
+        "tag": "Q21",
+        "ms": 19.374,
+        "hit": "7872139580113115731",
+        "generation": 19
+      },
+      {
+        "epoch": 6,
+        "tag": "Q22",
+        "ms": 68.002,
+        "hit": "17512628654160523631",
+        "generation": 19
+      }
+    ],
+    "jobs": [
+      {
+        "observed": 6,
+        "published": 6,
+        "ms": 87.031,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 12,
+        "published": 12,
+        "ms": 93.417,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [],
+        "bytes": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "states": [],
+        "builds": []
+      },
+      {
+        "observed": 18,
+        "published": 20,
+        "ms": 586.001,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          2,
+          2
+        ],
+        "bytes": 134173,
+        "cache_hits": 1206,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": false,
+            "consumers": [
+              1,
+              2
+            ],
+            "build_ms": 416.758
+          }
+        ],
+        "builds": [
+          "SELECT filename, l_shipdate, l_linestatus, l_returnflag, count(*) AS __temporal0, count(l_discount) AS __temporal1, sum(l_discount) AS __temporal2, sum(l_extendedprice) AS __temporal3 FROM units_lineitem WHERE l_linestatus = 'F' GROUP BY 1, 2, 3, 4"
+        ]
+      },
+      {
+        "observed": 24,
+        "published": 24,
+        "ms": 111.25,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          2,
+          2
+        ],
+        "bytes": 134173,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              1,
+              2
+            ],
+            "build_ms": 0.122
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 30,
+        "published": 35,
+        "ms": 1558.851,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "bytes": 662902,
+        "cache_hits": 2344,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.188
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": false,
+            "consumers": [
+              1
+            ],
+            "build_ms": 638.105
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": false,
+            "consumers": [
+              4
+            ],
+            "build_ms": 740.411
+          }
+        ],
+        "builds": [
+          "SELECT filename, l_shipdate, l_returnflag, l_linestatus, sum(l_quantity) AS m0, sum(l_extendedprice) AS m1, sum((l_extendedprice * (1 - l_discount))) AS m2, sum(((l_extendedprice * (1 - l_discount)) * (1 + l_tax))) AS m3, count(l_quantity) AS m4, count(l_extendedprice) AS m5, sum(l_discount) AS m6, count(l_discount) AS m7, count(*) AS m8 FROM units_lineitem GROUP BY filename, l_shipdate, l_returnflag, l_linestatus",
+          "SELECT filename, date_trunc('month', o_orderdate) AS bucket_month, o_orderpriority, count(*) AS m0 FROM units_orders WHERE EXISTS(SELECT * FROM lineitem WHERE ((l_orderkey = o_orderkey) AND (l_commitdate < l_receiptdate))) GROUP BY filename, bucket_month, o_orderpriority"
+        ]
+      },
+      {
+        "observed": 36,
+        "published": 47,
+        "ms": 5848.148,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          2,
+          2,
+          2,
+          2,
+          3,
+          3,
+          2,
+          2,
+          2,
+          2
+        ],
+        "bytes": 1919505,
+        "cache_hits": 7916,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.151
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.068
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.049
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": false,
+            "consumers": [
+              7
+            ],
+            "build_ms": 1741.175
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": false,
+            "consumers": [
+              8
+            ],
+            "build_ms": 581.947
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": false,
+            "consumers": [
+              9
+            ],
+            "build_ms": 1504.078
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": false,
+            "consumers": [
+              10
+            ],
+            "build_ms": 1822.706
+          }
+        ],
+        "builds": [
+          "SELECT filename, date_trunc('year', o_orderdate) AS bucket_year, r_name, n_name, sum((l_extendedprice * (1 - l_discount))) AS m0 FROM customer , orders , units_lineitem , supplier , nation , region WHERE (c_custkey = o_custkey) AND (l_orderkey = o_orderkey) AND (l_suppkey = s_suppkey) AND (c_nationkey = s_nationkey) AND (s_nationkey = n_nationkey) AND (n_regionkey = r_regionkey) GROUP BY filename, bucket_year, r_name, n_name",
+          "SELECT filename, l_quantity, l_discount, date_trunc('year', l_shipdate) AS bucket_year, sum((l_extendedprice * l_discount)) AS m0 FROM units_lineitem GROUP BY filename, l_quantity, l_discount, bucket_year",
+          "SELECT filename, supp_nation, cust_nation, l_year, sum(volume) AS m0 FROM (SELECT filename, n1.n_name AS supp_nation, n2.n_name AS cust_nation, date_part('YEAR', l_shipdate) AS l_year, (l_extendedprice * (1 - l_discount)) AS volume FROM supplier , units_lineitem , orders , customer , nation AS n1 , nation AS n2 WHERE ((s_suppkey = l_suppkey) AND (o_orderkey = l_orderkey) AND (c_custkey = o_custkey) AND (s_nationkey = n1.n_nationkey) AND (c_nationkey = n2.n_nationkey) AND (l_shipdate BETWEEN CAST('1995-01-01' AS date) AND CAST('1996-12-31' AS date)))) AS shipping GROUP BY filename, supp_nation, cust_nation, l_year",
+          "SELECT filename, o_year, r_name, p_type, nation, sum(volume) AS volume FROM (SELECT filename, r_name, p_type, date_part('YEAR', o_orderdate) AS o_year, (l_extendedprice * (1 - l_discount)) AS volume, n2.n_name AS nation FROM part , supplier , units_lineitem , orders , customer , nation AS n1 , nation AS n2 , region WHERE (p_partkey = l_partkey) AND (s_suppkey = l_suppkey) AND (l_orderkey = o_orderkey) AND (o_custkey = c_custkey) AND (c_nationkey = n1.n_nationkey) AND (n1.n_regionkey = r_regionkey) AND (s_nationkey = n2.n_nationkey) AND (o_orderdate BETWEEN CAST('1995-01-01' AS date) AND CAST('1996-12-31' AS date))) AS all_nations GROUP BY filename, o_year, r_name, p_type, nation"
+        ]
+      },
+      {
+        "observed": 48,
+        "published": 62,
+        "ms": 4846.319,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          2,
+          2,
+          2,
+          2,
+          4,
+          4,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "bytes": 2130852,
+        "cache_hits": 6793,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.133
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.04
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.066
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.051
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.072
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": false,
+            "consumers": [
+              14
+            ],
+            "build_ms": 719.227
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": false,
+            "consumers": [
+              16
+            ],
+            "build_ms": 1342.286
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.108
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": false,
+            "consumers": [
+              20
+            ],
+            "build_ms": 543.702
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": false,
+            "consumers": [
+              19
+            ],
+            "build_ms": 1934.543
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": false,
+            "consumers": [
+              18
+            ],
+            "build_ms": 8.562
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": false,
+            "consumers": [
+              13
+            ],
+            "build_ms": 22.368
+          }
+        ],
+        "builds": [
+          "SELECT filename, date_trunc('year', l_receiptdate) AS bucket_year, l_shipmode, CAST(sum(CASE  WHEN (((o_orderpriority = '1-URGENT') OR (o_orderpriority = '2-HIGH'))) THEN (1) ELSE 0 END) AS DECIMAL(38,0)) AS m0, CAST(sum(CASE  WHEN (((o_orderpriority != '1-URGENT') AND (o_orderpriority != '2-HIGH'))) THEN (1) ELSE 0 END) AS DECIMAL(38,0)) AS m1 FROM orders , units_lineitem WHERE (o_orderkey = l_orderkey) AND (l_commitdate < l_receiptdate) AND (l_shipdate < l_commitdate) GROUP BY filename, bucket_year, l_shipmode",
+          "SELECT filename, date_trunc('month', l_shipdate) AS bucket_month, sum(CASE  WHEN ((p_type ~~ 'PROMO%')) THEN ((l_extendedprice * (1 - l_discount))) ELSE 0 END) AS m0, sum((l_extendedprice * (1 - l_discount))) AS m1 FROM units_lineitem , part WHERE (l_partkey = p_partkey) GROUP BY filename, bucket_month",
+          "WITH quantities AS (SELECT l_orderkey, sum(l_quantity) AS qty FROM lineitem GROUP BY l_orderkey HAVING sum(l_quantity) > 300), joined AS (SELECT filename, c_name, c_custkey, o_orderkey, o_orderdate, o_totalprice, qty, sum(qty) AS total_qty FROM quantities JOIN units_orders ON o_orderkey = l_orderkey JOIN customer ON c_custkey = o_custkey GROUP BY filename, c_name, c_custkey, o_orderkey, o_orderdate, o_totalprice, qty), bucketed AS (SELECT *, CASE WHEN qty <= 304 THEN 300 WHEN qty <= 308 THEN 304 WHEN qty <= 312 THEN 308 WHEN qty <= 316 THEN 312 WHEN qty <= 320 THEN 316 WHEN qty <= 324 THEN 320 WHEN qty <= 328 THEN 324 WHEN qty <= 332 THEN 328 WHEN qty <= 336 THEN 332 WHEN qty <= 340 THEN 336 ELSE 340 END AS lo FROM joined) SELECT *, dense_rank() OVER (PARTITION BY filename, lo ORDER BY o_totalprice DESC, o_orderdate) AS by_price, dense_rank() OVER (PARTITION BY filename, lo ORDER BY o_orderdate DESC, o_totalprice DESC) AS by_date FROM bucketed ORDER BY lo, by_price",
+          "WITH qualifying AS MATERIALIZED (SELECT l_partkey, sum(l_extendedprice) AS price FROM units_lineitem JOIN (SELECT l_partkey AS pk, 0.2 * avg(l_quantity) AS cutoff FROM lineitem GROUP BY l_partkey) limits ON pk = l_partkey AND l_quantity < cutoff GROUP BY l_partkey) SELECT p_brand, p_container, sum(price) AS m0 FROM qualifying JOIN part ON p_partkey = l_partkey GROUP BY p_brand, p_container",
+          "SELECT DISTINCT s_suppkey FROM units_supplier WHERE s_comment LIKE '%Customer%Complaints%'",
+          "SELECT s_suppkey, n_name, n_regionkey FROM units_supplier, nation WHERE s_nationkey=n_nationkey ORDER BY n_name,s_suppkey"
+        ]
+      },
+      {
+        "observed": 63,
+        "published": 76,
+        "ms": 3332.95,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          3,
+          3,
+          3,
+          3,
+          5,
+          5,
+          3,
+          3,
+          3,
+          3,
+          3,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "bytes": 3668773,
+        "cache_hits": 5566,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.137
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.048
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.038
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.067
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.063
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.046
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": false,
+            "consumers": [
+              23
+            ],
+            "build_ms": 2314.08
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.123
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.061
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": false,
+            "consumers": [
+              21
+            ],
+            "build_ms": 354.929
+          },
+          {
+            "id": "2150411471121277880",
+            "bytes": 944994,
+            "reused": false,
+            "consumers": [
+              24
+            ],
+            "build_ms": 377.451
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              18
+            ],
+            "build_ms": 0.063
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              13
+            ],
+            "build_ms": 0.049
+          }
+        ],
+        "builds": [
+          "SELECT filename, n_name, s_name, count(*) AS m0 FROM supplier , lineitem AS l1 , units_orders , nation WHERE (s_suppkey = l1.l_suppkey) AND (o_orderkey = l1.l_orderkey) AND (o_orderstatus = 'F') AND (l1.l_receiptdate > l1.l_commitdate) AND EXISTS(SELECT * FROM lineitem AS l2 WHERE ((l2.l_orderkey = l1.l_orderkey) AND (l2.l_suppkey != l1.l_suppkey))) AND (NOT EXISTS(SELECT * FROM lineitem AS l3 WHERE ((l3.l_orderkey = l1.l_orderkey) AND (l3.l_suppkey != l1.l_suppkey) AND (l3.l_receiptdate > l3.l_commitdate)))) AND (s_nationkey = n_nationkey) GROUP BY filename, n_name, s_name",
+          "SELECT filename, p_brand, window_bits, sum((l_extendedprice * (1 - l_discount))) AS m0 FROM (SELECT filename, p_brand, l_extendedprice, l_discount, (CASE WHEN (p_container IN ('SM CASE', 'SM BOX', 'SM PACK', 'SM PKG')) AND (p_size BETWEEN 1 AND 5) THEN (CASE WHEN (l_quantity >= 1) AND (l_quantity <= (1 + 10)) THEN 1::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 2) AND (l_quantity <= (2 + 10)) THEN 2::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 3) AND (l_quantity <= (3 + 10)) THEN 4::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 4) AND (l_quantity <= (4 + 10)) THEN 8::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 5) AND (l_quantity <= (5 + 10)) THEN 16::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 6) AND (l_quantity <= (6 + 10)) THEN 32::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 7) AND (l_quantity <= (7 + 10)) THEN 64::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 8) AND (l_quantity <= (8 + 10)) THEN 128::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 9) AND (l_quantity <= (9 + 10)) THEN 256::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 10) AND (l_quantity <= (10 + 10)) THEN 512::BIGINT ELSE 0 END) WHEN (p_container IN ('MED BAG', 'MED BOX', 'MED PKG', 'MED PACK')) AND (p_size BETWEEN 1 AND 10) THEN (CASE WHEN (l_quantity >= 10) AND (l_quantity <= (10 + 10)) THEN 1024::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 11) AND (l_quantity <= (11 + 10)) THEN 2048::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 12) AND (l_quantity <= (12 + 10)) THEN 4096::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 13) AND (l_quantity <= (13 + 10)) THEN 8192::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 14) AND (l_quantity <= (14 + 10)) THEN 16384::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 15) AND (l_quantity <= (15 + 10)) THEN 32768::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 16) AND (l_quantity <= (16 + 10)) THEN 65536::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 17) AND (l_quantity <= (17 + 10)) THEN 131072::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 18) AND (l_quantity <= (18 + 10)) THEN 262144::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 19) AND (l_quantity <= (19 + 10)) THEN 524288::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 20) AND (l_quantity <= (20 + 10)) THEN 1048576::BIGINT ELSE 0 END) WHEN (p_container IN ('LG CASE', 'LG BOX', 'LG PACK', 'LG PKG')) AND (p_size BETWEEN 1 AND 15) THEN (CASE WHEN (l_quantity >= 20) AND (l_quantity <= (20 + 10)) THEN 2097152::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 21) AND (l_quantity <= (21 + 10)) THEN 4194304::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 22) AND (l_quantity <= (22 + 10)) THEN 8388608::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 23) AND (l_quantity <= (23 + 10)) THEN 16777216::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 24) AND (l_quantity <= (24 + 10)) THEN 33554432::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 25) AND (l_quantity <= (25 + 10)) THEN 67108864::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 26) AND (l_quantity <= (26 + 10)) THEN 134217728::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 27) AND (l_quantity <= (27 + 10)) THEN 268435456::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 28) AND (l_quantity <= (28 + 10)) THEN 536870912::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 29) AND (l_quantity <= (29 + 10)) THEN 1073741824::BIGINT ELSE 0 END + CASE WHEN (l_quantity >= 30) AND (l_quantity <= (30 + 10)) THEN 2147483648::BIGINT ELSE 0 END) ELSE 0 END)::UINTEGER AS window_bits FROM units_lineitem JOIN part ON l_partkey = p_partkey WHERE (l_shipmode IN ('AIR', 'AIR REG')) AND (l_shipinstruct = 'DELIVER IN PERSON') AND p_brand IS NOT NULL AND (((p_container IN ('SM CASE', 'SM BOX', 'SM PACK', 'SM PKG')) AND (p_size BETWEEN 1 AND 5)) OR ((p_container IN ('MED BAG', 'MED BOX', 'MED PKG', 'MED PACK')) AND (p_size BETWEEN 1 AND 10)) OR ((p_container IN ('LG CASE', 'LG BOX', 'LG PACK', 'LG PKG')) AND (p_size BETWEEN 1 AND 15)))) AS eligible WHERE window_bits <> 0 GROUP BY filename, p_brand, window_bits",
+          "SELECT substring(c_phone,1,2) AS cntrycode, c_acctbal, count(*) AS copies FROM units_customer WHERE NOT EXISTS (SELECT * FROM orders WHERE o_custkey=c_custkey) GROUP BY cntrycode,c_acctbal ORDER BY cntrycode,c_acctbal"
+        ]
+      },
+      {
+        "observed": 77,
+        "published": 79,
+        "ms": 182.023,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          3,
+          3,
+          3,
+          3,
+          6,
+          6,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ],
+        "bytes": 3668773,
+        "cache_hits": 10,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.116
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.056
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.04
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.056
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.04
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.04
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.096
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.102
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.068
+          },
+          {
+            "id": "2150411471121277880",
+            "bytes": 944994,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.047
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              18
+            ],
+            "build_ms": 0.032
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              13
+            ],
+            "build_ms": 0.034
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 83,
+        "published": 88,
+        "ms": 165.612,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          7,
+          6,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 3668773,
+        "cache_hits": 10,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.106
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.064
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.043
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.038
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.054
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.048
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.101
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.065
+          },
+          {
+            "id": "2150411471121277880",
+            "bytes": 944994,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.034
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              18
+            ],
+            "build_ms": 0.034
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              13
+            ],
+            "build_ms": 0.034
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 89,
+        "published": 89,
+        "ms": 176.218,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          7,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 3668773,
+        "cache_hits": 10,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.199
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.078
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.049
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.038
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.044
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.041
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.144
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.065
+          },
+          {
+            "id": "2150411471121277880",
+            "bytes": 944994,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.035
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              18
+            ],
+            "build_ms": 0.032
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              13
+            ],
+            "build_ms": 0.031
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 95,
+        "published": 114,
+        "ms": 2464.486,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          8,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 7547495,
+        "cache_hits": 1051,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              5,
+              6
+            ],
+            "build_ms": 0.11
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.051
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              7
+            ],
+            "build_ms": 0.062
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.041
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.05
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.042
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.048
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.115
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.07
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.079
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.077
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": false,
+            "consumers": [
+              15
+            ],
+            "build_ms": 2175.435
+          },
+          {
+            "id": "2150411471121277880",
+            "bytes": 944994,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.081
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              18
+            ],
+            "build_ms": 0.049
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              13
+            ],
+            "build_ms": 0.042
+          }
+        ],
+        "builds": [
+          "SELECT o_custkey, count(o_orderkey) FILTER (WHERE o_comment IS NOT NULL) AS valid_orders, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%requests%' THEN o_orderkey END END) AS excluded0, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%accounts%' THEN o_orderkey END END) AS excluded1, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%packages%' THEN o_orderkey END END) AS excluded2, count(CASE WHEN contains(o_comment,'special') THEN CASE WHEN o_comment LIKE '%special%deposits%' THEN o_orderkey END END) AS excluded3, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%requests%' THEN o_orderkey END END) AS excluded4, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%accounts%' THEN o_orderkey END END) AS excluded5, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%packages%' THEN o_orderkey END END) AS excluded6, count(CASE WHEN contains(o_comment,'pending') THEN CASE WHEN o_comment LIKE '%pending%deposits%' THEN o_orderkey END END) AS excluded7, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%requests%' THEN o_orderkey END END) AS excluded8, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%accounts%' THEN o_orderkey END END) AS excluded9, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%packages%' THEN o_orderkey END END) AS excluded10, count(CASE WHEN contains(o_comment,'unusual') THEN CASE WHEN o_comment LIKE '%unusual%deposits%' THEN o_orderkey END END) AS excluded11, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%requests%' THEN o_orderkey END END) AS excluded12, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%accounts%' THEN o_orderkey END END) AS excluded13, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%packages%' THEN o_orderkey END END) AS excluded14, count(CASE WHEN contains(o_comment,'express') THEN CASE WHEN o_comment LIKE '%express%deposits%' THEN o_orderkey END END) AS excluded15 FROM units_orders GROUP BY o_custkey ORDER BY o_custkey"
+        ]
+      },
+      {
+        "observed": 115,
+        "published": 115,
+        "ms": 259.74,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          7,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 10,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              12,
+              13
+            ],
+            "build_ms": 0.153
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              6
+            ],
+            "build_ms": 0.076
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.133
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.053
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.07
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.05
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.058
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.047
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.064
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              3
+            ],
+            "build_ms": 0.053
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.081
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.079
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              22,
+              7
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.043
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.032
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 121,
+        "published": 122,
+        "ms": 166.741,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          8,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 10,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              6,
+              7
+            ],
+            "build_ms": 0.145
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.078
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              5
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.071
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.074
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.051
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.07
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.101
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.077
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.096
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              22
+            ],
+            "build_ms": 0.078
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              16,
+              1
+            ],
+            "build_ms": 0.046
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.044
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.048
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 127,
+        "published": 127,
+        "ms": 173.24,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          8,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 20,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              1,
+              12
+            ],
+            "build_ms": 0.159
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.105
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              3
+            ],
+            "build_ms": 0.054
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.043
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.049
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.078
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.07
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              5
+            ],
+            "build_ms": 0.074
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.082
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.073
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              10,
+              20
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              8,
+              22
+            ],
+            "build_ms": 0.033
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 133,
+        "published": 140,
+        "ms": 168.081,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          7,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 20,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              6,
+              7
+            ],
+            "build_ms": 0.114
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              3
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              5
+            ],
+            "build_ms": 0.047
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.049
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.065
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.046
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.048
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              22
+            ],
+            "build_ms": 0.056
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.063
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.057
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              12
+            ],
+            "build_ms": 0.058
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              4,
+              15
+            ],
+            "build_ms": 0.039
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.031
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              2,
+              17
+            ],
+            "build_ms": 0.029
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 141,
+        "published": 141,
+        "ms": 178.33,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          7,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 20,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              12,
+              13
+            ],
+            "build_ms": 0.141
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              6
+            ],
+            "build_ms": 0.073
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.114
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.06
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.073
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.047
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.08
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.044
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              23
+            ],
+            "build_ms": 0.042
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.058
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              3
+            ],
+            "build_ms": 0.053
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.101
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.073
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              22,
+              7
+            ],
+            "build_ms": 0.046
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              1
+            ],
+            "build_ms": 0.042
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              9,
+              20
+            ],
+            "build_ms": 0.032
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 147,
+        "published": 148,
+        "ms": 178.185,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          8,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 20,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              6,
+              7
+            ],
+            "build_ms": 0.125
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.062
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              5
+            ],
+            "build_ms": 0.048
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              8
+            ],
+            "build_ms": 0.086
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.042
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              10
+            ],
+            "build_ms": 0.062
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.047
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.045
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.132
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.088
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              20
+            ],
+            "build_ms": 0.065
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              22
+            ],
+            "build_ms": 0.076
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              16,
+              1
+            ],
+            "build_ms": 0.089
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.039
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              3,
+              14
+            ],
+            "build_ms": 0.038
+          }
+        ],
+        "builds": []
+      },
+      {
+        "observed": 153,
+        "published": 153,
+        "ms": 177.278,
+        "cached_files": 28,
+        "cold": 0,
+        "counts": [
+          8,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          7,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "bytes": 6602501,
+        "cache_hits": 20,
+        "cache_misses": 0,
+        "states": [
+          {
+            "id": "14941034361974944983",
+            "bytes": 134173,
+            "reused": true,
+            "consumers": [
+              1,
+              12
+            ],
+            "build_ms": 0.137
+          },
+          {
+            "id": "12664642577798867032",
+            "bytes": 7117,
+            "reused": true,
+            "consumers": [
+              2
+            ],
+            "build_ms": 0.093
+          },
+          {
+            "id": "14431185856204515635",
+            "bytes": 106595,
+            "reused": true,
+            "consumers": [
+              3
+            ],
+            "build_ms": 0.089
+          },
+          {
+            "id": "274759945347377443",
+            "bytes": 37677,
+            "reused": true,
+            "consumers": [
+              4
+            ],
+            "build_ms": 0.059
+          },
+          {
+            "id": "6443223999317119160",
+            "bytes": 2768,
+            "reused": true,
+            "consumers": [
+              9
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "17401133361504933681",
+            "bytes": 6248,
+            "reused": true,
+            "consumers": [
+              11
+            ],
+            "build_ms": 0.044
+          },
+          {
+            "id": "7872139580113115731",
+            "bytes": 553280,
+            "reused": true,
+            "consumers": [
+              19
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "14175424141488711293",
+            "bytes": 524311,
+            "reused": true,
+            "consumers": [
+              21
+            ],
+            "build_ms": 0.092
+          },
+          {
+            "id": "7209886405612862856",
+            "bytes": 4418,
+            "reused": true,
+            "consumers": [
+              24
+            ],
+            "build_ms": 0.095
+          },
+          {
+            "id": "15846147328836318567",
+            "bytes": 1105214,
+            "reused": true,
+            "consumers": [
+              5
+            ],
+            "build_ms": 0.069
+          },
+          {
+            "id": "4447761914364978830",
+            "bytes": 15862,
+            "reused": true,
+            "consumers": [
+              16
+            ],
+            "build_ms": 0.055
+          },
+          {
+            "id": "10656602106975249185",
+            "bytes": 6923,
+            "reused": true,
+            "consumers": [
+              15
+            ],
+            "build_ms": 0.088
+          },
+          {
+            "id": "1067246685619725572",
+            "bytes": 39647,
+            "reused": true,
+            "consumers": [
+              17
+            ],
+            "build_ms": 0.079
+          },
+          {
+            "id": "17512628654160523631",
+            "bytes": 3878722,
+            "reused": true,
+            "consumers": [
+              10,
+              20
+            ],
+            "build_ms": 0.056
+          },
+          {
+            "id": "5070242447301462079",
+            "bytes": 480,
+            "reused": true,
+            "consumers": [
+              14
+            ],
+            "build_ms": 0.052
+          },
+          {
+            "id": "18308804269096918952",
+            "bytes": 179066,
+            "reused": true,
+            "consumers": [
+              8,
+              22
+            ],
+            "build_ms": 0.036
+          }
+        ],
+        "builds": []
+      }
+    ],
+    "http": {
+      "bytes": 2598419959,
+      "data_bytes": 2598372529,
+      "requests": 4978,
+      "heads": 0,
+      "cache_hits": 118855,
+      "cache_misses": 4978,
+      "hit_bytes": 45411647426,
+      "miss_bytes": 1958182871,
+      "cached_blocks": 4191,
+      "cached_bytes": 2185805303,
+      "cached_data_bytes": 2185757873
+    }
+  }
+}

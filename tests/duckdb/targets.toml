@@ -1,8 +1,3 @@
-[[lean_lib]]
-name = "DuckDBTest"
-srcDir = "tests/duckdb"
-globs = ["DuckDBTest.+"]
-
 # tests/duckdb/run.sh builds and audits the C++ objects before linking.
 [[lean_exe]]
 name = "duckdbTest"
