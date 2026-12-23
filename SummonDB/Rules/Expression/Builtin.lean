@@ -64,8 +64,19 @@ def Expr.optimizeCall (op : Builtin) (a b : Expr) : Expr :=
     match a with
     | .call .negate x _ => castTo .number x
     | _ => .call op a b
+  | .floor =>
+    match a with
+    | .call .floor _ _ => a
+    | _ => .call op a b
+  | .ceil =>
+    match a with
+    | .call .ceil _ _ => a
+    | _ => .call op a b
+  | .modulo =>
+    if a = .lit .null || b = .lit .null || b = .lit (.scalar (.num 0)) then .lit .null
+    else .call op a b
   | .nullif t =>
-    if a = .lit .null then .lit .null
+    if a = .lit .null || a = b then .lit .null
     else if b = .lit .null then castTo t a
     else .call op a b
   | .least t =>
@@ -77,18 +88,38 @@ def Expr.optimizeCall (op : Builtin) (a b : Expr) : Expr :=
     else if b = .lit .null then castTo t a
     else .call op a b
   | .concat =>
-    if a = .lit (.scalar (.text "")) then castTo (.scalar .text) b
+    if a = .lit .null || b = .lit .null then .lit .null
+    else if a = .lit (.scalar (.text "")) then castTo (.scalar .text) b
     else if b = .lit (.scalar (.text "")) then castTo (.scalar .text) a
     else .call op a b
   | .boolNot =>
     match a with
     | .call .boolNot x _ => castTo (.scalar .boolean) x
     | _ => .call op a b
+  | .boolAnd =>
+    if a = .lit (.scalar (.bool false)) || b = .lit (.scalar (.bool false)) then
+      .lit (.scalar (.bool false))
+    else if a = .lit (.scalar (.bool true)) then castTo (.scalar .boolean) b
+    else if b = .lit (.scalar (.bool true)) then castTo (.scalar .boolean) a
+    else .call op a b
+  | .boolOr =>
+    if a = .lit (.scalar (.bool true)) || b = .lit (.scalar (.bool true)) then
+      .lit (.scalar (.bool true))
+    else if a = .lit (.scalar (.bool false)) then castTo (.scalar .boolean) b
+    else if b = .lit (.scalar (.bool false)) then castTo (.scalar .boolean) a
+    else .call op a b
+  | .equals =>
+    if a = .lit .null || b = .lit .null then .lit .null
+    else .call op a b
+  | .lessThan | .lessEq | .greaterThan | .greaterEq =>
+    if a = .lit .null || b = .lit .null then .lit .null
+    else .call op a b
   | .subtract =>
-    if b = .lit (.scalar (.num 0)) then castTo .number a
+    if a = .lit .null || b = .lit .null then .lit .null
+    else if b = .lit (.scalar (.num 0)) then castTo .number a
     else .call op a b
   | .divide =>
-    if b = .lit (.scalar (.num 0)) then .lit .null
+    if a = .lit .null || b = .lit .null || b = .lit (.scalar (.num 0)) then .lit .null
     else if b = .lit (.scalar (.num 1)) then castTo .number a
     else .call op a b
   | _ => .call op a b
@@ -172,16 +203,54 @@ theorem Expr.optimizeCall_eval (r : Row) (op : Builtin) (a b : Expr) :
             hx, Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
       | _ => rfl
     | _ => rfl
+  | floor =>
+    cases a with
+    | call f x y =>
+      cases f with
+      | floor => exact (Builtin.floor_idem (x.eval r) (y.eval r) (b.eval r)).symm
+      | _ => rfl
+    | _ => rfl
+  | ceil =>
+    cases a with
+    | call f x y =>
+      cases f with
+      | ceil => exact (Builtin.ceil_idem (x.eval r) (y.eval r) (b.eval r)).symm
+      | _ => rfl
+    | _ => rfl
+  | modulo =>
+    by_cases ha : a = .lit .null
+    · subst ha
+      simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.number?, Cell.null,
+        DataType.checked, DataType.accepts, DataType.number]
+    · by_cases hb : b = .lit .null
+      · subst hb
+        cases (a.eval r).number? <;>
+          simp [optimizeCall, ha, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.number?,
+            Cell.null, DataType.checked, DataType.accepts, DataType.number]
+      · by_cases hb0 : b = .lit (.scalar (.num 0))
+        · subst hb0
+          simp only [optimizeCall, ha, hb, eval, Builtin.eval, Builtin.raw, Builtin.result,
+            decide_true, Bool.or_true, ↓reduceIte]
+          cases (a.eval r).number? <;> rfl
+        · simp [optimizeCall, ha, hb, hb0, eval]
   | nullif t =>
     by_cases ha : a = .lit .null
     · subst ha
       simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.sqlEq,
         DataType.checked, DataType.accepts, Cell.null]
-    · by_cases hb : b = .lit .null
-      · subst hb
-        simp [optimizeCall, ha, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-          Cell.sqlEq]
-      · simp [optimizeCall, ha, hb, eval]
+    · by_cases hab : a = b
+      · subst hab
+        simp only [optimizeCall, ha, decide_true, Bool.or_true, ↓reduceIte, eval, Builtin.eval,
+          Builtin.raw, Builtin.result, Cell.sqlEq]
+        by_cases hna : a.eval r = .null
+        · simp [hna, DataType.checked, DataType.accepts, Cell.null]
+        · simp only [hna, or_self, ↓reduceIte, decide_true, beq_self_eq_true]
+          simp [DataType.checked, DataType.accepts, Cell.null]
+      · by_cases hb : b = .lit .null
+        · subst hb
+          simp [optimizeCall, ha, hab, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
+            Cell.sqlEq]
+        · simp [optimizeCall, ha, hab, hb, eval]
   | least t =>
     by_cases ha : a = .lit .null
     · subst ha
@@ -201,27 +270,45 @@ theorem Expr.optimizeCall_eval (r : Row) (op : Builtin) (a b : Expr) :
           simp [optimizeCall, ha, hna, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result]
       · simp [optimizeCall, ha, hb, eval]
   | concat =>
-    by_cases ha : a = .lit (.scalar (.text ""))
-    · subst ha
-      cases hb : b.eval r with
-      | scalar s =>
-        cases s <;>
-          simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-            hb, Cell.text, Cell.null, DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind]
-      | array _ | record _ | map _ =>
-        simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-          hb, Cell.null, DataType.checked, DataType.accepts]
-    · by_cases hb : b = .lit (.scalar (.text ""))
-      · subst hb
-        cases ha' : a.eval r with
+    by_cases han : a = .lit .null
+    · subst han
+      simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.null,
+        DataType.checked, DataType.accepts]
+    · by_cases hbn : b = .lit .null
+      · subst hbn
+        cases a.eval r with
         | scalar s =>
           cases s <;>
-            simp [optimizeCall, ha, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-              ha', Cell.text, Cell.null, DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind]
+            simp [optimizeCall, han, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.null,
+              DataType.checked, DataType.accepts]
         | array _ | record _ | map _ =>
-          simp [optimizeCall, ha, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-            ha', Cell.null, DataType.checked, DataType.accepts]
-      · simp [optimizeCall, ha, hb, eval]
+          simp [optimizeCall, han, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.null,
+            DataType.checked, DataType.accepts]
+      · by_cases ha : a = .lit (.scalar (.text ""))
+        · subst ha
+          simp only [optimizeCall, han, hbn, decide_false, Bool.or_self, Bool.false_eq_true,
+            ↓reduceIte, eval, castTo_eval]
+          cases hb : b.eval r with
+          | scalar s =>
+            cases s <;>
+              simp [Builtin.eval, Builtin.raw, Builtin.result, hb, Cell.text, Cell.null,
+                DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind]
+          | array _ | record _ | map _ =>
+            simp [Builtin.eval, Builtin.raw, Builtin.result, hb, Cell.null, DataType.checked,
+              DataType.accepts]
+        · by_cases hb : b = .lit (.scalar (.text ""))
+          · subst hb
+            simp only [optimizeCall, han, hbn, ha, decide_false, Bool.or_self, Bool.false_eq_true,
+              ↓reduceIte, eval, castTo_eval]
+            cases ha' : a.eval r with
+            | scalar s =>
+              cases s <;>
+                simp [Builtin.eval, Builtin.raw, Builtin.result, ha', Cell.text, Cell.null,
+                  DataType.checked, DataType.accepts, ScalarType.accepts, Atom.kind]
+            | array _ | record _ | map _ =>
+              simp [Builtin.eval, Builtin.raw, Builtin.result, ha', Cell.null, DataType.checked,
+                DataType.accepts]
+          · simp [optimizeCall, han, hbn, ha, hb, eval]
   | boolNot =>
     cases a with
     | call f x y =>
@@ -236,36 +323,189 @@ theorem Expr.optimizeCall_eval (r : Row) (op : Builtin) (a b : Expr) :
         | array _ | record _ | map _ => rfl
       | _ => rfl
     | _ => rfl
-  | subtract =>
-    by_cases hb : b = .lit (.scalar (.num 0))
-    · subst hb
-      cases ha : a.eval r with
+  | boolAnd =>
+    by_cases haf : a = .lit (.scalar (.bool false))
+    · subst haf
+      cases hb : b.eval r with
       | scalar s =>
-        cases s <;>
-          simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-            ha, Cell.arith, Cell.number?, Cell.num, Cell.null, DataType.checked, DataType.accepts,
-            DataType.number, ScalarType.accepts, Atom.kind]
-      | array _ | record _ | map _ =>
-        simp [optimizeCall, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-          ha, Cell.arith, Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
-    · simp [optimizeCall, hb, eval]
-  | divide =>
-    by_cases hb0 : b = .lit (.scalar (.num 0))
-    · subst hb0
-      simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.number?, Cell.null,
-        DataType.checked, DataType.accepts, DataType.number]
-    · by_cases hb1 : b = .lit (.scalar (.num 1))
-      · subst hb1
+        cases s with
+        | bool v => cases v <;> rfl
+        | _ => rfl
+      | array _ | record _ | map _ => rfl
+    · by_cases hbf : b = .lit (.scalar (.bool false))
+      · subst hbf
+        simp only [optimizeCall, haf, beq_self_eq_true, Bool.or_true, ↓reduceIte, eval]
         cases ha : a.eval r with
         | scalar s =>
-          cases s <;>
-            simp [optimizeCall, hb0, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-              ha, Cell.arith, Cell.number?, Cell.num, Cell.null, DataType.checked, DataType.accepts,
-              DataType.number, ScalarType.accepts, Atom.kind]
-        | array _ | record _ | map _ =>
-          simp [optimizeCall, hb0, eval, castTo_eval, Builtin.eval, Builtin.raw, Builtin.result,
-            ha, Cell.arith, Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
-      · simp [optimizeCall, hb0, hb1, eval]
+          cases s with
+          | bool v => cases v <;> rfl
+          | _ => rfl
+        | array _ | record _ | map _ => rfl
+      · by_cases hat : a = .lit (.scalar (.bool true))
+        · subst hat
+          simp only [optimizeCall, haf, hbf, decide_eq_true_eq, Bool.or_self, Bool.false_eq_true,
+            ↓reduceIte, eval, castTo_eval]
+          cases hb : b.eval r with
+          | scalar s =>
+            cases s with
+            | bool v => cases v <;> rfl
+            | _ => rfl
+          | array _ | record _ | map _ => rfl
+        · by_cases hbt : b = .lit (.scalar (.bool true))
+          · subst hbt
+            simp only [optimizeCall, haf, hbf, hat, decide_eq_true_eq, Bool.or_self,
+              Bool.false_eq_true, ↓reduceIte, eval, castTo_eval]
+            cases ha : a.eval r with
+            | scalar s =>
+              cases s with
+              | bool v => cases v <;> rfl
+              | _ => rfl
+            | array _ | record _ | map _ => rfl
+          · simp [optimizeCall, haf, hbf, hat, hbt, eval]
+  | boolOr =>
+    by_cases hat : a = .lit (.scalar (.bool true))
+    · subst hat
+      cases hb : b.eval r with
+      | scalar s =>
+        cases s with
+        | bool v => cases v <;> rfl
+        | _ => rfl
+      | array _ | record _ | map _ => rfl
+    · by_cases hbt : b = .lit (.scalar (.bool true))
+      · subst hbt
+        simp only [optimizeCall, hat, beq_self_eq_true, Bool.or_true, ↓reduceIte, eval]
+        cases ha : a.eval r with
+        | scalar s =>
+          cases s with
+          | bool v => cases v <;> rfl
+          | _ => rfl
+        | array _ | record _ | map _ => rfl
+      · by_cases haf : a = .lit (.scalar (.bool false))
+        · subst haf
+          simp only [optimizeCall, hat, hbt, decide_eq_true_eq, Bool.or_self, Bool.false_eq_true,
+            ↓reduceIte, eval, castTo_eval]
+          cases hb : b.eval r with
+          | scalar s =>
+            cases s with
+            | bool v => cases v <;> rfl
+            | _ => rfl
+          | array _ | record _ | map _ => rfl
+        · by_cases hbf : b = .lit (.scalar (.bool false))
+          · subst hbf
+            simp only [optimizeCall, hat, hbt, haf, decide_eq_true_eq, Bool.or_self,
+              Bool.false_eq_true, ↓reduceIte, eval, castTo_eval]
+            cases ha : a.eval r with
+            | scalar s =>
+              cases s with
+              | bool v => cases v <;> rfl
+              | _ => rfl
+            | array _ | record _ | map _ => rfl
+          · simp [optimizeCall, hat, hbt, haf, hbf, eval]
+  | equals =>
+    by_cases ha : a = .lit .null
+    · subst ha
+      simp only [optimizeCall, decide_true, Bool.true_or, ↓reduceIte, eval, Builtin.eval,
+        Builtin.raw, Builtin.result, Cell.sqlEq, true_or]
+      rfl
+    · by_cases hb : b = .lit .null
+      · subst hb
+        simp only [optimizeCall, ha, decide_true, Bool.or_true, ↓reduceIte, eval, Builtin.eval,
+          Builtin.raw, Builtin.result, Cell.sqlEq, or_true]
+        rfl
+      · simp [optimizeCall, ha, hb, eval]
+  | lessThan =>
+    by_cases ha : a = .lit .null
+    · subst ha; rfl
+    · by_cases hb : b = .lit .null
+      · subst hb
+        simp only [optimizeCall, ha, decide_eq_true_eq, Bool.or_true, ↓reduceIte, eval]
+        cases a.eval r with
+        | scalar s => cases s <;> rfl
+        | array _ | record _ | map _ => rfl
+      · simp [optimizeCall, ha, hb, eval]
+  | lessEq =>
+    by_cases ha : a = .lit .null
+    · subst ha; rfl
+    · by_cases hb : b = .lit .null
+      · subst hb
+        simp only [optimizeCall, ha, decide_eq_true_eq, Bool.or_true, ↓reduceIte, eval]
+        cases a.eval r with
+        | scalar s => cases s <;> rfl
+        | array _ | record _ | map _ => rfl
+      · simp [optimizeCall, ha, hb, eval]
+  | greaterThan =>
+    by_cases ha : a = .lit .null
+    · subst ha; rfl
+    · by_cases hb : b = .lit .null
+      · subst hb
+        simp only [optimizeCall, ha, decide_eq_true_eq, Bool.or_true, ↓reduceIte, eval]
+        cases a.eval r with
+        | scalar s => cases s <;> rfl
+        | array _ | record _ | map _ => rfl
+      · simp [optimizeCall, ha, hb, eval]
+  | greaterEq =>
+    by_cases ha : a = .lit .null
+    · subst ha; rfl
+    · by_cases hb : b = .lit .null
+      · subst hb
+        simp only [optimizeCall, ha, decide_eq_true_eq, Bool.or_true, ↓reduceIte, eval]
+        cases a.eval r with
+        | scalar s => cases s <;> rfl
+        | array _ | record _ | map _ => rfl
+      · simp [optimizeCall, ha, hb, eval]
+  | subtract =>
+    by_cases han : a = .lit .null
+    · subst han
+      simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith, Cell.number?,
+        Cell.null, DataType.checked, DataType.accepts, DataType.number]
+    · by_cases hbn : b = .lit .null
+      · subst hbn
+        cases (a.eval r).number? <;>
+          simp [optimizeCall, han, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith,
+            Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
+      · by_cases hb : b = .lit (.scalar (.num 0))
+        · subst hb
+          simp only [optimizeCall, han, hbn, decide_false, Bool.or_self, Bool.false_eq_true,
+            ↓reduceIte, eval, castTo_eval]
+          cases ha : a.eval r with
+          | scalar s =>
+            cases s <;>
+              simp [Builtin.eval, Builtin.raw, Builtin.result, ha, Cell.arith, Cell.number?,
+                Cell.num, Cell.null, DataType.checked, DataType.accepts, DataType.number,
+                ScalarType.accepts, Atom.kind]
+          | array _ | record _ | map _ =>
+            simp [Builtin.eval, Builtin.raw, Builtin.result, ha, Cell.arith, Cell.number?,
+              Cell.null, DataType.checked, DataType.accepts, DataType.number]
+        · simp [optimizeCall, han, hbn, hb, eval]
+  | divide =>
+    by_cases han : a = .lit .null
+    · subst han
+      cases (b.eval r).number? <;>
+        simp [optimizeCall, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith,
+          Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
+    · by_cases hbn : b = .lit .null
+      · subst hbn
+        cases (a.eval r).number? <;>
+          simp [optimizeCall, han, eval, Builtin.eval, Builtin.raw, Builtin.result, Cell.arith,
+            Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
+      · by_cases hb0 : b = .lit (.scalar (.num 0))
+        · subst hb0
+          simp [optimizeCall, han, hbn, eval, Builtin.eval, Builtin.raw, Builtin.result,
+            Cell.number?, Cell.null, DataType.checked, DataType.accepts, DataType.number]
+        · by_cases hb1 : b = .lit (.scalar (.num 1))
+          · subst hb1
+            simp only [optimizeCall, han, hbn, hb0, decide_false, Bool.or_self, Bool.false_eq_true,
+              ↓reduceIte, eval, castTo_eval]
+            cases ha : a.eval r with
+            | scalar s =>
+              cases s <;>
+                simp [Builtin.eval, Builtin.raw, Builtin.result, ha, Cell.arith, Cell.number?,
+                  Cell.num, Cell.null, DataType.checked, DataType.accepts, DataType.number,
+                  ScalarType.accepts, Atom.kind]
+            | array _ | record _ | map _ =>
+              simp [Builtin.eval, Builtin.raw, Builtin.result, ha, Cell.arith, Cell.number?,
+                Cell.null, DataType.checked, DataType.accepts, DataType.number]
+          · simp [optimizeCall, han, hbn, hb0, hb1, eval]
   | _ => rfl
 
 end SummonDB

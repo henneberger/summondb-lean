@@ -311,4 +311,34 @@ def Builtin.raw (op : Builtin) (a b : Cell) : Cell :=
 
 def Builtin.eval (op : Builtin) (a b : Cell) := op.result.checked (op.raw a b)
 
+private theorem ratFloor_intCast (k : Int) : ratFloor (k : ℚ) = k := by
+  have hnum : (k : ℚ).num = k := rfl
+  have hden : (k : ℚ).den = 1 := rfl
+  unfold ratFloor
+  rw [hnum, hden]
+  simp
+
+private theorem ratCeil_intCast (k : Int) : ratCeil (k : ℚ) = k := by
+  have h : -((k : ℚ)) = ((-k : Int) : ℚ) := rfl
+  unfold ratCeil
+  rw [h, ratFloor_intCast, Int.neg_neg]
+
+theorem Builtin.floor_idem (a b c : Cell) :
+    Builtin.eval .floor (Builtin.eval .floor a b) c = Builtin.eval .floor a b := by
+  unfold Builtin.eval Builtin.raw
+  cases ha : a.number? with
+  | none => rfl
+  | some q =>
+    simp [Builtin.result, DataType.checked, DataType.accepts, DataType.number,
+      ScalarType.accepts, Atom.kind, Cell.num, Cell.number?, ratFloor_intCast]
+
+theorem Builtin.ceil_idem (a b c : Cell) :
+    Builtin.eval .ceil (Builtin.eval .ceil a b) c = Builtin.eval .ceil a b := by
+  unfold Builtin.eval Builtin.raw
+  cases ha : a.number? with
+  | none => rfl
+  | some q =>
+    simp [Builtin.result, DataType.checked, DataType.accepts, DataType.number,
+      ScalarType.accepts, Atom.kind, Cell.num, Cell.number?, ratCeil_intCast]
+
 end SummonDB

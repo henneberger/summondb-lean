@@ -306,12 +306,11 @@ private def sharedZeroBoth : Graph :=
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
 #guard singletonPlan opt sources boundedOuterTighter (some 1) ==
   some [.sort [] 3 (some 2) 1, .values [] [], .scan "items"]
-#guard singletonPlan opt sources sharedByTwoOuters ==
-  some [ .union true 0 1
-       , .sort [] 3 (some 3) 2
-       , .sort [] 2 (some 2) 1
-       , .values [] []
-       , .scan "items" ]
+-- Under resource-based costing, retaining the shared inner limit (5 rows) avoids scanning
+-- 100 rows twice, so the optimizer keeps `sharedByTwoOuters` over the duplicated-scan rewrite.
+#guard singletonPlan opt sources sharedByTwoOuters == some sharedByTwoOuters
+#guard opt.objective (.single sharedByTwoOuters) <
+  opt.objective (.single (step composeLimits sharedByTwoOuters))
 #guard singletonPlan optWithShare sources sharedZeroBranch ==
   singletonPlan opt sources sharedZeroBranch
 
@@ -615,6 +614,15 @@ def candidateWitnesses : List (String × Graph) :=
        .sort [] 0 (some 1) 0, .scan "nums"])
   , ("sort.split-span-union", [.sort [{col := 0},{col := 1}] 0 none 0, .union true 0 1,
        .project [.lit 1,.col 0] 1, .project [.lit 2,.col 0] 0, .scan "nums"])
+  , ("sort.limit-proj-push",
+      [.sort [] 1 (some 2) 0, .project [.col 0] 0, .sort [{col := 0}] 0 none 0, .scan "left"])
+  , ("sort.topn-left-join-push",
+      [.sort [{col := 0}] 0 (some 2) 0, .join (.left 2) (.eq (.col 0) (.col 2)) 0 2,
+       .project [.col 0, .col 1] 0, .scan "left",
+       .aggregate {keys := [.col 0], calls := [{fn := .count}]} 0, .scan "right"])
+  , ("sort.topk-semi-eligibility",
+      [.sort [{col := 0}] 0 (some 2) 0, .join .inner (.eq (.col 0) (.col 2)) 0 1,
+       .scan "left", .scan "right"])
   , ("win.join-pushdown", [.join .semi (.const true) 0 1,
        .window {functions := [.rowNumber]} 0, .scan "nums"]) ]
 
